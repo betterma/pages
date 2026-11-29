@@ -6322,6 +6322,7 @@
         line-height: 1.4;
       }
       .nail-prow-info-pnl { font-variant-numeric: tabular-nums; }
+      .nail-prow-info-note-gain { font-variant-numeric: tabular-nums; }
       .nail-prow-table .nail-check { vertical-align: middle; margin-right: 2px; }
       .nail-section-label {
         grid-column: 1 / -1;
@@ -6990,7 +6991,8 @@
       .nail-price .nail-chg {
         font-weight: 650;
       }
-      .nail-price .nail-pin-chg {
+      .nail-price .nail-pin-chg,
+      .nail-price .nail-note-chg {
         color: var(--secondary);
       }
       .nail-price.is-up .nail-chg {
@@ -28268,6 +28270,12 @@
         return spot / note - 1;
       }
 
+      /** 展示用签幅：与 formatPercent 同单位（×100）；排序仍走 nailNoteGainPercent。 */
+      function nailNoteGainDisplayPercent(symbol) {
+        const ratio = nailNoteGainPercent(symbol);
+        return Number.isFinite(ratio) ? ratio * 100 : null;
+      }
+
       function klinePriceBounds(candles, pinPrice, noteMarks, alertPrice, extraPrice) {
         const highs = candles.map((item) => item.high);
         const lows = candles.map((item) => item.low);
@@ -36577,6 +36585,7 @@
         const price = Number(marketMap[key]?.price);
         const change = Number(marketMap[key]?.change24h);
         const pinItem = pinItemBySymbol(key);
+        const notePct = nailNoteGainDisplayPercent(key);
         const cls =
           Number.isFinite(change) && change !== 0
             ? change > 0
@@ -36591,12 +36600,15 @@
           pinItem
             ? `<span class="nail-pin-chg">盯幅 ${escapeHtml(formatPercent(pinChangePercent(pinItem)))}</span>`
             : "",
+          Number.isFinite(notePct)
+            ? `<span class="nail-note-chg">签幅 ${escapeHtml(formatPercent(notePct))}</span>`
+            : "",
           `</div>`,
         ].join("");
       }
 
       function syncNailPriceRows() {
-        // 卡片模式：.nail-price[data-nail-price] 内现价/24h/盯幅
+        // 卡片模式：.nail-price[data-nail-price] 内现价/24h/盯幅/签幅
         document
           .querySelectorAll("#nailList .nail-price[data-nail-price]")
           .forEach((el) => {
@@ -36628,11 +36640,30 @@
               if (!pinChangeEl) {
                 pinChangeEl = document.createElement("span");
                 pinChangeEl.className = "nail-pin-chg";
-                el.appendChild(pinChangeEl);
+                const noteGainSlot = el.querySelector(".nail-note-chg");
+                if (noteGainSlot) el.insertBefore(pinChangeEl, noteGainSlot);
+                else el.appendChild(pinChangeEl);
               }
               pinChangeEl.textContent = `盯幅 ${formatPercent(pinChangePercent(pinItem))}`;
             } else if (pinChangeEl) {
               pinChangeEl.remove();
+              pinChangeEl = null;
+            }
+            let noteGainEl = el.querySelector(".nail-note-chg");
+            const notePct = nailNoteGainDisplayPercent(key);
+            if (Number.isFinite(notePct)) {
+              if (!noteGainEl) {
+                noteGainEl = document.createElement("span");
+                noteGainEl.className = "nail-note-chg";
+                if (pinChangeEl && pinChangeEl.nextSibling) {
+                  el.insertBefore(noteGainEl, pinChangeEl.nextSibling);
+                } else {
+                  el.appendChild(noteGainEl);
+                }
+              }
+              noteGainEl.textContent = `签幅 ${formatPercent(notePct)}`;
+            } else if (noteGainEl) {
+              noteGainEl.remove();
             }
           });
         // 列表模式：无 .nail-price 锚点，刷 24h / 盯幅；现价走 K 线末柱 + 左上角标。
@@ -36675,6 +36706,27 @@
               if (pinEl) pinEl.textContent = pinText;
             } else if (pinEl) {
               pinEl.remove();
+              pinEl = null;
+            }
+            let noteGainEl = tbody.querySelector(".nail-prow-info-note-gain");
+            const notePct = nailNoteGainDisplayPercent(key);
+            if (Number.isFinite(notePct) && info) {
+              if (!noteGainEl) {
+                noteGainEl = document.createElement("span");
+                noteGainEl.className = "nail-prow-info-note-gain";
+                if (pinEl && pinEl.nextSibling) {
+                  info.insertBefore(noteGainEl, pinEl.nextSibling);
+                } else if (pinEl) {
+                  info.appendChild(noteGainEl);
+                } else {
+                  const noteEl = info.querySelector(".nail-prow-info-note");
+                  if (noteEl) info.insertBefore(noteGainEl, noteEl);
+                  else info.appendChild(noteGainEl);
+                }
+              }
+              noteGainEl.textContent = `签幅 ${formatPercent(notePct)}`;
+            } else if (noteGainEl) {
+              noteGainEl.remove();
             }
           });
         refreshNailListLiveKlines();
@@ -38309,10 +38361,16 @@
               : `<span class="nail-pin-wrap"><button type="button" class="nail-pin${pinned ? " is-on" : ""}" data-nail-pin="${symbol}" aria-haspopup="${pinMenu ? "menu" : "false"}" aria-expanded="false" title="${pinned ? "置顶选项" : isAlways ? "常看选项" : isGuest ? "加入钉子并置顶" : "置顶"}">${pinned ? "顶" : "↑"}</button></span>`,
             `<button type="button" class="nail-name" data-nail-copy-name="${label}" data-copy="${label}" title="点击复制名称">${label}${nameTag}</button>`,
           ].join("");
-          // 打通的信息行：盈亏在前，其次盯幅、便签（现价只走 K 线角标）
+          // 打通的信息行：盈亏在前，其次盯幅、签幅、便签（现价只走 K 线角标）
           const infoBits = [];
           if (pnlInner) infoBits.push(`<span class="nail-prow-info-pnl" data-nail-pnl="${symbol}" title="浮=持仓浮动盈亏、已落=卖出已实现盈亏">${pnlInner}</span>`);
           if (pinItem) infoBits.push(`<span class="nail-prow-info-pin">盯幅 ${escapeHtml(formatPercent(pinChangePercent(pinItem)))}</span>`);
+          const notePct = nailNoteGainDisplayPercent(key);
+          if (Number.isFinite(notePct)) {
+            infoBits.push(
+              `<span class="nail-prow-info-note-gain">签幅 ${escapeHtml(formatPercent(notePct))}</span>`,
+            );
+          }
           if (noteText) infoBits.push(`<span class="nail-prow-info-note">${noteText}</span>`);
           const infoCell = infoBits.length
             ? `<span class="nail-prow-info" data-nail-pnl-slot="${symbol}" data-nail-note-display="${symbol}">${infoBits.join("")}</span>`
