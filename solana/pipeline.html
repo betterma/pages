@@ -102,6 +102,9 @@
     }
     #runBtn { background: var(--primary); color: #fff; }
     #runBtn:hover:not(:disabled) { background: var(--primary-hover); }
+    #resumeBtn { background: #fff7ed; color: var(--warn); border: 1px solid #fdba74; }
+    #resumeBtn:hover:not(:disabled) { background: #ffedd5; }
+    #resumeBtn[hidden] { display: none !important; }
     #cancelBtn { background: #fee2e2; color: var(--err); }
     #clearBtn { background: #ecfdf5; color: var(--primary); }
     .steps {
@@ -203,10 +206,11 @@
       <textarea id="addresses" placeholder="粘贴 Solana 合约地址，每行一个…"></textarea>
       <div class="actions">
         <button type="button" id="runBtn">开始流水线</button>
+        <button type="button" id="resumeBtn" hidden>从失败步骤继续</button>
         <button type="button" id="cancelBtn" disabled>取消</button>
         <button type="button" id="clearBtn">清空</button>
       </div>
-      <p class="hint">市值接口：Birdeye · 约 1 秒/地址 · 多 key 自动轮换。已在 toAll 中的地址会跳过查询。</p>
+      <p class="hint">市值接口：Birdeye · 约 1 秒/地址 · 多 key 自动轮换。已在 toAll 中的地址会跳过查询。写盘失败可点「从失败步骤继续」，无需重查 Birdeye。</p>
     </div>
 
     <div class="panel">
@@ -263,11 +267,17 @@
 
     const addressesEl = document.getElementById("addresses");
     const runBtn = document.getElementById("runBtn");
+    const resumeBtn = document.getElementById("resumeBtn");
     const cancelBtn = document.getElementById("cancelBtn");
     const clearBtn = document.getElementById("clearBtn");
     const logEl = document.getElementById("log");
     const summaryEl = document.getElementById("summary");
     const resultsEl = document.getElementById("results");
+
+    const WRITE_STEPS = ["watch", "all", "okx"];
+    const RUN_LOCK_KEY = "solana-pipeline-run-lock-v1";
+    const RUN_LOCK_TTL_MS = 45 * 60 * 1000;
+    const TAB_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
     let running = false;
     let cancelRequested = false;
@@ -275,6 +285,11 @@
     const exhaustedKeys = new Set();
     /** 本批是否因所有 key 额度耗尽而停批：为 true 时禁止覆盖写盘。 */
     let birdeyeQuotaExhausted = false;
+    /**
+     * 写盘失败后的续跑点（仅内存）：
+     * { step: 'watch'|'all'|'okx', watchItems: object[], meta?: object }
+     */
+    let resumeCheckpoint = null;
 
     function githubToken() {
       if (!window.GithubTokenVault) {
@@ -332,6 +347,99 @@
         err.code = "CANCELLED";
         throw err;
       }
+    }
+
+    function syncResumeUi() {
+      if (!resumeBtn) return;
+      if (
+        resumeCheckpoint &&
+        WRITE_STEPS.includes(resumeCheckpoint.step) &&
+        Array.isArray(resumeCheckpoint.watchItems)
+      ) {
+        resumeBtn.hidden = false;
+        const label =
+          resumeCheckpoint.step === "watch"
+            ? "从 toWatch 继续"
+            : resumeCheckpoint.step === "all"
+              ? "从 toAll 继续"
+              : "从 OKX 继续";
+        resumeBtn.textContent = label;
+        resumeBtn.disabled = running;
+      } else {
+        resumeBtn.hidden = true;
+        resumeBtn.disabled = true;
+      }
+    }
+
+    function clearResumeCheckpoint() {
+      resumeCheckpoint = null;
+      syncResumeUi();
+    }
+
+    function setResumeCheckpoint(step, watchItems, meta) {
+      if (!WRITE_STEPS.includes(step)) return;
+      resumeCheckpoint = {
+        step,
+        watchItems: Array.isArray(watchItems) ? watchItems.slice() : [],
+        meta: meta && typeof meta === "object" ? { ...meta } : {},
+        savedAt: Date.now(),
+      };
+      syncResumeUi();
+    }
+
+    function readRunLock() {
+      try {
+        const raw = localStorage.getItem(RUN_LOCK_KEY);
+        if (!raw) return null;
+        const data = JSON.parse(raw);
+        if (!data || typeof data !== "object") return null;
+        return data;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function acquireRunLock() {
+      const now = Date.now();
+      const prev = readRunLock();
+      if (
+        prev &&
+        prev.tabId &&
+        prev.tabId !== TAB_ID &&
+        Number(prev.at) > 0 &&
+        now - Number(prev.at) < RUN_LOCK_TTL_MS
+      ) {
+        const ageMin = Math.max(
+          1,
+          Math.round((now - Number(prev.at)) / 60000),
+        );
+        const err = new Error(
+          `另一标签页正在跑 Solana 流水线（约 ${ageMin} 分钟前开始）。请等它结束，或关闭该页后再试。`,
+        );
+        err.code = "RUN_LOCKED";
+        throw err;
+      }
+      localStorage.setItem(
+        RUN_LOCK_KEY,
+        JSON.stringify({ tabId: TAB_ID, at: now }),
+      );
+    }
+
+    function touchRunLock() {
+      const prev = readRunLock();
+      if (!prev || prev.tabId !== TAB_ID) return;
+      localStorage.setItem(
+        RUN_LOCK_KEY,
+        JSON.stringify({ tabId: TAB_ID, at: Date.now() }),
+      );
+    }
+
+    function releaseRunLock() {
+      const prev = readRunLock();
+      if (prev && prev.tabId && prev.tabId !== TAB_ID) return;
+      try {
+        localStorage.removeItem(RUN_LOCK_KEY);
+      } catch (_) {}
     }
 
     function parseAddresses(text) {
@@ -418,9 +526,156 @@
       );
       if (!putResponse.ok) {
         const text = await putResponse.text();
-        throw new Error(`写入 ${path} 失败: ${putResponse.status} ${text.slice(0, 200)}`);
+        const err = new Error(
+          `写入 ${path} 失败: ${putResponse.status} ${text.slice(0, 200)}`,
+        );
+        if (putResponse.status === 409) err.code = "GITHUB_CONFLICT";
+        throw err;
       }
       return putResponse.json();
+    }
+
+    function buildWatchItems(qualified) {
+      return (Array.isArray(qualified) ? qualified : [])
+        .slice()
+        .sort((a, b) => Number(b.market_cap) - Number(a.market_cap))
+        .map((item) => ({
+          address: item.address,
+          symbol: item.symbol,
+          market_cap: item.market_cap,
+          price: item.price,
+          fdv: item.fdv,
+          liquidity: item.liquidity,
+          volume_24h: item.volume_24h,
+          holders: item.holders,
+        }));
+    }
+
+    /** toAll 合并写盘：每次重拉历史；409 则合并重试。 */
+    async function mergeAndWriteToAll(qualifiedAddrs) {
+      const addrs = (qualifiedAddrs || []).map(String).filter(Boolean);
+      let lastError = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        throwIfCancelled();
+        touchRunLock();
+        const history = await loadToAll();
+        const merged = [...new Set([...history, ...addrs])];
+        try {
+          await writeGithubJson(
+            CONFIG.TO_ALL_PATH,
+            merged,
+            `Solana pipeline merge toAll · +${addrs.length}`,
+          );
+          return merged;
+        } catch (error) {
+          lastError = error;
+          if (error && error.code === "CANCELLED") throw error;
+          const isConflict =
+            (error && error.code === "GITHUB_CONFLICT") ||
+            /写入 toAll\.json 失败:\s*409/.test(String(error && error.message));
+          if (!isConflict || attempt >= 2) throw error;
+          appendLog(
+            `toAll 写入冲突 (409)，重新拉取合并后重试 (${attempt + 1}/3)…`,
+          );
+          await sleep(400 + attempt * 400);
+        }
+      }
+      throw lastError || new Error("写入 toAll.json 失败");
+    }
+
+    async function writeOkxFavorites(watchItems) {
+      if (!watchItems.length) {
+        setStep("okx", "skip", "无达标币，跳过 OKX");
+        return { added: 0, skipped: 0 };
+      }
+      const loaded = await OkxFavorites.loadFavorites();
+      const incoming = watchItems.map((item) => ({
+        chainIndex: CONFIG.CHAIN_INDEX,
+        tokenContractAddress: item.address,
+        symbol: item.symbol,
+        source: "pipeline",
+      }));
+      const result = OkxFavorites.addItems(
+        loaded.items,
+        incoming,
+        "pipeline",
+        { markNew: true },
+      );
+      await OkxFavorites.saveFavorites(result.items, {
+        sha: loaded.sha,
+        message: `Solana pipeline → OKX favorites · +${result.added.length}`,
+      });
+      return {
+        added: result.added.length,
+        skipped: result.skipped.length,
+      };
+    }
+
+    /**
+     * 从写盘某步起执行 watch → all → okx。
+     * 每步开始前写入续跑点；整段成功后清空。
+     */
+    async function writePipelineFromStep(startStep, watchItems) {
+      const items = Array.isArray(watchItems) ? watchItems : [];
+      const startIdx = WRITE_STEPS.indexOf(startStep);
+      if (startIdx < 0) {
+        throw new Error(`未知续跑步骤: ${startStep}`);
+      }
+
+      if (startIdx <= 0) {
+        setResumeCheckpoint("watch", items);
+        setStep("watch", "active", "整表覆盖 toWatch.json");
+        throwIfCancelled();
+        touchRunLock();
+        await writeGithubJson(
+          CONFIG.TO_WATCH_PATH,
+          { updatedAt: Date.now(), items },
+          `Solana pipeline overwrite toWatch · ${items.length}`,
+        );
+        setStep("watch", "done", `toWatch 已覆盖 · ${items.length} 条`);
+        appendLog(`toWatch.json 覆盖写入 ${items.length} 条`);
+      } else {
+        setStep("watch", "done", "toWatch 已完成（续跑跳过）");
+      }
+
+      if (startIdx <= 1) {
+        setResumeCheckpoint("all", items);
+        setStep("all", "active", "合并写入 toAll.json");
+        throwIfCancelled();
+        const qualifiedAddrs = items.map((item) => item.address);
+        const merged = await mergeAndWriteToAll(qualifiedAddrs);
+        setStep(
+          "all",
+          "done",
+          `toAll 已合并 · 现 ${merged.length}（+${qualifiedAddrs.length}）`,
+        );
+        appendLog(`toAll.json 现 ${merged.length} 个地址`);
+      } else {
+        setStep("all", "done", "toAll 已完成（续跑跳过）");
+      }
+
+      setResumeCheckpoint("okx", items);
+      setStep("okx", "active", "写入 OKX favorites…");
+      throwIfCancelled();
+      touchRunLock();
+      const okx = await writeOkxFavorites(items);
+      if (items.length) {
+        setStep(
+          "okx",
+          "done",
+          `OKX 自选 · 新加 ${okx.added} · 已存在跳过 ${okx.skipped}`,
+        );
+        appendLog(
+          `favorites 新加 ${okx.added}，跳过已存在 ${okx.skipped}；NEW 约 7 天`,
+        );
+        summaryEl.appendChild(pill(`OKX 新加 ${okx.added}`));
+        if (okx.skipped) {
+          summaryEl.appendChild(pill(`已在自选 ${okx.skipped}`, "warn"));
+        }
+      }
+
+      clearResumeCheckpoint();
+      appendLog("流水线完成。可打开 OKX 自选查看 NEW 角标。");
     }
 
     function getApiKey() {
@@ -620,21 +875,55 @@
       return span;
     }
 
-    async function runPipeline() {
-      if (running) return;
+    function beginRunUi(mode) {
       running = true;
       cancelRequested = false;
+      runBtn.disabled = true;
+      cancelBtn.disabled = false;
+      syncResumeUi();
+      if (mode === "full") {
+        logEl.textContent = "";
+        summaryEl.innerHTML = "";
+        resultsEl.innerHTML = '<div class="empty">运行中…</div>';
+        resetSteps();
+      } else {
+        appendLog("—— 从失败步骤继续 ——");
+      }
+    }
+
+    function endRunUi() {
+      running = false;
+      runBtn.disabled = false;
+      cancelBtn.disabled = true;
+      syncResumeUi();
+      releaseRunLock();
+    }
+
+    function markActiveStepError() {
+      const active = document.querySelector("#steps li.is-active");
+      if (active) {
+        setStep(
+          active.dataset.step,
+          "error",
+          active.querySelector(".step-text").textContent,
+        );
+      }
+    }
+
+    async function runPipeline() {
+      if (running) {
+        appendLog("本页已有流水线在跑，忽略重复点击。");
+        return;
+      }
+      beginRunUi("full");
       activeKeyIndex = 0;
       exhaustedKeys.clear();
       birdeyeQuotaExhausted = false;
-      runBtn.disabled = true;
-      cancelBtn.disabled = false;
-      logEl.textContent = "";
-      summaryEl.innerHTML = "";
-      resultsEl.innerHTML = '<div class="empty">运行中…</div>';
-      resetSteps();
+      // 全量重跑会作废旧续跑点（结果集可能变）。
+      clearResumeCheckpoint();
 
       try {
+        acquireRunLock();
         await window.GithubTokenVault.ensureUnlocked();
 
         setStep("parse", "active", "解析 / 本批去重");
@@ -655,179 +944,148 @@
         );
         appendLog(`toAll 历史 ${history.length} · 新地址 ${fresh.length}`);
 
-        let queryResults = [];
         if (!fresh.length) {
           setStep("query", "skip", "无新地址，跳过 Birdeye");
           setStep("filter", "skip", "无新地址可筛选");
-        } else {
-          setStep("query", "active", `Birdeye 获取详情 0/${fresh.length}`);
-          queryResults = await batchQuery(fresh);
-          const ok = queryResults.filter((r) => r.success).length;
-          const fail = queryResults.length - ok;
-          setStep(
-            "query",
-            "done",
-            `详情完成 · 成功 ${ok} · 失败 ${fail}`,
-          );
-
-          setStep("filter", "active", "筛市值 ≥ $5M");
-          const withCap = queryResults.filter(
-            (r) =>
-              r.success &&
-              typeof r.market_cap === "number" &&
-              !Number.isNaN(r.market_cap),
-          );
-          const qualified = withCap.filter(
-            (r) => r.market_cap >= CONFIG.MIN_MCAP,
-          );
-          const discarded = withCap.length - qualified.length;
-          setStep(
-            "filter",
-            "done",
-            `筛选完成 · 达标 ${qualified.length} · 丢弃 <$5M ${discarded}`,
-          );
-          appendLog(
-            `有市值 ${withCap.length} · ≥$5M ${qualified.length} · 丢弃 ${discarded}`,
-          );
-
-          renderResults(qualified);
-          summaryEl.appendChild(pill(`新地址 ${fresh.length}`));
-          summaryEl.appendChild(pill(`达标 ${qualified.length}`));
-          if (discarded) summaryEl.appendChild(pill(`丢弃 ${discarded}`, "warn"));
-          if (fail) summaryEl.appendChild(pill(`失败 ${fail}`, "err"));
-
-          // 所有 key 额度耗尽而停批时不写盘：否则空结果会把 toWatch 覆盖成
-          // items:[]，并让 OKX 自选也跟着无新增。
-          if (birdeyeQuotaExhausted) {
-            setStep("watch", "error", "额度耗尽，已跳过写盘");
-            const stop = new Error(
-              "Birdeye 额度耗尽已停批；未写盘，保留原有 toWatch / toAll / OKX 自选",
-            );
-            stop.code = "BIRDEYE_STOP_BATCH";
-            throw stop;
-          }
-
-          // ----- toWatch 整表覆盖 -----
-          setStep("watch", "active", "整表覆盖 toWatch.json");
-          throwIfCancelled();
-          const watchItems = qualified
-            .slice()
-            .sort((a, b) => Number(b.market_cap) - Number(a.market_cap))
-            .map((item) => ({
-              address: item.address,
-              symbol: item.symbol,
-              market_cap: item.market_cap,
-              price: item.price,
-              fdv: item.fdv,
-              liquidity: item.liquidity,
-              volume_24h: item.volume_24h,
-              holders: item.holders,
-            }));
-          const watchPayload = {
-            updatedAt: Date.now(),
-            items: watchItems,
-          };
-          await writeGithubJson(
-            CONFIG.TO_WATCH_PATH,
-            watchPayload,
-            `Solana pipeline overwrite toWatch · ${watchItems.length}`,
-          );
-          setStep(
-            "watch",
-            "done",
-            `toWatch 已覆盖 · ${watchItems.length} 条`,
-          );
-          appendLog(`toWatch.json 覆盖写入 ${watchItems.length} 条`);
-
-          // ----- toAll 合并（仅达标地址，与旧 To All 一致）-----
-          setStep("all", "active", "合并写入 toAll.json");
-          throwIfCancelled();
-          const qualifiedAddrs = watchItems.map((item) => item.address);
-          const merged = [...new Set([...history, ...qualifiedAddrs])];
-          await writeGithubJson(
-            CONFIG.TO_ALL_PATH,
-            merged,
-            `Solana pipeline merge toAll · +${qualifiedAddrs.length}`,
-          );
-          setStep(
-            "all",
-            "done",
-            `toAll 已合并 · 现 ${merged.length}（+${qualifiedAddrs.length}）`,
-          );
-          appendLog(`toAll.json 现 ${merged.length} 个地址`);
-
-          // ----- OKX favorites -----
-          setStep("okx", "active", "写入 OKX favorites…");
-          throwIfCancelled();
-          if (!watchItems.length) {
-            setStep("okx", "skip", "无达标币，跳过 OKX");
-          } else {
-            const loaded = await OkxFavorites.loadFavorites();
-            const incoming = watchItems.map((item) => ({
-              chainIndex: CONFIG.CHAIN_INDEX,
-              tokenContractAddress: item.address,
-              symbol: item.symbol,
-              source: "pipeline",
-            }));
-            const result = OkxFavorites.addItems(
-              loaded.items,
-              incoming,
-              "pipeline",
-              { markNew: true },
-            );
-            await OkxFavorites.saveFavorites(result.items, {
-              sha: loaded.sha,
-              message: `Solana pipeline → OKX favorites · +${result.added.length}`,
-            });
-            setStep(
-              "okx",
-              "done",
-              `OKX 自选 · 新加 ${result.added.length} · 已存在跳过 ${result.skipped.length}`,
-            );
-            appendLog(
-              `favorites 新加 ${result.added.length}，跳过已存在 ${result.skipped.length}；NEW 约 7 天`,
-            );
-            summaryEl.appendChild(
-              pill(`OKX 新加 ${result.added.length}`),
-            );
-            if (result.skipped.length) {
-              summaryEl.appendChild(
-                pill(`已在自选 ${result.skipped.length}`, "warn"),
-              );
-            }
-          }
-
-          appendLog("流水线完成。可打开 OKX 自选查看 NEW 角标。");
+          setStep("watch", "skip", "无新达标，跳过 toWatch");
+          setStep("all", "skip", "无新达标，跳过 toAll");
+          setStep("okx", "skip", "无新达标，跳过 OKX");
+          resultsEl.innerHTML = '<div class="empty">本批地址均已在 toAll 中</div>';
+          summaryEl.appendChild(pill(`输入 ${parsed.length}`));
+          summaryEl.appendChild(pill(`已见 ${known}`, "warn"));
+          appendLog("无需写入。");
           return;
         }
 
-        // 无新地址：后续写盘步骤跳过
-        setStep("watch", "skip", "无新达标，跳过 toWatch");
-        setStep("all", "skip", "无新达标，跳过 toAll");
-        setStep("okx", "skip", "无新达标，跳过 OKX");
-        resultsEl.innerHTML = '<div class="empty">本批地址均已在 toAll 中</div>';
-        summaryEl.appendChild(pill(`输入 ${parsed.length}`));
-        summaryEl.appendChild(pill(`已见 ${known}`, "warn"));
-        appendLog("无需写入。");
+        setStep("query", "active", `Birdeye 获取详情 0/${fresh.length}`);
+        const queryResults = await batchQuery(fresh);
+        const ok = queryResults.filter((r) => r.success).length;
+        const fail = queryResults.length - ok;
+        setStep("query", "done", `详情完成 · 成功 ${ok} · 失败 ${fail}`);
+
+        setStep("filter", "active", "筛市值 ≥ $5M");
+        const withCap = queryResults.filter(
+          (r) =>
+            r.success &&
+            typeof r.market_cap === "number" &&
+            !Number.isNaN(r.market_cap),
+        );
+        const qualified = withCap.filter(
+          (r) => r.market_cap >= CONFIG.MIN_MCAP,
+        );
+        const discarded = withCap.length - qualified.length;
+        setStep(
+          "filter",
+          "done",
+          `筛选完成 · 达标 ${qualified.length} · 丢弃 <$5M ${discarded}`,
+        );
+        appendLog(
+          `有市值 ${withCap.length} · ≥$5M ${qualified.length} · 丢弃 ${discarded}`,
+        );
+
+        renderResults(qualified);
+        summaryEl.appendChild(pill(`新地址 ${fresh.length}`));
+        summaryEl.appendChild(pill(`达标 ${qualified.length}`));
+        if (discarded) summaryEl.appendChild(pill(`丢弃 ${discarded}`, "warn"));
+        if (fail) summaryEl.appendChild(pill(`失败 ${fail}`, "err"));
+
+        // 所有 key 额度耗尽而停批时不写盘：否则空结果会把 toWatch 覆盖成
+        // items:[]，并让 OKX 自选也跟着无新增。
+        if (birdeyeQuotaExhausted) {
+          setStep("watch", "error", "额度耗尽，已跳过写盘");
+          const stop = new Error(
+            "Birdeye 额度耗尽已停批；未写盘，保留原有 toWatch / toAll / OKX 自选",
+          );
+          stop.code = "BIRDEYE_STOP_BATCH";
+          throw stop;
+        }
+
+        const watchItems = buildWatchItems(qualified);
+        await writePipelineFromStep("watch", watchItems);
       } catch (error) {
         const cancelled = error && error.code === "CANCELLED";
-        appendLog((cancelled ? "取消：" : "失败：") + (error.message || error));
-        const active = document.querySelector("#steps li.is-active");
-        if (active) {
-          setStep(active.dataset.step, "error", active.querySelector(".step-text").textContent);
-        }
+        const locked = error && error.code === "RUN_LOCKED";
+        appendLog(
+          (cancelled ? "取消：" : locked ? "拦截：" : "失败：") +
+            (error.message || error),
+        );
+        markActiveStepError();
         if (!cancelled) {
           summaryEl.appendChild(pill(error.message || "失败", "err"));
         }
+        if (
+          resumeCheckpoint &&
+          WRITE_STEPS.includes(resumeCheckpoint.step)
+        ) {
+          appendLog(
+            `可点「${resumeBtn ? resumeBtn.textContent : "从失败步骤继续"}」接着写盘，不必重跑 Birdeye。`,
+          );
+        }
+        syncResumeUi();
       } finally {
-        running = false;
-        runBtn.disabled = false;
-        cancelBtn.disabled = true;
+        endRunUi();
+      }
+    }
+
+    async function resumePipeline() {
+      if (running) {
+        appendLog("本页已有流水线在跑，忽略续跑点击。");
+        return;
+      }
+      if (
+        !resumeCheckpoint ||
+        !WRITE_STEPS.includes(resumeCheckpoint.step) ||
+        !Array.isArray(resumeCheckpoint.watchItems)
+      ) {
+        appendLog("没有可续跑的写盘进度。");
+        syncResumeUi();
+        return;
+      }
+      const startStep = resumeCheckpoint.step;
+      const watchItems = resumeCheckpoint.watchItems.slice();
+      beginRunUi("resume");
+
+      try {
+        acquireRunLock();
+        await window.GithubTokenVault.ensureUnlocked();
+        appendLog(
+          `续跑起点：${startStep} · 达标 ${watchItems.length} 条`,
+        );
+        renderResults(
+          watchItems.map((item) => ({
+            ...item,
+            success: true,
+          })),
+        );
+        await writePipelineFromStep(startStep, watchItems);
+      } catch (error) {
+        const cancelled = error && error.code === "CANCELLED";
+        const locked = error && error.code === "RUN_LOCKED";
+        appendLog(
+          (cancelled ? "取消：" : locked ? "拦截：" : "失败：") +
+            (error.message || error),
+        );
+        markActiveStepError();
+        if (!cancelled) {
+          summaryEl.appendChild(pill(error.message || "失败", "err"));
+        }
+        if (
+          resumeCheckpoint &&
+          WRITE_STEPS.includes(resumeCheckpoint.step)
+        ) {
+          appendLog("续跑点仍在，可再次点击继续。");
+        }
+        syncResumeUi();
+      } finally {
+        endRunUi();
       }
     }
 
     runBtn.addEventListener("click", () => {
       runPipeline();
+    });
+    resumeBtn.addEventListener("click", () => {
+      resumePipeline();
     });
     cancelBtn.addEventListener("click", () => {
       cancelRequested = true;
@@ -839,8 +1097,13 @@
       logEl.textContent = "";
       summaryEl.innerHTML = "";
       resultsEl.innerHTML = '<div class="empty">跑完后这里显示达标币种</div>';
+      clearResumeCheckpoint();
       resetSteps();
     });
+    window.addEventListener("beforeunload", () => {
+      releaseRunLock();
+    });
+    syncResumeUi();
   </script>
 </body>
 </html>
