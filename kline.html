@@ -20690,25 +20690,58 @@
         return { flatSymbols: clearedSymbols, clearedSymbols, added, removed };
       }
 
+      /** 当前名义上仍算「持有」的币（与持有段同一口径）。 */
+      function listNailHeldSymbolsNow() {
+        const out = [];
+        const seen = new Set();
+        const push = (raw) => {
+          const key = normalizeHoldSymbol(raw);
+          if (!key || key === "USDT" || seen.has(key)) return;
+          if (!nailSymbolIsHeld(key)) return;
+          seen.add(key);
+          out.push(key);
+        };
+        const holdSyms =
+          nailHoldingsState && Array.isArray(nailHoldingsState.symbols)
+            ? nailHoldingsState.symbols
+            : [];
+        holdSyms.forEach((sym) => push(sym));
+        return out;
+      }
+
+      function holdingsLabelOf(symbol) {
+        const key = normalizeHoldSymbol(symbol);
+        if (!key) return "";
+        return key.replace(/USDT$/i, "");
+      }
+
+      /**
+       * @param {{ silent?: boolean, softReconcile?: boolean }} [options]
+       * softReconcile：持有区定时核对用——只读共享持仓/任务/账本，不写回；
+       * 仓位集合变了才整表重排，避免每 8 秒闪屏；发现刚卖光的币会 toast。
+       */
       async function reloadNailHoldings(options) {
         const silent = !!(options && options.silent);
+        const softReconcile = !!(options && options.softReconcile);
         const refreshBtn = document.getElementById("nailHoldRefreshBtn");
         if (!WatchFavorites || typeof WatchFavorites.loadHoldingsRaw !== "function") {
-          if (!silent) showToast("持有模块未就绪");
-          return;
+          if (!silent && !softReconcile) showToast("持有模块未就绪");
+          return { changed: false, exited: [] };
         }
-        if (!silent) setNailHoldRefreshBusy(refreshBtn, true);
+        if (!silent && !softReconcile) setNailHoldRefreshBusy(refreshBtn, true);
         const liveReady = isManualTradeConfigured();
-        if (!silent) {
+        if (!silent && !softReconcile) {
           showToast(
             liveReady
               ? "正在即时拉取账户余额 / 现价 / 任务…"
               : "正在拉取余额 / 现价 / 任务…",
           );
         }
+        const heldBefore = softReconcile ? listNailHeldSymbolsNow() : [];
         try {
           let liveNote = "";
-          if (liveReady) {
+          // 定时核对应只读：每 8 秒写 GitHub 会和云端止损抢、也刷屏提交。
+          if (liveReady && !softReconcile) {
             try {
               const live = await callManualTradeHttp("/balances", null, {
                 method: "GET",
@@ -20723,7 +20756,7 @@
               liveNote = ` · ${bits.join(" · ")}`;
             } catch (liveError) {
               console.warn("live balances failed", liveError);
-              if (!silent) {
+              if (!silent && !softReconcile) {
                 showToast(
                   `即时余额失败：${(liveError && liveError.message) || "未知错误"}，改读缓存`,
                 );
@@ -20749,7 +20782,7 @@
           ]);
           // 即时写入后以 GitHub 为准再读一遍，保证跨端一致；读失败则保留刚写入的内存态。
           if (raw && raw.state) nailHoldingsState = raw.state;
-          else if (!liveNote) {
+          else if (!liveNote && !softReconcile) {
             nailHoldingsState = {
               updatedAt: 0,
               symbols: [],
@@ -20769,17 +20802,57 @@
           const symbols = Array.isArray(nailHoldingsState.symbols)
             ? nailHoldingsState.symbols
             : [];
-          const priceTargets = symbols
-            .map((s) => String(s || "").toUpperCase())
-            .filter((s) => s && s !== "USDT");
-          await Promise.all(
-            priceTargets.map((sym) =>
-              fetchBinanceTickerForSymbol(sym).catch(() => null),
-            ),
-          );
+          if (!softReconcile) {
+            const priceTargets = symbols
+              .map((s) => String(s || "").toUpperCase())
+              .filter((s) => s && s !== "USDT");
+            await Promise.all(
+              priceTargets.map((sym) =>
+                fetchBinanceTickerForSymbol(sym).catch(() => null),
+              ),
+            );
+          }
 
           // 已实现盈亏独立文件，与持仓一起刷新；失败不影响主流程
           await loadNailTradePnl();
+
+          const heldAfter = softReconcile ? listNailHeldSymbolsNow() : [];
+          const heldAfterSet = new Set(heldAfter);
+          const exited = softReconcile
+            ? heldBefore.filter((key) => !heldAfterSet.has(key))
+            : [];
+          const heldChanged =
+            softReconcile &&
+            (exited.length > 0 ||
+              heldBefore.length !== heldAfter.length ||
+              heldBefore.some((key) => !heldAfterSet.has(key)));
+
+          if (softReconcile) {
+            syncNailHoldLiveSwitches();
+            if (heldChanged) {
+              if (isNailDrawerOpen()) renderNailDrawer();
+              else if (typeof applyNailListOrder === "function") {
+                applyNailListOrder();
+              }
+              syncNailHeldPnlUi();
+              if (typeof renderNailHoldList === "function") renderNailHoldList();
+              if (exited.length) {
+                const names = exited
+                  .slice(0, 3)
+                  .map((key) => holdingsLabelOf(key))
+                  .filter(Boolean)
+                  .join("、");
+                const more =
+                  exited.length > 3 ? ` 等${exited.length}个` : "";
+                showToast(
+                  `${names}${more} 已不在持仓（可能已止损/卖出）`,
+                );
+              }
+            } else {
+              syncNailHeldPnlUi();
+            }
+            return { changed: heldChanged, exited };
+          }
 
           renderNailHoldList();
           syncNailHoldLiveSwitches();
@@ -20791,11 +20864,13 @@
               `已刷新${liveNote} · ${symbols.length} 币 / 卖任务 ${(nailSellTasksState.tasks || []).length} / 买任务 ${(nailBuyTasksState.tasks || []).length}`,
             );
           }
+          return { changed: false, exited: [] };
         } catch (error) {
           console.warn("reloadNailHoldings failed", error);
-          if (!silent) showToast(error.message || "刷新持有失败");
+          if (!silent && !softReconcile) showToast(error.message || "刷新持有失败");
+          return { changed: false, exited: [], error };
         } finally {
-          if (!silent) setNailHoldRefreshBusy(refreshBtn, false);
+          if (!silent && !softReconcile) setNailHoldRefreshBusy(refreshBtn, false);
         }
       }
 
@@ -38903,24 +38978,27 @@
         nailHeldRefreshBusy = true;
         try {
           const symbols = collectNailHeldRefreshSymbols();
-          if (!symbols.length) return;
+          // 即使当前名单为空也要核对一次：避免「其实已卖光、页面还当持有」的幽灵仓。
+          // 有持仓时先刷现价，再静默核对共享持仓（云端止损卖出后尽快拿掉浮盈）。
           const errors = [];
-          let cursor = 0;
-          const workers = Array.from(
-            { length: Math.min(4, symbols.length) },
-            async () => {
-              while (cursor < symbols.length) {
-                const symbol = symbols[cursor];
-                cursor += 1;
-                try {
-                  await fetchBinanceTickerForSymbol(symbol);
-                } catch (error) {
-                  errors.push({ symbol, error });
+          if (symbols.length) {
+            let cursor = 0;
+            const workers = Array.from(
+              { length: Math.min(4, symbols.length) },
+              async () => {
+                while (cursor < symbols.length) {
+                  const symbol = symbols[cursor];
+                  cursor += 1;
+                  try {
+                    await fetchBinanceTickerForSymbol(symbol);
+                  } catch (error) {
+                    errors.push({ symbol, error });
+                  }
                 }
-              }
-            },
-          );
-          await Promise.all(workers);
+              },
+            );
+            await Promise.all(workers);
+          }
           if (
             !nailHeldRefreshEnabled ||
             !isNailDrawerOpen() ||
@@ -38928,7 +39006,12 @@
           ) {
             return;
           }
-          syncNailPriceRows();
+          if (symbols.length) syncNailPriceRows();
+          try {
+            await reloadNailHoldings({ silent: true, softReconcile: true });
+          } catch (holdError) {
+            console.warn("持有区静默核对失败", holdError);
+          }
           if (errors.length) {
             console.warn("持有区定时刷新失败", errors);
           }
