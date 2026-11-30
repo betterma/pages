@@ -30,7 +30,7 @@ const CONFIG = {
         ? '1'
         : process.env.FUT_AUTO_PIN_ENABLED,
     ) !== '0',
-  /** 自动盯 → 未置顶钉子（其余段）；对齐现货 notify.saveAutoPinNails */
+  /** 自动盯 → 钉子置顶 + 现价便签；对齐现货 notify.saveAutoPinNails */
   NAILS_WRITE_ENABLED:
     String(
       process.env.FUT_AUTO_PIN_NAILS_ENABLED === undefined
@@ -147,10 +147,13 @@ function pinPriceOf(pins, symbol) {
 }
 
 /**
- * 本轮新自动盯 → 写/刷新 fut-nails（pinned:false，进置顶分栏「其余」）；
+ * 本轮新自动盯 → 写/刷新 fut-nails（始终置顶 + 现价便签）；
  * 并补齐「已自动盯、钉子页却没有」的旧漏钉。
  * 补漏尊重 dismissedNails；新自动盯会清掉 dismissed 再钉入。
- * 对齐现货 cloud-function-notify/notify.js#saveAutoPinNails。
+ * 对齐现货 cloud-function-notify/notify.js#saveAutoPinNails（一步到位、无开关）：
+ * - 新钉 / 未置顶：置顶 + pinnedSource:'auto' + 现价便签
+ * - 已置顶：只覆盖现价便签（不改 pinnedAt；不把手置顶盖成 auto）
+ * 不碰 alwaysWatch。
  */
 async function saveFutAutoPinNails(now, newcomers, pins, priceBySymbol) {
   if (!CONFIG.NAILS_WRITE_ENABLED) {
@@ -200,6 +203,8 @@ async function saveFutAutoPinNails(now, newcomers, pins, priceBySymbol) {
       priceBySymbol && typeof priceBySymbol === 'object' ? priceBySymbol : {};
     const added = [];
     const updated = [];
+    /** 本轮新抬成置顶的币：写盘时挪到列表前部（对齐现货 bumpPinKeys）。 */
+    const bumpPinKeys = new Set();
     for (const symbol of symbols) {
       const force = forceSet.has(symbol);
       if (force) {
@@ -214,15 +219,30 @@ async function saveFutAutoPinNails(now, newcomers, pins, priceBySymbol) {
       const existing = bySymbol.get(symbol) || null;
       if (existing) {
         if (!force) continue;
-        // 已在钉子里：只刷新便签，不改 pinned / alwaysWatch。
-        updated.push({
+        const wasPinned = !!(
+          existing.pinned === true || Number(existing.pinnedAt) > 0
+        );
+        const prevSource = String(existing.pinnedSource || '').trim();
+        const row = {
           ...existing,
           symbol,
           label: existing.label || labelOf(symbol),
           note,
-          noteAt: note ? now : Number(existing.noteAt) || 0,
+          noteAt: note ? now : 0,
           at: now,
-        });
+        };
+        if (!wasPinned) {
+          row.pinned = true;
+          row.pinnedAt = now;
+          row.pinnedSource = 'auto';
+          bumpPinKeys.add(symbol);
+        } else {
+          row.pinned = true;
+          row.pinnedAt = Number(existing.pinnedAt) || now;
+          if (prevSource) row.pinnedSource = prevSource;
+          else delete row.pinnedSource;
+        }
+        updated.push(row);
       } else {
         added.push({
           id: `${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`,
@@ -231,10 +251,12 @@ async function saveFutAutoPinNails(now, newcomers, pins, priceBySymbol) {
           label: labelOf(symbol),
           note,
           noteAt: note ? now : 0,
-          pinned: false,
-          pinnedAt: 0,
+          pinned: true,
+          pinnedAt: now,
+          pinnedSource: 'auto',
           order: 0,
         });
+        bumpPinKeys.add(symbol);
       }
     }
     if (!added.length && !updated.length) {
@@ -254,7 +276,20 @@ async function saveFutAutoPinNails(now, newcomers, pins, priceBySymbol) {
         .toUpperCase();
       return !addedKeys.has(key);
     });
-    const nails = [...added, ...restWithoutDup].map((item, order) => ({
+    let merged = [...added, ...restWithoutDup];
+    if (bumpPinKeys.size) {
+      const bumped = [];
+      const others = [];
+      merged.forEach((item) => {
+        const key = String((item && item.symbol) || '')
+          .trim()
+          .toUpperCase();
+        if (bumpPinKeys.has(key)) bumped.push(item);
+        else others.push(item);
+      });
+      merged = [...bumped, ...others];
+    }
+    const nails = merged.map((item, order) => ({
       ...item,
       order,
     }));
@@ -276,7 +311,8 @@ async function saveFutAutoPinNails(now, newcomers, pins, priceBySymbol) {
         },
         file.sha,
         `Fut auto-pin nails +${added.length} ~${updated.length}` +
-          (backfillCount ? ` backfill ${backfillCount}` : ''),
+          (backfillCount ? ` backfill ${backfillCount}` : '') +
+          ' top',
       );
       return {
         skipped: false,
@@ -618,7 +654,7 @@ async function runFutAutoPin(options) {
     );
   }
 
-  // 对齐现货：自动盯 → fut-nails（pinned:false → 置顶分栏「其余」）。
+  // 对齐现货：自动盯 → fut-nails（置顶 + pinnedSource:auto + 现价便签）。
   // 无 newcomers 时默认跳过（省一次 GitHub GET）；补漏开 FUT_NAILS_IDLE_BACKFILL=1。
   const idleBackfill = /^(1|true|yes)$/i.test(
     String(process.env.FUT_NAILS_IDLE_BACKFILL || ''),

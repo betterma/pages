@@ -522,6 +522,13 @@
     setFutSegBadge(badge, futAutoPinUnreadCount());
   }
 
+  function normalizePinnedSource(raw) {
+    const s = String(raw || "")
+      .trim()
+      .toLowerCase();
+    return s === "auto" || s === "user" ? s : "";
+  }
+
   function normalizeNails(raw) {
     const list = Array.isArray(raw) ? raw : [];
     return list
@@ -529,17 +536,23 @@
         if (!item || typeof item !== "object") return null;
         const symbol = symKey(item.symbol);
         if (!symbol || !/USDT$/.test(symbol)) return null;
-        return {
+        const pinned = !!item.pinned;
+        const pinnedSource = pinned
+          ? normalizePinnedSource(item.pinnedSource)
+          : "";
+        const row = {
           id: String(item.id || `${symbol}:${index}`),
           symbol,
           label: String(item.label || labelOf(symbol)).trim() || labelOf(symbol),
           note: String(item.note || "").trim(),
           noteAt: Number(item.noteAt) || 0,
-          pinned: !!item.pinned,
+          pinned,
           pinnedAt: Number(item.pinnedAt) || 0,
           order: Number.isFinite(Number(item.order)) ? Number(item.order) : index,
           at: Number(item.at) || 0,
         };
+        if (pinnedSource) row.pinnedSource = pinnedSource;
+        return row;
       })
       .filter(Boolean);
   }
@@ -1836,6 +1849,7 @@
         const note =
           Number.isFinite(price) && price > 0 ? fmtPrice(price) : "";
         const prev = by.get(key);
+        // 用户手置顶：显式清掉 auto 标记，过期清退按手置顶保护（A）。
         by.set(key, {
           id: (prev && prev.id) || `${key}:${now}`,
           symbol: key,
@@ -1871,9 +1885,12 @@
     const keys = new Set((symbols || []).map(symKey).filter(Boolean));
     if (!keys.size) return false;
     const ok = await persistNails((ctx) => {
-      const nails = ctx.nails.map((n) =>
-        keys.has(n.symbol) ? { ...n, pinned: false, pinnedAt: 0 } : n,
-      );
+      const nails = ctx.nails.map((n) => {
+        if (!keys.has(n.symbol)) return n;
+        const next = { ...n, pinned: false, pinnedAt: 0 };
+        delete next.pinnedSource;
+        return next;
+      });
       const alwaysWatch = ctx.alwaysWatch.filter((s) => !keys.has(s));
       return { ...ctx, nails, alwaysWatch };
     }, `Fut unpin ${[...keys].join(",")}`);
@@ -1900,12 +1917,15 @@
           at: Date.now(),
         });
       } else {
-        by.set(key, {
+        // 用户手点「排到置顶第一」：清掉 auto，按手置顶保护。
+        const next = {
           ...prev,
           pinned: true,
           pinnedAt: prev.pinnedAt || Date.now(),
           order: -1,
-        });
+        };
+        delete next.pinnedSource;
+        by.set(key, next);
       }
       const nails = [...by.values()].sort(
         (a, b) => (a.order || 0) - (b.order || 0),
@@ -2124,17 +2144,24 @@
     const ok = await persistNails((ctx) => {
       const by = new Map(ctx.nails.map((n) => [n.symbol, n]));
       const prev = by.get(base);
-      by.set(base, {
+      const pinned = prev ? !!prev.pinned : false;
+      const row = {
         id: (prev && prev.id) || `${base}:${now}`,
         symbol: base,
         label: labelOf(base),
         note: noteText || (prev && prev.note) || "",
         noteAt: noteText ? now : (prev && prev.noteAt) || 0,
-        pinned: prev ? !!prev.pinned : false,
+        pinned,
         pinnedAt: (prev && prev.pinnedAt) || 0,
         order: prev ? prev.order : 0,
         at: (prev && prev.at) || now,
-      });
+      };
+      // 编辑名字/便签：保住 auto 标记（对齐现货 upsertNail）。
+      const pinnedSource = pinned
+        ? normalizePinnedSource(prev && prev.pinnedSource)
+        : "";
+      if (pinnedSource) row.pinnedSource = pinnedSource;
+      by.set(base, row);
       const dismissed = (ctx.dismissedNails || []).filter(
         (s) => symKey(s) !== base,
       );

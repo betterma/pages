@@ -3,7 +3,12 @@
 /**
  * 合约自动盯过期清退（对齐现货 prune-stale-auto-pin-nails）：
  * 当前 18 根 4h 图中，若 auto-fut pinnedAt 落在最旧前 1/3（含已滚出左缘），
- * 则从 fut-nails 移除，并清掉对应 fut-auto-pins（用户置顶除外）。
+ * 则从 fut-nails 移除，并清掉对应 fut-auto-pins。
+ *
+ * 置顶保护（A，部署即生效、无开关）：
+ * - pinnedSource==='auto'：过期可整条退出（含离置顶）
+ * - 无标记 / 非 auto：手置顶，跳过
+ * alwaysWatch 原样写回；清钉后常看仍以观察卡保留。
  */
 
 const { loadJson, saveJson } = require('./github');
@@ -62,6 +67,16 @@ function isAutoPinSource(source) {
 
 function isUserPinnedNail(nail) {
   return !!(nail && (nail.pinned === true || Number(nail.pinnedAt) > 0));
+}
+
+function isAutoPinnedSource(nail) {
+  return String((nail && nail.pinnedSource) || '').trim() === 'auto';
+}
+
+/** 跳过手置顶；自动置顶（pinnedSource==='auto'）不过滤，可进过期清退。 */
+function shouldSkipPinnedNail(nail) {
+  if (!isUserPinnedNail(nail)) return false;
+  return !isAutoPinnedSource(nail);
 }
 
 /** pinIdx 落在最旧前 1/3（含滚出左缘→0）则过期。 */
@@ -169,7 +184,7 @@ async function pruneStaleFutAutoPinNails(options) {
   const candidates = [];
   nails.forEach((nail) => {
     if (!nail) return;
-    if (isUserPinnedNail(nail)) return;
+    if (shouldSkipPinnedNail(nail)) return;
     const key = String(nail.symbol || '')
       .trim()
       .toUpperCase();
@@ -278,5 +293,7 @@ async function pruneStaleFutAutoPinNails(options) {
 module.exports = {
   pruneStaleFutAutoPinNails,
   isPinInOldestThird,
+  isAutoPinnedSource,
+  shouldSkipPinnedNail,
   findCandleIndexAt,
 };
