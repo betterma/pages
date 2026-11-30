@@ -1,0 +1,2317 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="terminal">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>自然周 · 钉子</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("kline-theme-v1");
+          if (t === "daylight" || t === "night" || t === "terminal") {
+            document.documentElement.setAttribute("data-theme", t);
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      :root,
+      html[data-theme="terminal"] {
+        --bg: #111214;
+        --grouped: #181a1e;
+        --elevated: #22252a;
+        --label: #f5f7fa;
+        --secondary: #9aa1ac;
+        --separator: #30343b;
+        --accent: #4c9aff;
+        --fill: #2a2e35;
+        --up: #3dcf8e;
+        --down: #f07178;
+        --chrome-blur: rgba(17, 18, 20, 0.78);
+      }
+      html[data-theme="daylight"] {
+        --bg: #f2f3f5;
+        --grouped: #ffffff;
+        --elevated: #ffffff;
+        --label: #17181a;
+        --secondary: #6b7280;
+        --separator: #e5e7eb;
+        --accent: #2563eb;
+        --fill: #eef0f3;
+        --up: #16a34a;
+        --down: #dc2626;
+        --chrome-blur: rgba(242, 243, 245, 0.82);
+      }
+      html[data-theme="night"] {
+        --bg: #0b0c0f;
+        --grouped: #12141a;
+        --elevated: #1a1d24;
+        --label: #eef1f6;
+        --secondary: #8b93a3;
+        --separator: #2a2f3a;
+        --accent: #5b9fd4;
+        --fill: #232833;
+        --up: #3dcf8e;
+        --down: #f07178;
+        --chrome-blur: rgba(8, 10, 13, 0.86);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--label);
+        font-family: "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei",
+          sans-serif;
+        -webkit-tap-highlight-color: transparent;
+      }
+      button,
+      input,
+      a {
+        font: inherit;
+      }
+      /* 长按只走页面手势：全站禁掉文字选择与长按 callout（安卓 Chrome 长按
+         也会弹「复制/全选/网页搜索/分享」）。输入类元素仍可正常选中/编辑。
+         对齐钉子页 kline.html 的同款规则。 */
+      html,
+      body {
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+        user-select: none;
+      }
+      body * {
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+        user-select: none;
+      }
+      input,
+      textarea,
+      select,
+      [contenteditable="true"],
+      [contenteditable=""] {
+        -webkit-user-select: text;
+        -webkit-touch-callout: default;
+        user-select: text;
+      }
+      /* 全屏钉子壳（合约无行情底页） */
+      .fut-shell {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        background: var(--grouped);
+        overflow: hidden;
+      }
+      .fut-head {
+        position: relative;
+        flex: 0 0 auto;
+        padding: 14px 14px 10px;
+        border-bottom: 0.5px solid var(--separator);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .fut-head-title-line {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .fut-head h1 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 700;
+      }
+      .fut-settings-btn {
+        width: 32px;
+        height: 32px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--secondary);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+      }
+      .fut-settings-btn[aria-expanded="true"],
+      .fut-settings-btn:hover {
+        background: var(--fill);
+        color: var(--label);
+      }
+      .fut-settings-btn svg {
+        width: 18px;
+        height: 18px;
+      }
+      .fut-head-meta {
+        margin: 0;
+        font-size: 12px;
+        color: var(--secondary);
+        line-height: 1.4;
+      }
+      .fut-status {
+        font-size: 12px;
+        color: var(--secondary);
+        font-variant-numeric: tabular-nums;
+      }
+      .fut-tool-btn {
+        border: 0.5px solid var(--separator);
+        background: var(--elevated);
+        color: var(--label);
+        border-radius: 8px;
+        padding: 7px 10px;
+        font-size: 12px;
+        font-weight: 650;
+        cursor: pointer;
+      }
+      .fut-pin-toolbar {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 12px 6px;
+        border-bottom: 0.5px solid var(--separator);
+      }
+      .fut-pin-toolbar-left,
+      .fut-pin-toolbar-right {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .fut-pin-toolbar button {
+        border: 0.5px solid color-mix(in srgb, var(--label) 22%, transparent);
+        background: color-mix(in srgb, var(--fill) 55%, transparent);
+        color: var(--label);
+        height: 26px;
+        padding: 0 10px;
+        border-radius: 7px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .fut-pin-toolbar button.is-active,
+      .fut-pin-toolbar button[aria-pressed="true"] {
+        border-color: color-mix(in srgb, var(--label) 38%, transparent);
+        background: color-mix(in srgb, var(--accent) 14%, transparent);
+        color: var(--accent);
+      }
+      .fut-pin-toolbar button:disabled {
+        opacity: 0.45;
+        cursor: wait;
+      }
+      /* 对齐钉子 .nail-form */
+      .fut-add-form {
+        flex: 0 0 auto;
+        display: grid;
+        gap: 8px;
+        padding: 10px 14px;
+        border-bottom: 0.5px solid var(--separator);
+      }
+      .fut-add-form[hidden] {
+        display: none !important;
+      }
+      .fut-add-form input {
+        width: 100%;
+        height: 36px;
+        border: 0.5px solid var(--separator);
+        border-radius: 8px;
+        background: var(--elevated);
+        color: var(--label);
+        padding: 0 10px;
+        font-size: 14px;
+      }
+      .fut-add-form-row {
+        display: flex;
+        gap: 8px;
+      }
+      .fut-add-form-row button {
+        flex: 1;
+        border: none;
+        background: var(--fill);
+        color: var(--label);
+        height: 32px;
+        padding: 0 10px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .fut-err {
+        margin: 0;
+        font-size: 12px;
+        color: var(--down);
+      }
+      .fut-err[hidden] {
+        display: none !important;
+      }
+
+      /* 设置浮窗（对齐钉子：限高可滚） */
+      .fut-settings-popover {
+        position: absolute;
+        top: calc(100% - 2px);
+        left: 10px;
+        right: 10px;
+        z-index: 1000;
+        border-radius: 12px;
+        border: 0.5px solid var(--separator);
+        background: var(--elevated);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+        max-height: min(
+          72vh,
+          calc(100dvh - env(safe-area-inset-bottom, 0px) - 96px)
+        );
+        overflow-x: hidden;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+      }
+      .fut-settings-popover[hidden] {
+        display: none !important;
+      }
+      .fut-set-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 14px;
+        border-bottom: 0.5px solid var(--separator);
+      }
+      .fut-set-row:last-child {
+        border-bottom: 0;
+      }
+      .fut-set-row > span,
+      .fut-set-label span {
+        font-size: 13px;
+        font-weight: 650;
+      }
+      .fut-set-label {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+      .fut-set-label small {
+        color: var(--secondary);
+        font-size: 11px;
+        line-height: 1.35;
+      }
+      .fut-mode-switch {
+        display: inline-flex;
+        border: 0.5px solid var(--separator);
+        border-radius: 8px;
+        overflow: hidden;
+        flex-shrink: 0;
+      }
+      .fut-mode-switch button {
+        border: 0;
+        background: transparent;
+        color: var(--secondary);
+        padding: 6px 8px;
+        font-size: 11px;
+        font-weight: 650;
+        cursor: pointer;
+      }
+      .fut-mode-switch button.is-active {
+        background: color-mix(in srgb, var(--accent) 22%, transparent);
+        color: var(--label);
+      }
+      .fut-switch {
+        width: 42px;
+        height: 24px;
+        border-radius: 999px;
+        border: 0.5px solid var(--separator);
+        background: var(--fill);
+        position: relative;
+        cursor: pointer;
+        flex-shrink: 0;
+        padding: 0;
+      }
+      .fut-switch::after {
+        content: "";
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: var(--secondary);
+        transition: transform 0.15s ease;
+      }
+      .fut-switch[aria-checked="true"]::after {
+        transform: translateX(18px);
+        background: var(--accent);
+      }
+      .fut-rank-edit {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .fut-rank-edit input {
+        width: 56px;
+        height: 28px;
+        border: 0.5px solid var(--separator);
+        border-radius: 8px;
+        background: var(--bg);
+        color: var(--label);
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+      }
+      .fut-settings-action {
+        border: 0.5px solid var(--separator);
+        background: var(--fill);
+        color: var(--label);
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 12px;
+        font-weight: 650;
+        text-decoration: none;
+        cursor: pointer;
+      }
+
+      /* 分栏 */
+      .fut-segments {
+        display: flex;
+        align-items: stretch;
+        gap: 2px;
+        padding: 0 6px;
+        border-bottom: 0.5px solid var(--separator);
+        flex: 0 0 auto;
+      }
+      .fut-seg-tab {
+        position: relative;
+        flex: 1 1 0;
+        min-width: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        padding: 8px 2px 10px;
+        border: 0;
+        background: transparent;
+        color: var(--secondary);
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .fut-seg-tab.is-active {
+        color: var(--label);
+        font-weight: 650;
+      }
+      .fut-seg-tab.is-active::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        bottom: 3px;
+        width: 24px;
+        height: 2px;
+        border-radius: 2px;
+        background: var(--accent);
+        transform: translateX(-50%);
+      }
+      .fut-seg-badge {
+        min-width: 16px;
+        height: 16px;
+        padding: 0 4px;
+        border-radius: 8px;
+        background: #d9534f;
+        color: #fff;
+        font-size: 10.5px;
+        font-weight: 650;
+        line-height: 16px;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+      }
+      .fut-seg-badge[hidden] {
+        display: none !important;
+      }
+      .fut-seg-host {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        position: relative;
+      }
+      /* 保存 / 刷新全局反馈 */
+      .fut-saving {
+        position: absolute;
+        inset: 0;
+        z-index: 12;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        background: color-mix(in srgb, var(--bg) 62%, transparent);
+        color: var(--label);
+        font-size: 14px;
+        font-weight: 650;
+        backdrop-filter: blur(2px);
+        -webkit-backdrop-filter: blur(2px);
+        pointer-events: all;
+      }
+      .fut-saving[hidden] {
+        display: none !important;
+      }
+      .fut-saving-spin,
+      button.is-loading::after {
+        content: "";
+        display: inline-block;
+        width: 14px;
+        height: 14px;
+        border: 2px solid color-mix(in srgb, var(--label) 28%, transparent);
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        animation: fut-spin 0.7s linear infinite;
+        vertical-align: -2px;
+      }
+      button.is-loading {
+        position: relative;
+        opacity: 0.85;
+        pointer-events: none;
+      }
+      button.is-loading::after {
+        margin-left: 8px;
+        width: 12px;
+        height: 12px;
+      }
+      @keyframes fut-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .fut-list.is-refreshing,
+      .fut-radar-wrap.is-refreshing {
+        animation: fut-list-flash 0.55s ease;
+      }
+      @keyframes fut-list-flash {
+        0% {
+          opacity: 0.55;
+        }
+        100% {
+          opacity: 1;
+        }
+      }
+      .fut-kline.is-loading,
+      .fut-radar-kline.is-loading,
+      .fut-zoom-chart.is-loading canvas,
+      .fut-zoom-long-chart.is-loading canvas {
+        background: linear-gradient(
+            100deg,
+            transparent 25%,
+            color-mix(in srgb, var(--label, #808080) 16%, transparent) 50%,
+            transparent 75%
+          ),
+          color-mix(in srgb, var(--label, #808080) 4%, transparent);
+        background-size:
+          220% 100%,
+          100% 100%;
+        animation: fut-kline-shimmer 1.2s linear infinite;
+      }
+      @keyframes fut-kline-shimmer {
+        from {
+          background-position:
+            130% 0,
+            0 0;
+        }
+        to {
+          background-position:
+            -90% 0,
+            0 0;
+        }
+      }
+      .fut-shell.is-booting .fut-seg-host {
+        opacity: 0.55;
+      }
+      .fut-head-meta.is-busy {
+        color: var(--accent);
+      }
+      .fut-seg-panel {
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        position: relative;
+      }
+      .fut-seg-panel[hidden] {
+        display: none !important;
+      }
+      .fut-list {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-x: auto;
+        overflow-y: scroll;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+        /* 置顶：批量栏已流式贴底；自动盯给悬浮操作栏留空 */
+        padding: 8px 10px 16px;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+      }
+      #autoList {
+        padding-bottom: 72px;
+      }
+      .fut-scroll-pct {
+        position: absolute;
+        right: 10px;
+        top: 50%;
+        transform: translateY(-50%) scale(0.96);
+        z-index: 6;
+        min-width: 3.2em;
+        max-width: 5.5em;
+        padding: 10px 9px;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--label) 82%, transparent);
+        color: var(--bg);
+        font-size: 11px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.01em;
+        text-align: center;
+        line-height: 1.15;
+        white-space: pre-line;
+        pointer-events: none;
+        opacity: 0;
+        visibility: hidden;
+        transition:
+          opacity 0.18s ease,
+          transform 0.18s ease,
+          visibility 0.18s;
+        box-shadow: 0 6px 18px color-mix(in srgb, #000 18%, transparent);
+      }
+      .fut-scroll-pct.is-visible {
+        opacity: 1;
+        visibility: visible;
+        transform: translateY(-50%) scale(1);
+      }
+
+      /* 列表表（对齐钉子 nail-prow） */
+      .fut-prow-table {
+        width: 100%;
+        min-width: 320px;
+        border-collapse: collapse;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      .fut-prow-table thead th {
+        color: var(--secondary);
+        font-size: 11px;
+        font-weight: 600;
+        text-align: left;
+        padding: 5px 6px;
+        border-bottom: 0.5px solid var(--separator);
+      }
+      .fut-prow-table thead th:nth-child(3) {
+        text-align: right;
+      }
+      .fut-section-row td {
+        padding: 0;
+        position: sticky;
+        top: 0;
+        z-index: 3;
+        background: var(--elevated, var(--grouped, var(--bg)));
+      }
+      .fut-section-label {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        margin: 4px 0 2px;
+        padding: 10px 10px 9px;
+        border-radius: 8px;
+        border: 0.5px solid var(--separator);
+        background: color-mix(in srgb, var(--grouped, var(--bg)) 92%, transparent);
+        color: var(--secondary);
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        line-height: 1.2;
+      }
+      .fut-section-label.is-pin {
+        border-color: color-mix(in srgb, var(--accent) 42%, var(--separator));
+        background: color-mix(
+          in srgb,
+          var(--accent) 14%,
+          var(--grouped, var(--bg))
+        );
+        color: color-mix(in srgb, var(--accent) 70%, var(--label));
+      }
+      .fut-section-label.is-jump {
+        border-color: color-mix(in srgb, #c47a2a 40%, var(--separator));
+        background: color-mix(
+          in srgb,
+          #c47a2a 12%,
+          var(--grouped, var(--bg))
+        );
+        color: color-mix(in srgb, #c47a2a 75%, var(--label));
+      }
+      .fut-section-label.is-always {
+        margin-top: 4px;
+        padding: 6px 10px;
+        border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+        background: color-mix(in srgb, var(--elevated, var(--bg)) 42%, transparent);
+        color: color-mix(in srgb, var(--accent) 55%, var(--secondary));
+        font-size: 10px;
+        font-weight: 650;
+        cursor: pointer;
+        user-select: none;
+      }
+      .fut-section-label.is-always .fut-sec-caret {
+        display: inline-block;
+        margin-right: 2px;
+        transition: transform 0.15s ease;
+      }
+      .fut-section-label.is-always.is-collapsed .fut-sec-caret {
+        transform: rotate(-90deg);
+      }
+      .fut-section-label.is-rest {
+        border-style: dashed;
+      }
+      .fut-section-count {
+        font-variant-numeric: tabular-nums;
+        opacity: 0.85;
+      }
+      .fut-prow-row td {
+        padding: 4px 6px;
+        vertical-align: middle;
+        border-bottom: none;
+      }
+      .fut-prow-row.is-selected,
+      #pinList .fut-prow-row.is-focus {
+        background: color-mix(in srgb, var(--accent) 12%, transparent);
+        outline: none;
+      }
+      #pinList .fut-prow-row.is-selected + .fut-sub td,
+      #pinList .fut-prow-row.is-focus + .fut-sub td {
+        background: color-mix(in srgb, var(--accent) 12%, transparent);
+      }
+      /* 对齐钉子自动盯行：inset 描边，不用铺底 */
+      #autoList .fut-prow-row.is-focus {
+        background: transparent;
+        outline: none;
+        box-shadow: inset 0 0 0 2px
+          color-mix(in srgb, var(--accent) 55%, transparent);
+      }
+      #autoList .fut-prow-row {
+        cursor: pointer;
+      }
+      .fut-prow-row.is-jump-target,
+      .fut-kline-cell.is-jump-target {
+        outline: 2px solid transparent;
+        outline-offset: 2px;
+        animation: fut-jump-flash 2.8s ease-in-out 1;
+      }
+      @keyframes fut-jump-flash {
+        0%,
+        100% {
+          outline-color: transparent;
+          box-shadow: 0 0 0 0 transparent;
+        }
+        12%,
+        37%,
+        62%,
+        87% {
+          outline-color: var(--accent);
+          box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 28%, transparent);
+        }
+      }
+      .fut-prow-row.is-pool {
+        background: color-mix(in srgb, var(--accent, #2f8f6e) 8%, transparent);
+      }
+      .fut-name-cell {
+        white-space: nowrap;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .fut-pin-wrap {
+        position: relative;
+        flex: 0 0 auto;
+        display: inline-flex;
+      }
+      .fut-pin {
+        flex: 0 0 auto;
+        border: none;
+        background: var(--fill);
+        color: var(--secondary);
+        height: 26px;
+        min-width: 26px;
+        padding: 0 6px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .fut-pin.is-on {
+        color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 18%, transparent);
+      }
+      /* 对齐钉子 .nail-name */
+      .fut-name {
+        flex: 1 1 auto;
+        min-width: 0;
+        border: none;
+        background: none;
+        padding: 0;
+        color: var(--accent);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 700;
+        text-align: left;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        cursor: copy;
+        text-decoration: none;
+      }
+      @keyframes fut-name-refresh-flash {
+        0%,
+        100% {
+          background: transparent;
+          box-shadow: none;
+        }
+        18%,
+        55% {
+          background: color-mix(in srgb, var(--accent, #2f8f6e) 28%, transparent);
+          box-shadow: 0 0 0 1px
+            color-mix(in srgb, var(--accent, #2f8f6e) 45%, transparent);
+        }
+      }
+      @keyframes fut-name-refresh-shake {
+        0%,
+        100% {
+          transform: translateX(0);
+        }
+        12% {
+          transform: translateX(-2px);
+        }
+        26% {
+          transform: translateX(2px);
+        }
+        40% {
+          transform: translateX(-1.6px);
+        }
+        54% {
+          transform: translateX(1.6px);
+        }
+        68% {
+          transform: translateX(-1px);
+        }
+        82% {
+          transform: translateX(1px);
+        }
+        92% {
+          transform: translateX(-0.4px);
+        }
+      }
+      .fut-name.is-refresh-flash {
+        border-radius: 4px;
+        animation:
+          fut-name-refresh-flash 0.85s ease-in-out 1,
+          fut-name-refresh-shake 0.62s cubic-bezier(0.36, 0.07, 0.19, 0.97) 1;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .fut-name.is-refresh-flash {
+          animation: fut-name-refresh-flash 0.85s ease-in-out 1;
+        }
+      }
+      .fut-tag {
+        display: inline-block;
+        margin-left: 4px;
+        padding: 0 5px;
+        border-radius: 4px;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        color: color-mix(in srgb, var(--accent, #2f8f6e) 85%, var(--label));
+        background: color-mix(in srgb, var(--accent, #2f8f6e) 14%, transparent);
+        vertical-align: middle;
+      }
+      .fut-prow-row.is-jump-reveal,
+      .fut-prow-row.is-jump-guest {
+        background: color-mix(in srgb, var(--label, #808080) 7%, transparent);
+      }
+      .fut-prow-row.is-jump-reveal .fut-tag,
+      .fut-prow-row.is-jump-guest .fut-tag {
+        color: color-mix(in srgb, var(--label) 90%, #c47a2a);
+        background: color-mix(in srgb, #c47a2a 16%, transparent);
+      }
+      .fut-check {
+        width: 16px;
+        height: 16px;
+        margin: 0 2px 0 0;
+        accent-color: var(--accent, #2f8f6e);
+        cursor: pointer;
+        vertical-align: middle;
+      }
+      #pinList.is-selecting .fut-prow-row {
+        cursor: pointer;
+      }
+      .fut-kline-cell canvas.fut-kline {
+        width: 168px;
+        height: 62px;
+        display: block;
+        border-radius: 4px;
+        background: color-mix(in srgb, var(--label, #808080) 4%, transparent);
+      }
+      .fut-prow-table thead th:nth-child(4) {
+        text-align: right;
+      }
+      .fut-prow-ops {
+        white-space: nowrap;
+        text-align: right;
+      }
+      .fut-prow-ops button {
+        padding: 2px 6px;
+        font-size: 11px;
+        border: none;
+        background: var(--fill);
+        color: var(--label);
+        border-radius: 6px;
+        font-weight: 650;
+        cursor: pointer;
+      }
+      .fut-prow-ops button + button {
+        margin-left: 8px;
+      }
+      .fut-prow-ops button.fut-zoom {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        min-width: 22px;
+        padding: 0;
+        color: var(--secondary);
+        line-height: 0;
+      }
+      .fut-prow-ops button.fut-zoom:active {
+        color: var(--accent);
+      }
+      .fut-prow-ops button.fut-zoom svg {
+        width: 12px;
+        height: 12px;
+        display: block;
+      }
+      .fut-prow-ops button.fut-del {
+        color: var(--down);
+        height: 26px;
+        padding: 0 8px;
+        font-size: 12px;
+      }
+      /* 对齐钉子 nail-prow-row.is-focus：只铺底，不用 inset 描边 */
+      .fut-chg {
+        text-align: right;
+        font-weight: 650;
+      }
+      .fut-chg.is-up,
+      .up {
+        color: var(--up);
+      }
+      .fut-chg.is-down,
+      .down {
+        color: var(--down);
+      }
+      .fut-sub td {
+        padding-top: 0;
+        padding-bottom: 5px;
+        padding-left: 6px;
+        padding-right: 6px;
+        border-bottom: 0.5px solid
+          color-mix(in srgb, var(--separator) 55%, transparent);
+        vertical-align: top;
+      }
+      .fut-info {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 2px 10px;
+        font-size: 10.5px;
+        color: var(--secondary);
+        line-height: 1.4;
+      }
+      .fut-info-note {
+        font-variant-numeric: tabular-nums;
+      }
+      .fut-info-meta {
+        color: var(--secondary);
+        opacity: 0.9;
+      }
+      .fut-ops {
+        white-space: nowrap;
+      }
+      .fut-ops button {
+        border: 0.5px solid var(--separator);
+        background: var(--elevated);
+        color: var(--label);
+        border-radius: 7px;
+        padding: 4px 8px;
+        font-size: 11px;
+        font-weight: 650;
+        cursor: pointer;
+      }
+      /* 对齐钉子 .nail-empty */
+      .fut-empty {
+        padding: 28px 16px;
+        text-align: center;
+        color: var(--secondary);
+        font-size: 13px;
+      }
+      .fut-toolbar-inline {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 8px;
+        flex-wrap: wrap;
+      }
+
+      /* 雷达：对齐钉子页 nail-radar-* */
+      .fut-radar-pane {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        height: 100%;
+      }
+      .fut-radar-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        flex: 0 0 auto;
+        padding: 6px 10px;
+        border-bottom: 0.5px solid var(--separator);
+      }
+      .fut-radar-title {
+        flex: 0 1 auto;
+        min-width: 0;
+        color: var(--secondary);
+        font-size: 12px;
+        font-weight: 650;
+        white-space: nowrap;
+      }
+      .fut-radar-updated {
+        flex: 0 0 auto;
+        color: var(--secondary);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+      .fut-radar-updated.is-stale {
+        color: var(--warn, #b07030);
+      }
+      /* 对齐钉子：第一个开关起把按钮组推到右侧 */
+      .fut-radar-head .fut-radar-toggle:first-of-type {
+        margin-left: auto;
+      }
+      .fut-radar-toggle {
+        flex: 0 0 auto;
+        border: 0.5px solid var(--separator);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--secondary);
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1;
+        padding: 4px 8px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .fut-radar-toggle.is-active,
+      .fut-radar-toggle[aria-pressed="true"] {
+        border-color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 16%, transparent);
+        color: var(--accent);
+      }
+      .fut-radar-refresh {
+        flex: 0 0 auto;
+        border: none;
+        background: none;
+        color: var(--accent);
+        font-size: 11px;
+        font-weight: 650;
+        padding: 0;
+        cursor: pointer;
+      }
+      .fut-radar-refresh:hover {
+        text-decoration: underline;
+      }
+      .fut-radar-refresh:disabled {
+        opacity: 0.5;
+        cursor: default;
+        text-decoration: none;
+      }
+      .fut-radar-wrap {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        overscroll-behavior: contain;
+        padding-bottom: 72px;
+      }
+      .fut-radar-table {
+        width: 100%;
+        min-width: 520px;
+        border-collapse: collapse;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      .fut-radar-table th,
+      .fut-radar-table td {
+        padding: 7px 8px;
+        border-bottom: 0.5px solid var(--separator);
+        text-align: left;
+        white-space: nowrap;
+      }
+      .fut-radar-table th {
+        color: var(--secondary);
+        font-size: 11px;
+        font-weight: 650;
+        background: transparent;
+      }
+      .fut-radar-table th:nth-child(1),
+      .fut-radar-table td:nth-child(1) {
+        width: 52px;
+        min-width: 52px;
+        max-width: 52px;
+        padding-left: 4px;
+        padding-right: 2px;
+        overflow: hidden;
+      }
+      .fut-radar-rank-mini {
+        display: block;
+        font-size: 9.5px;
+        line-height: 1.25;
+        color: var(--secondary);
+        opacity: 0.85;
+      }
+      .fut-radar-table th:nth-child(2),
+      .fut-radar-table td:nth-child(2) {
+        width: 182px;
+        padding-left: 4px;
+        padding-right: 4px;
+      }
+      .fut-radar-table th:nth-child(3),
+      .fut-radar-table td:nth-child(3) {
+        text-align: right;
+        font-size: 10.5px;
+        padding-left: 4px;
+        padding-right: 4px;
+      }
+      .fut-radar-table th:nth-child(4),
+      .fut-radar-table td:nth-child(4) {
+        text-align: left;
+        padding-left: 4px;
+        padding-right: 4px;
+      }
+      /* 对齐钉子：横滑时冻结币 + K 线两列 */
+      .fut-radar-table tr:not(.is-radar-sep) td:nth-child(-n + 2),
+      .fut-radar-table th:nth-child(-n + 2) {
+        position: sticky;
+        background: var(--elevated, var(--grouped, var(--bg)));
+        z-index: 2;
+      }
+      .fut-radar-table th:nth-child(-n + 2) {
+        z-index: 4;
+      }
+      .fut-radar-table th:nth-child(1),
+      .fut-radar-table tr:not(.is-radar-sep) td:nth-child(1) {
+        left: 0;
+      }
+      .fut-radar-table th:nth-child(2),
+      .fut-radar-table tr:not(.is-radar-sep) td:nth-child(2) {
+        left: 52px;
+      }
+      .fut-radar-table tr.is-pool td:nth-child(-n + 2) {
+        background: color-mix(
+          in srgb,
+          var(--accent, #2f8f6e) 8%,
+          var(--elevated, #fff)
+        );
+      }
+      .fut-radar-table tr.is-radar-extra td:nth-child(-n + 2) {
+        background: color-mix(
+          in srgb,
+          var(--warn, #b07030) 5%,
+          var(--elevated, #fff)
+        );
+      }
+      .fut-radar-table tr.is-radar-fixed td:nth-child(-n + 2) {
+        background: color-mix(
+          in srgb,
+          var(--accent, #2f8f6e) 18%,
+          var(--elevated, #fff)
+        );
+      }
+      .fut-radar-table tr.is-radar-selected td:nth-child(-n + 2) {
+        background: color-mix(
+          in srgb,
+          var(--accent) 12%,
+          var(--elevated, #fff)
+        );
+      }
+      .fut-radar-table tr.is-pool {
+        background: color-mix(in srgb, var(--accent, #2f8f6e) 8%, transparent);
+      }
+      .fut-radar-table tr.is-top20 .fut-radar-rank-mini {
+        color: var(--warn, #b07030);
+        font-weight: 700;
+        opacity: 1;
+      }
+      .fut-radar-symbol {
+        border: none;
+        background: transparent;
+        color: var(--accent);
+        padding: 0;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .fut-radar-symbol:hover {
+        text-decoration: underline;
+      }
+      .fut-radar-up {
+        color: #2f8f6e;
+        font-weight: 650;
+      }
+      .fut-radar-down {
+        color: #c04545;
+        font-weight: 650;
+      }
+      .fut-radar-act {
+        display: inline-block;
+        border: 0.5px solid var(--separator);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--secondary);
+        font-size: 10.5px;
+        font-weight: 600;
+        line-height: 1;
+        padding: 4px 7px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .fut-radar-act + .fut-radar-act {
+        margin-left: 4px;
+      }
+      .fut-radar-act:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      .fut-radar-act.is-danger:hover {
+        border-color: #c04545;
+        color: #c04545;
+      }
+      .fut-radar-act.is-fixed {
+        border-color: var(--accent);
+        color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 14%, transparent);
+      }
+      .fut-radar-table tr.is-radar-sep td {
+        padding: 8px 8px 6px;
+        color: var(--secondary);
+        font-size: 11px;
+        font-weight: 650;
+        background: transparent;
+        border-bottom-color: transparent;
+      }
+      .fut-radar-table tr.is-radar-extra td {
+        opacity: 0.92;
+      }
+      .fut-radar-table tr.is-radar-fixed td {
+        background: color-mix(in srgb, var(--accent, #2f8f6e) 18%, transparent);
+      }
+      .fut-radar-table tr.is-radar-selected td {
+        background: color-mix(in srgb, var(--accent) 12%, transparent);
+      }
+      .fut-radar-table tr.is-radar-selected {
+        box-shadow: inset 0 0 0 2px
+          color-mix(in srgb, var(--accent) 55%, transparent);
+      }
+      .fut-radar-kline {
+        display: block;
+        width: 168px;
+        height: 62px;
+        border-radius: 4px;
+        background: color-mix(in srgb, var(--label, #808080) 4%, transparent);
+        pointer-events: none;
+      }
+      .fut-radar-empty {
+        padding: 18px 12px;
+        color: var(--secondary);
+        font-size: 12px;
+        text-align: center;
+      }
+
+      /* ↑/顶 菜单 */
+      .fut-pin-menu {
+        position: absolute;
+        top: calc(100% + 4px);
+        left: 0;
+        z-index: 20;
+        min-width: 132px;
+        padding: 4px;
+        border-radius: 10px;
+        background: var(--bg);
+        border: 1px solid var(--separator);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+        display: grid;
+        gap: 2px;
+      }
+      .fut-pin-menu button {
+        border: none;
+        background: transparent;
+        text-align: left;
+        padding: 8px 10px;
+        border-radius: 7px;
+        font-size: 12px;
+        font-weight: 650;
+        color: var(--label);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .fut-pin-menu button:hover {
+        background: var(--fill);
+      }
+      .fut-pin-menu button.is-danger {
+        color: var(--down);
+      }
+
+      /* 多选底栏：对齐钉子 .nail-batch-bar（贴列表底、流式，非 fixed） */
+      .fut-batch-bar {
+        flex: 0 0 auto;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 12px max(10px, env(safe-area-inset-bottom, 0px));
+        border-top: 0.5px solid var(--separator);
+        background: color-mix(in srgb, var(--elevated) 94%, transparent);
+      }
+      .fut-batch-bar[hidden] {
+        display: none !important;
+      }
+      .fut-batch-bar .fut-batch-count {
+        font-size: 12px;
+        color: var(--secondary);
+        font-variant-numeric: tabular-nums;
+      }
+      .fut-batch-bar button {
+        border: none;
+        background: var(--fill);
+        color: var(--label);
+        height: 32px;
+        padding: 0 12px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 650;
+        cursor: pointer;
+      }
+      .fut-batch-bar button.is-primary {
+        background: color-mix(in srgb, var(--accent) 18%, transparent);
+        color: var(--accent);
+      }
+      .fut-batch-bar button.is-danger {
+        color: var(--down, #a05a52);
+      }
+      .fut-batch-bar button:disabled {
+        opacity: 0.4;
+        cursor: wait;
+      }
+
+      /* 长按浮层：对齐钉子 .nail-row-float-*（居中贴行，非跟手指） */
+      .fut-row-float-mask {
+        position: fixed;
+        inset: 0;
+        z-index: 132;
+        background: color-mix(in srgb, var(--bg, #000) 28%, transparent);
+        backdrop-filter: blur(1.5px);
+        -webkit-backdrop-filter: blur(1.5px);
+      }
+      .fut-row-float-mask[hidden] {
+        display: none !important;
+      }
+      .fut-row-float-menu {
+        position: fixed;
+        z-index: 133;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        flex-wrap: wrap;
+        min-width: 0;
+        max-width: min(92vw, 360px);
+        padding: 8px 10px;
+        border-radius: 12px;
+        border: 0.5px solid var(--separator, rgba(0, 0, 0, 0.12));
+        background: color-mix(in srgb, var(--elevated, #fff) 94%, transparent);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+      }
+      .fut-row-float-menu[hidden] {
+        display: none !important;
+      }
+      .fut-row-float-menu button {
+        border: none;
+        background: transparent;
+        color: var(--label);
+        height: 32px;
+        padding: 0 10px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 650;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .fut-row-float-menu button:hover {
+        background: color-mix(in srgb, var(--fill) 55%, transparent);
+      }
+      .fut-row-float-menu button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .fut-row-float-menu .fut-row-action-close {
+        min-width: 30px;
+        padding: 0 8px;
+        font-size: 16px;
+        font-weight: 500;
+        color: var(--secondary);
+      }
+      .fut-row-float-menu.is-busy {
+        pointer-events: none;
+        opacity: 0.72;
+      }
+
+      /* 操作底栏：对齐钉子 .card-focus-bar（自动盯/雷达；置顶不弹） */
+      .fut-focus-bar {
+        --fut-focus-bar-h: 52px;
+        position: fixed;
+        left: 50%;
+        bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+        transform: translateX(-50%);
+        z-index: 145;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: min(420px, calc(100vw - 16px));
+        max-width: calc(100vw - 16px);
+        min-height: var(--fut-focus-bar-h);
+        padding: 8px 28px 8px 10px;
+        border-radius: 12px;
+        border: 0.5px solid
+          color-mix(in srgb, var(--separator, rgba(200, 208, 204, 0.85)) 55%, transparent);
+        background: var(--chrome-blur);
+        color: var(--label);
+        box-shadow: 0 6px 18px rgba(40, 50, 48, 0.1);
+        backdrop-filter: saturate(180%) blur(20px);
+        -webkit-backdrop-filter: saturate(180%) blur(20px);
+        box-sizing: border-box;
+      }
+      .fut-focus-bar[hidden] {
+        display: none !important;
+      }
+      .fut-focus-bar.is-busy {
+        pointer-events: none;
+      }
+      .fut-focus-bar.is-busy .fut-focus-close {
+        pointer-events: auto;
+      }
+      .fut-focus-close {
+        position: absolute;
+        top: 4px;
+        right: 4px;
+        z-index: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--secondary);
+        font-size: 16px;
+        font-weight: 500;
+        line-height: 1;
+        cursor: pointer;
+        flex: none !important;
+      }
+      .fut-focus-close:hover,
+      .fut-focus-close:active {
+        color: var(--label);
+        background: var(--fill);
+      }
+      .fut-focus-bar .fut-focus-label {
+        flex: 0 1 auto;
+        min-width: 3.5em;
+        max-width: 8em;
+        height: 36px;
+        padding: 0 8px;
+        border: none;
+        border-radius: 9px;
+        background: transparent;
+        color: inherit;
+        font-size: 14px;
+        font-weight: 700;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .fut-focus-bar .fut-focus-label:hover {
+        background: var(--fill);
+      }
+      .fut-focus-bar button:not(.fut-focus-close):not(.fut-focus-label) {
+        flex: 1 1 0;
+        border: none;
+        background: var(--fill);
+        color: inherit;
+        height: 36px;
+        padding: 0 12px;
+        border-radius: 9px;
+        font-size: 14px;
+        font-weight: 650;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .fut-focus-bar button.is-primary {
+        background: color-mix(in srgb, var(--accent) 18%, transparent);
+        color: var(--accent);
+      }
+      .fut-focus-bar button.is-loading {
+        opacity: 0.9;
+        position: relative;
+      }
+      .fut-focus-bar button.is-already-pinned,
+      .fut-focus-bar button:disabled {
+        opacity: 0.5;
+      }
+      body.has-fut-focus #toast {
+        bottom: calc(90px + env(safe-area-inset-bottom, 0px));
+      }
+      /* 放大：对齐钉子 kline-zoom-gate（全屏门 + 主图 + 长周期） */
+      .fut-zoom-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 180;
+        display: flex;
+        flex-direction: column;
+        background: color-mix(in srgb, var(--bg) 78%, transparent);
+        backdrop-filter: blur(10px) saturate(140%);
+        -webkit-backdrop-filter: blur(10px) saturate(140%);
+        padding: max(8px, env(safe-area-inset-top, 0px)) 8px
+          max(8px, env(safe-area-inset-bottom, 0px));
+        box-sizing: border-box;
+        overflow: hidden;
+      }
+      .fut-zoom-overlay[hidden] {
+        display: none !important;
+      }
+      .fut-zoom-card {
+        flex: 1 1 auto;
+        min-height: 0;
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        border: 0.5px solid var(--separator);
+        border-radius: 14px;
+        background: color-mix(in srgb, var(--elevated) 92%, transparent);
+        overflow: hidden;
+      }
+      .fut-zoom-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 12px 12px 8px;
+        border-bottom: 0.5px solid var(--separator);
+        flex: 0 0 auto;
+      }
+      .fut-zoom-head h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 700;
+      }
+      .fut-zoom-meta {
+        margin: 4px 0 0;
+        color: var(--secondary);
+        font-size: 11px;
+      }
+      .fut-zoom-head button {
+        border: 0.5px solid var(--separator);
+        background: var(--fill);
+        color: var(--label);
+        border-radius: 8px;
+        padding: 4px 10px;
+        font-size: 12px;
+        cursor: pointer;
+        flex: 0 0 auto;
+      }
+      .fut-zoom-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        -webkit-overflow-scrolling: touch;
+        padding: 10px 12px 14px;
+      }
+      .fut-zoom-chart {
+        position: relative;
+        height: 220px;
+        border-radius: 10px;
+        border: 0.5px solid var(--separator);
+        background: color-mix(in srgb, var(--bg) 55%, transparent);
+        overflow: hidden;
+      }
+      .fut-zoom-chart canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .fut-zoom-hint {
+        margin: 8px 0 0;
+        color: var(--secondary);
+        font-size: 11px;
+      }
+      .fut-zoom-long {
+        margin-top: 14px;
+      }
+      .fut-zoom-long-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 6px;
+      }
+      .fut-zoom-long-head h3 {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 700;
+      }
+      .fut-zoom-range {
+        display: inline-flex;
+        gap: 4px;
+      }
+      .fut-zoom-range button {
+        border: 0.5px solid var(--separator);
+        background: transparent;
+        color: var(--secondary);
+        border-radius: 999px;
+        padding: 3px 8px;
+        font-size: 11px;
+        font-weight: 650;
+        cursor: pointer;
+      }
+      .fut-zoom-range button.is-active {
+        border-color: var(--accent);
+        color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 14%, transparent);
+      }
+      .fut-zoom-long-meta {
+        margin: 0 0 6px;
+        color: var(--secondary);
+        font-size: 11px;
+      }
+      .fut-zoom-long-chart {
+        position: relative;
+        height: 180px;
+        border-radius: 10px;
+        border: 0.5px solid var(--separator);
+        background: color-mix(in srgb, var(--bg) 55%, transparent);
+        overflow: hidden;
+      }
+      .fut-zoom-long-chart canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      @media (min-width: 900px) {
+        .fut-zoom-chart {
+          height: 280px;
+        }
+        .fut-zoom-long-chart {
+          height: 220px;
+        }
+      }
+      #pinList.is-always-collapsed tbody[data-fut-sec="always"] .fut-prow-row,
+      #pinList.is-always-collapsed tbody[data-fut-sec="always"] .fut-sub {
+        display: none !important;
+      }
+      tbody[data-fut-in-section="always"] .fut-prow-row,
+      tbody[data-fut-in-section="always"] .fut-sub td {
+        background: color-mix(in srgb, var(--elevated, var(--bg)) 38%, transparent);
+      }
+      #toast {
+        position: fixed;
+        left: 50%;
+        bottom: 24px;
+        transform: translateX(-50%);
+        background: var(--elevated);
+        border: 0.5px solid var(--separator);
+        color: var(--label);
+        padding: 10px 14px;
+        border-radius: 10px;
+        font-size: 13px;
+        z-index: 200;
+        max-width: 90vw;
+      }
+      #toast[hidden] {
+        display: none !important;
+      }
+      .fut-note-editor {
+        position: fixed;
+        inset: 0;
+        z-index: 240;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: rgba(0, 0, 0, 0.58);
+      }
+      .fut-note-editor[hidden] {
+        display: none !important;
+      }
+      .fut-note-editor-panel {
+        width: min(420px, 100%);
+        padding: 18px;
+        border: 1px solid var(--separator);
+        border-radius: 16px;
+        background: var(--grouped);
+        color: var(--label);
+        box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
+      }
+      .fut-note-editor-panel h3 {
+        margin: 0 0 12px;
+        font-size: 16px;
+      }
+      .fut-note-editor-panel textarea {
+        display: block;
+        width: 100%;
+        min-height: 96px;
+        padding: 10px;
+        border: 1px solid var(--separator);
+        border-radius: 10px;
+        background: var(--bg);
+        color: var(--label);
+        font: inherit;
+        font-size: 14px;
+        resize: vertical;
+      }
+      .fut-note-editor-panel textarea:focus {
+        outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+      }
+      .fut-note-time-options {
+        display: grid;
+        gap: 8px;
+        margin: 14px 0;
+        padding: 0;
+        border: 0;
+        color: var(--secondary);
+        font-size: 13px;
+      }
+      .fut-note-time-options legend {
+        margin-bottom: 8px;
+        color: var(--label);
+        font-weight: 650;
+      }
+      .fut-note-time-options label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .fut-note-editor-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      .fut-note-editor-actions button {
+        min-height: 36px;
+        padding: 0 14px;
+        border: 0;
+        border-radius: 9px;
+        background: var(--fill);
+        color: var(--label);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 650;
+      }
+      .fut-note-editor-actions button.is-primary {
+        background: var(--accent);
+        color: #fff;
+      }
+      .fut-note-editor-actions button:disabled {
+        opacity: 0.55;
+      }
+      .fut-daily-reset-dialog {
+        position: fixed;
+        inset: 0;
+        z-index: 220;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: color-mix(in srgb, #000 42%, transparent);
+      }
+      .fut-daily-reset-dialog[hidden] {
+        display: none !important;
+      }
+      .fut-daily-reset-panel {
+        width: min(360px, 100%);
+        border-radius: 14px;
+        border: 0.5px solid var(--separator);
+        background: var(--elevated, var(--bg));
+        padding: 16px 16px 14px;
+        box-shadow: 0 12px 36px color-mix(in srgb, #000 28%, transparent);
+      }
+      .fut-daily-reset-panel h3 {
+        margin: 0 0 10px;
+        font-size: 16px;
+        font-weight: 700;
+      }
+      .fut-daily-reset-panel p {
+        margin: 0 0 10px;
+        font-size: 13px;
+        line-height: 1.45;
+        color: var(--label);
+      }
+      .fut-daily-reset-panel .fut-daily-reset-count {
+        font-size: 12px;
+        color: var(--secondary);
+      }
+      .fut-daily-reset-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .fut-daily-reset-actions button {
+        border: none;
+        border-radius: 8px;
+        padding: 8px 14px;
+        font-size: 13px;
+        font-weight: 650;
+        cursor: pointer;
+        background: color-mix(in srgb, var(--accent, #2f8f6e) 78%, #1a5c45);
+        color: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="fut-shell" id="futShell">
+      <header class="fut-head">
+        <div class="fut-head-title-line">
+          <h1>自然周</h1>
+          <button
+            type="button"
+            class="fut-settings-btn"
+            id="futSettingsBtn"
+            aria-haspopup="dialog"
+            aria-controls="futSettingsPopover"
+            aria-expanded="false"
+            title="筛选、排序与定时刷新"
+            aria-label="设置"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path
+                d="M12 3.5v2.2M12 18.3v2.2M4.9 6.4l1.6 1.6M17.5 16l1.6 1.6M3.5 12h2.2M18.3 12h2.2M4.9 17.6l1.6-1.6M17.5 8l1.6-1.6"
+              />
+            </svg>
+          </button>
+        </div>
+        <p class="fut-head-meta" id="futMeta">加载中…</p>
+        <p class="fut-err" id="errBox" hidden></p>
+        <span class="fut-status" id="statusMeta" hidden>尚未加载</span>
+
+        <div
+          class="fut-settings-popover"
+          id="futSettingsPopover"
+          hidden
+          role="dialog"
+          aria-label="自然周设置"
+        >
+          <div class="fut-set-row">
+            <span>排序</span>
+            <div class="fut-mode-switch" id="futSortSwitch" role="group">
+              <button
+                type="button"
+                data-fut-sort="order"
+                title="置顶/列表顺序"
+              >
+                默认
+              </button>
+              <button
+                type="button"
+                data-fut-sort="noteGain"
+                class="is-active"
+                title="置顶与其余都按便签涨幅排；无便签沉底"
+              >
+                便签涨幅
+              </button>
+              <button
+                type="button"
+                data-fut-sort="change24h"
+                title="置顶保持手动序；其余按本周涨幅排"
+              >
+                周涨幅
+              </button>
+            </div>
+          </div>
+          <div class="fut-set-row">
+            <span>只看置顶区</span>
+            <button
+              type="button"
+              class="fut-switch"
+              id="futPinnedOnlySwitch"
+              role="switch"
+              aria-checked="false"
+              aria-label="只看置顶区"
+            ></button>
+          </div>
+          <div class="fut-set-row">
+            <div class="fut-set-label">
+              <span>定时刷新</span>
+              <small>约 15 秒刷现价与 K</small>
+            </div>
+            <button
+              type="button"
+              class="fut-switch"
+              id="futAutoRefreshSwitch"
+              role="switch"
+              aria-checked="false"
+              aria-label="定时刷新"
+            ></button>
+          </div>
+          <div class="fut-set-row">
+            <div class="fut-set-label">
+              <span>观察池前 N</span>
+              <small>写 week-prefs · 云约 5 分钟跟上 · 5–30</small>
+            </div>
+            <div class="fut-rank-edit">
+              <input
+                type="number"
+                id="futWatchPoolRankInput"
+                min="5"
+                max="30"
+                step="1"
+                value="35"
+                inputmode="numeric"
+              />
+              <button
+                type="button"
+                class="fut-settings-action"
+                id="futWatchPoolRankSave"
+              >
+                保存
+              </button>
+            </div>
+          </div>
+          <div class="fut-set-row">
+            <div class="fut-set-label">
+              <span>一键平简</span>
+              <small>常看+置顶写现价便签</small>
+            </div>
+            <button
+              type="button"
+              class="fut-settings-action"
+              id="futFlatSimplifyBtn"
+            >
+              执行
+            </button>
+          </div>
+          <div class="fut-set-row">
+            <div class="fut-set-label">
+              <span>现货钉子</span>
+              <small>共用 GitHub 密码入口</small>
+            </div>
+            <a class="fut-settings-action" href="../kline.html">打开</a>
+          </div>
+        </div>
+      </header>
+
+      <nav class="fut-segments" role="tablist" aria-label="自然周分栏">
+        <button
+          type="button"
+          class="fut-seg-tab is-active"
+          data-fut-tab="pin"
+          role="tab"
+          aria-selected="true"
+        >
+          置顶
+        </button>
+        <button
+          type="button"
+          class="fut-seg-tab"
+          data-fut-tab="auto"
+          role="tab"
+          aria-selected="false"
+        >
+          自动盯<span
+            class="fut-seg-badge"
+            id="futAutoPinBadge"
+            hidden
+          ></span>
+        </button>
+        <button
+          type="button"
+          class="fut-seg-tab"
+          data-fut-tab="radar"
+          role="tab"
+          aria-selected="false"
+        >
+          雷达
+        </button>
+      </nav>
+
+      <div class="fut-seg-host">
+        <div class="fut-saving" id="futSaving" hidden aria-live="polite">
+          <span class="fut-saving-spin" aria-hidden="true"></span>
+          <span id="futSavingText">保存中…</span>
+        </div>
+        <section
+          class="fut-seg-panel"
+          data-fut-pane="pin"
+          id="panePin"
+          role="tabpanel"
+        >
+          <div class="fut-pin-toolbar" id="futPinToolbar">
+            <div class="fut-pin-toolbar-left">
+              <button type="button" id="futAddBtn" title="钉一个新币种">新增</button>
+              <button
+                type="button"
+                id="futSelectBtn"
+                title="多选后批量置顶 / 写便签 / 删除"
+                aria-pressed="false"
+              >
+                多选
+              </button>
+            </div>
+            <div class="fut-pin-toolbar-right">
+              <button type="button" id="refreshBtn" title="重新拉取列表与 K 线">
+                刷新
+              </button>
+            </div>
+          </div>
+          <form class="fut-add-form" id="futAddForm" hidden>
+            <input
+              id="futAddSymbol"
+              type="text"
+              autocomplete="off"
+              placeholder="名称，如 BTC"
+              aria-label="币名"
+            />
+            <input
+              id="futAddNote"
+              type="text"
+              autocomplete="off"
+              placeholder="备注（可选）"
+              aria-label="便签"
+            />
+            <div class="fut-add-form-row">
+              <button type="submit">保存</button>
+              <button type="button" id="futAddCancel">取消</button>
+            </div>
+          </form>
+          <div class="fut-list" id="pinList"></div>
+          <div
+            class="fut-scroll-pct"
+            id="futScrollPct"
+            hidden
+            aria-hidden="true"
+          >
+            0%
+          </div>
+          <!-- 对齐钉子：多选栏贴列表底流式，不 fixed 盖全屏 -->
+          <div class="fut-batch-bar" id="futBatchBar" hidden>
+            <span class="fut-batch-count" id="futBatchCount">0</span>
+            <button
+              type="button"
+              id="futBatchSelectAllBtn"
+              title="全选当前列表可见行"
+            >
+              全选
+            </button>
+            <button
+              type="button"
+              class="is-primary"
+              id="futBatchPinBtn"
+              title="置顶选中的钉子"
+            >
+              置顶
+            </button>
+            <button
+              type="button"
+              id="futBatchUnpinBtn"
+              title="取消置顶选中的钉子"
+            >
+              取消置顶
+            </button>
+            <button
+              type="button"
+              id="futBatchNoteBtn"
+              title="以当前现价写入便签（荧光绿从此刻起算）"
+            >
+              便签现价
+            </button>
+            <button
+              type="button"
+              class="is-danger"
+              id="futBatchDeleteBtn"
+              title="删除选中的钉子"
+            >
+              删除
+            </button>
+            <button type="button" id="futBatchExitBtn">取消</button>
+          </div>
+        </section>
+        <section
+          class="fut-seg-panel"
+          data-fut-pane="auto"
+          id="paneAuto"
+          role="tabpanel"
+          hidden
+        >
+          <div class="fut-list" id="autoList"></div>
+        </section>
+        <section
+          class="fut-seg-panel fut-radar-pane"
+          data-fut-pane="radar"
+          id="paneRadar"
+          role="tabpanel"
+          hidden
+        >
+          <div class="fut-radar-head" id="radarHead">
+            <span class="fut-radar-title">周榜雷达</span>
+            <span id="radarUpdated" class="fut-radar-updated"></span>
+            <button
+              type="button"
+              id="radarAllKlineBtn"
+              class="fut-radar-toggle"
+              aria-pressed="false"
+              title="当前：只画置顶币，点一下全部币都画"
+            >
+              全部K线
+            </button>
+            <button
+              type="button"
+              id="radarGroupBtn"
+              class="fut-radar-toggle"
+              aria-pressed="false"
+              title="当前：已点「归集」的行留在原排名；点一下把它们提到列表顶部"
+            >
+              归集
+            </button>
+            <button type="button" id="radarRefreshBtn" class="fut-radar-refresh">
+              刷新
+            </button>
+          </div>
+          <div class="fut-radar-wrap" id="radarTableWrap">
+            <table class="fut-radar-table">
+              <thead>
+                <tr>
+                  <th>币</th>
+                  <th>K线</th>
+                  <th>周涨幅</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="radarBody"></tbody>
+            </table>
+            <div class="fut-radar-empty" id="radarEmpty" hidden>
+              雷达暂无数据
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 对齐钉子 cardFocusBar：置顶不弹；自动盯/雷达只要置顶+刷新 -->
+    <div
+      id="futFocusBar"
+      class="fut-focus-bar"
+      hidden
+      role="toolbar"
+      aria-label="行操作"
+    >
+      <button
+        type="button"
+        class="fut-focus-close"
+        id="futFocusClose"
+        title="关闭"
+        aria-label="关闭操作栏"
+      >
+        ×
+      </button>
+      <button
+        type="button"
+        class="fut-focus-label"
+        id="futFocusSym"
+        title="点击复制名称"
+      >
+        —
+      </button>
+      <button type="button" id="futFocusPinBtn" data-fut-focus="pin">置顶</button>
+      <button type="button" id="futFocusRefreshBtn" data-fut-focus="refresh">
+        刷新
+      </button>
+    </div>
+
+    <div
+      id="futZoomOverlay"
+      class="fut-zoom-overlay"
+      hidden
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="futZoomTitle"
+    >
+      <div class="fut-zoom-card">
+        <div class="fut-zoom-head">
+          <div>
+            <h2 id="futZoomTitle">K 线</h2>
+            <p class="fut-zoom-meta" id="futZoomMeta">按住滑动查看价格</p>
+          </div>
+          <button type="button" id="futZoomClose">关闭</button>
+        </div>
+        <div class="fut-zoom-body">
+          <div class="fut-zoom-chart">
+            <canvas id="futZoomCanvas" width="720" height="280"></canvas>
+          </div>
+          <p class="fut-zoom-hint">主图为 4h · 与钉子页同色墨线；下方可切长周期</p>
+          <section class="fut-zoom-long" aria-label="长周期 K 线">
+            <div class="fut-zoom-long-head">
+              <h3>长周期走势</h3>
+              <div class="fut-zoom-range" role="group" aria-label="长周期范围">
+                <button
+                  type="button"
+                  data-fut-zoom-range="day"
+                  aria-pressed="false"
+                >
+                  一天
+                </button>
+                <button
+                  type="button"
+                  data-fut-zoom-range="week"
+                  class="is-active"
+                  aria-pressed="true"
+                >
+                  一周
+                </button>
+                <button
+                  type="button"
+                  data-fut-zoom-range="month"
+                  aria-pressed="false"
+                >
+                  一月
+                </button>
+              </div>
+            </div>
+            <p class="fut-zoom-long-meta" id="futZoomLongMeta">加载周 K…</p>
+            <div class="fut-zoom-long-chart">
+              <canvas id="futZoomLongCanvas" width="720" height="220"></canvas>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <div id="futRowFloatMask" class="fut-row-float-mask" hidden></div>
+    <div
+      id="futRowFloatMenu"
+      class="fut-row-float-menu"
+      hidden
+      role="menu"
+      aria-label="置顶行操作"
+    >
+      <button
+        type="button"
+        class="fut-row-action-close"
+        data-fut-row-close
+        title="收起"
+        aria-label="收起操作菜单"
+      >
+        ×
+      </button>
+      <!-- 对齐钉子长按浮层：× / 便签（无买卖）；置顶/常看/取消置顶走钉钮菜单 -->
+      <button type="button" data-fut-float="note" role="menuitem">便签</button>
+    </div>
+
+    <div
+      id="futNoteEditor"
+      class="fut-note-editor"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="futNoteEditorTitle"
+      hidden
+    >
+      <form class="fut-note-editor-panel" id="futNoteEditorForm">
+        <h3 id="futNoteEditorTitle">编辑便签</h3>
+        <textarea
+          id="futNoteEditorText"
+          maxlength="60"
+          placeholder="价格和备注，例如 0.01 到位观察"
+          aria-label="便签内容"
+        ></textarea>
+        <fieldset class="fut-note-time-options">
+          <legend>修改后 K 线便签起始时间</legend>
+          <label>
+            <input type="radio" name="futNoteTimeMode" value="original" />
+            保留原时间（默认）
+          </label>
+          <label>
+            <input type="radio" name="futNoteTimeMode" value="current" />
+            按照此刻时间
+          </label>
+        </fieldset>
+        <div class="fut-note-editor-actions">
+          <button type="button" id="futNoteEditorCancel">取消</button>
+          <button type="submit" id="futNoteEditorSave" class="is-primary">
+            保存
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <div
+      id="futDailyResetDialog"
+      class="fut-daily-reset-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="futDailyResetTitle"
+      hidden
+    >
+      <div class="fut-daily-reset-panel">
+        <h3 id="futDailyResetTitle">即将重置便签</h3>
+        <p id="futDailyResetBody">
+          请将需要保留的币先置顶。本页不做每日便签重置；跨自然周由云端重新播种观察池。
+        </p>
+        <p class="fut-daily-reset-count" id="futDailyResetCountdown">
+          还有 — 分钟后重置
+        </p>
+        <div class="fut-daily-reset-actions">
+          <button type="button" id="futDailyResetAck">确定</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" hidden></div>
+
+    <script src="../github-token-vault.js"></script>
+    <script src="./week-config.js"></script>
+    <script src="./week-store.js"></script>
+    <script src="./week-app.js"></script>
+  </body>
+</html>
