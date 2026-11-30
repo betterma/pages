@@ -3,7 +3,13 @@
 /**
  * 自动盯钉子过期清退：
  * 当前 18 根 4h 图中，若自动盯 pinnedAt 落在最旧前 1/3（含已滚出左缘），
- * 则从钉子页移除，并清掉对应自动盯 pin（置顶钉子除外）。
+ * 则从钉子页移除，并清掉对应自动盯 pin。
+ *
+ * 置顶保护（A，部署即生效、无开关）：
+ * - pinnedSource==='auto'：过期可整条退出（含离置顶）
+ * - 无标记 / 非 auto：手置顶，跳过
+ * 常看名单在 watch-ui-read-state，本模块不碰；清钉后常看仍以观察卡保留。
+ *
  * 回前 30 时会再自动盯 → 再进钉子。
  */
 
@@ -64,6 +70,16 @@ function isAutoPinSource(source) {
 
 function isUserPinnedNail(nail) {
   return !!(nail && (nail.pinned === true || Number(nail.pinnedAt) > 0));
+}
+
+function isAutoPinnedSource(nail) {
+  return String((nail && nail.pinnedSource) || '').trim() === 'auto';
+}
+
+/** 跳过手置顶；自动置顶（pinnedSource==='auto'）不过滤，可进过期清退。 */
+function shouldSkipPinnedNail(nail) {
+  if (!isUserPinnedNail(nail)) return false;
+  return !isAutoPinnedSource(nail);
 }
 
 /** pinIdx 落在最旧前 1/3（含滚出左缘→0）则过期。 */
@@ -171,7 +187,7 @@ async function pruneStaleAutoPinNails(options) {
   const candidates = [];
   nails.forEach((nail) => {
     if (!nail) return;
-    if (isUserPinnedNail(nail)) return;
+    if (shouldSkipPinnedNail(nail)) return;
     const key = String(nail.symbol || '')
       .trim()
       .toUpperCase();
@@ -281,5 +297,7 @@ async function pruneStaleAutoPinNails(options) {
 module.exports = {
   pruneStaleAutoPinNails,
   isPinInOldestThird,
+  isAutoPinnedSource,
+  shouldSkipPinnedNail,
   findCandleIndexAt,
 };

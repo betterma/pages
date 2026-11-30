@@ -836,9 +836,14 @@ function isAutoPinSource(source) {
 }
 
 /**
- * 本轮新自动盯 → 写/刷新钉子便签；并补齐「已自动盯、钉子页却没有」的旧漏钉。
+ * 本轮新自动盯 → 写/刷新钉子（始终置顶 + 现价便签）；并补齐漏钉。
  * 补漏尊重 dismissedNails（用户删过的不补）；新自动盯会清掉 dismissed 再钉入。
  * 便签价优先现价（tickers），没有才回退 pinPrice。
+ *
+ * - 新钉 / 未置顶：置顶 + pinnedSource:'auto' + 现价便签
+ * - 已置顶：只覆盖现价便签（不改 pinnedAt；不把手置顶盖成 auto）
+ * 常看名单在 watch-ui-read-state，本函数不碰；常看币照常改便签/置顶。
+ * 主人要求一步到位：无功能开关，部署即生效。
  */
 async function saveAutoPinNails(now, newcomers, pins, options) {
   const opts = options && typeof options === 'object' ? options : {};
@@ -910,6 +915,8 @@ async function saveAutoPinNails(now, newcomers, pins, options) {
 
     const added = [];
     const updated = [];
+    /** 本轮新抬成置顶的币：写盘时挪到置顶段前部。 */
+    const bumpPinKeys = new Set();
     for (const symbol of symbols) {
       const force = forceSet.has(symbol);
       if (force) {
@@ -925,7 +932,11 @@ async function saveAutoPinNails(now, newcomers, pins, options) {
       const existing = bySymbol.get(symbol) || null;
       if (existing) {
         if (!force) continue;
-        updated.push({
+        const wasPinned = !!(
+          existing.pinned === true || Number(existing.pinnedAt) > 0
+        );
+        const prevSource = String(existing.pinnedSource || '').trim();
+        const row = {
           ...existing,
           symbol,
           label: existing.label || labelOf(symbol),
@@ -933,7 +944,20 @@ async function saveAutoPinNails(now, newcomers, pins, options) {
           noteAt: note ? now : 0,
           exitedAt: 0,
           at: now,
-        });
+        };
+        if (!wasPinned) {
+          row.pinned = true;
+          row.pinnedAt = now;
+          row.pinnedSource = 'auto';
+          bumpPinKeys.add(symbol);
+        } else {
+          // 已置顶：只覆盖便签；不把手置顶盖成 auto。
+          row.pinned = true;
+          row.pinnedAt = Number(existing.pinnedAt) || now;
+          if (prevSource) row.pinnedSource = prevSource;
+          else delete row.pinnedSource;
+        }
+        updated.push(row);
       } else {
         added.push({
           id: now.toString(36) + Math.random().toString(36).slice(2, 6),
@@ -943,10 +967,12 @@ async function saveAutoPinNails(now, newcomers, pins, options) {
           note,
           noteAt: note ? now : 0,
           exitedAt: 0,
-          pinned: false,
-          pinnedAt: 0,
+          pinned: true,
+          pinnedAt: now,
+          pinnedSource: 'auto',
           order: 0,
         });
+        bumpPinKeys.add(symbol);
       }
     }
     if (!added.length && !updated.length) return [];
@@ -964,7 +990,20 @@ async function saveAutoPinNails(now, newcomers, pins, options) {
         .toUpperCase();
       return !addedKeys.has(key);
     });
-    const nails = [...added, ...restWithoutDup].map((item, order) => ({
+    let merged = [...added, ...restWithoutDup];
+    if (bumpPinKeys.size) {
+      const bumped = [];
+      const others = [];
+      merged.forEach((item) => {
+        const key = String((item && item.symbol) || '')
+          .trim()
+          .toUpperCase();
+        if (bumpPinKeys.has(key)) bumped.push(item);
+        else others.push(item);
+      });
+      merged = [...bumped, ...others];
+    }
+    const nails = merged.map((item, order) => ({
       ...item,
       order,
     }));
@@ -989,7 +1028,8 @@ async function saveAutoPinNails(now, newcomers, pins, options) {
           added.length +
           ' ~' +
           updated.length +
-          (backfillCount ? ' backfill ' + backfillCount : ''),
+          (backfillCount ? ' backfill ' + backfillCount : '') +
+          ' top',
       );
       return [...added, ...updated];
     } catch (error) {
@@ -1570,7 +1610,8 @@ async function main(event, context) {
     autoPinNails = [];
   }
 
-  // 盯点已落在 18 根 4h 最旧前 1/3 → 离钉并清自动盯（置顶除外）。
+  // 盯点已落在 18 根 4h 最旧前 1/3 → 离钉并清自动盯。
+  // 置顶：仅保护手置顶（无 auto 标记）；自动置顶过期可整条清退。
   let staleNailPrune = {
     skipped: true,
     reason: 'not-run',

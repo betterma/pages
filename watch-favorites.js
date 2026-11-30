@@ -1005,6 +1005,13 @@
     return key + "USDT";
   }
 
+  function normalizePinnedSource(raw) {
+    const s = String(raw || "")
+      .trim()
+      .toLowerCase();
+    return s === "auto" || s === "user" ? s : "";
+  }
+
   function normalizeNail(item, index) {
     if (!item || typeof item !== "object") return null;
     const symbol = nailSymbolKey(item.symbol || item.label || item.name);
@@ -1015,7 +1022,9 @@
     const noteAt = Number(item.noteAt);
     const order = Number(item.order);
     const note = String(item.note || item.remark || "").trim();
-    return {
+    const pinned = !!item.pinned;
+    const pinnedSource = pinned ? normalizePinnedSource(item.pinnedSource) : "";
+    const row = {
       id: item.id ? String(item.id) : `${Date.now().toString(36)}`,
       at: Number.isFinite(at) ? at : Date.now(),
       symbol,
@@ -1025,10 +1034,12 @@
       note,
       noteAt: note && Number.isFinite(noteAt) && noteAt > 0 ? noteAt : 0,
       exitedAt: Number.isFinite(exitedAt) && exitedAt > 0 ? exitedAt : 0,
-      pinned: !!item.pinned,
+      pinned,
       pinnedAt: Number.isFinite(pinnedAt) && pinnedAt > 0 ? pinnedAt : 0,
       order: Number.isFinite(order) ? order : Number.isFinite(index) ? index : 0,
     };
+    if (pinnedSource) row.pinnedSource = pinnedSource;
+    return row;
   }
 
   function reindexNails(list) {
@@ -1062,18 +1073,23 @@
   }
 
   function serializeNails(list) {
-    return normalizeNails(list).map((item, order) => ({
-      id: item.id,
-      at: item.at,
-      symbol: item.symbol,
-      label: item.label,
-      note: item.note,
-      noteAt: item.noteAt || 0,
-      exitedAt: item.exitedAt || 0,
-      pinned: !!item.pinned,
-      pinnedAt: item.pinnedAt || 0,
-      order,
-    }));
+    return normalizeNails(list).map((item, order) => {
+      const row = {
+        id: item.id,
+        at: item.at,
+        symbol: item.symbol,
+        label: item.label,
+        note: item.note,
+        noteAt: item.noteAt || 0,
+        exitedAt: item.exitedAt || 0,
+        pinned: !!item.pinned,
+        pinnedAt: item.pinnedAt || 0,
+        order,
+      };
+      const pinnedSource = normalizePinnedSource(item.pinnedSource);
+      if (row.pinned && pinnedSource) row.pinnedSource = pinnedSource;
+      return row;
+    });
   }
 
   function upsertNail(list, symbol, note) {
@@ -1088,7 +1104,8 @@
     if (text !== String((existing && existing.note) || "").trim()) {
       noteAt = text ? now : 0;
     }
-    next.unshift({
+    const pinned = !!(existing && existing.pinned);
+    const row = {
       id: (existing && existing.id) || `${now.toString(36)}`,
       at: now,
       symbol: key,
@@ -1096,10 +1113,15 @@
       note: text,
       noteAt,
       exitedAt: 0,
-      pinned: !!(existing && existing.pinned),
+      pinned,
       pinnedAt: (existing && existing.pinnedAt) || 0,
       order: 0,
-    });
+    };
+    const pinnedSource = pinned
+      ? normalizePinnedSource(existing && existing.pinnedSource)
+      : "";
+    if (pinnedSource) row.pinnedSource = pinnedSource;
+    next.unshift(row);
     return reindexNails(next);
   }
 
@@ -1136,7 +1158,8 @@
       if (mappedNote != null && mappedNote !== prevNote) {
         noteAt = mappedNote ? now : 0;
       }
-      return {
+      const pinned = !!(existing && existing.pinned);
+      const row = {
         id: (existing && existing.id) || `${now.toString(36)}-${index}`,
         at: now,
         symbol: key,
@@ -1144,10 +1167,15 @@
         note,
         noteAt,
         exitedAt: 0,
-        pinned: !!(existing && existing.pinned),
+        pinned,
         pinnedAt: (existing && existing.pinnedAt) || 0,
         order: 0,
       };
+      const pinnedSource = pinned
+        ? normalizePinnedSource(existing && existing.pinnedSource)
+        : "";
+      if (pinnedSource) row.pinnedSource = pinnedSource;
+      return row;
     });
     return reindexNails([...added, ...rest]);
   }
@@ -1177,6 +1205,8 @@
       pinned: want,
       pinnedAt: want ? Date.now() : 0,
     };
+    // 用户手点置顶/取消：清掉 auto 标记，过期清退按手置顶保护。
+    delete updated.pinnedSource;
     if (want) {
       next.unshift(updated);
     } else {
