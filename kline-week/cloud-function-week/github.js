@@ -63,6 +63,23 @@ function decodeBase64Utf8(content) {
   );
 }
 
+/** 去掉 UTF-8 BOM（Windows PowerShell Set-Content utf8 常见），避免 JSON.parse 炸。 */
+function stripBom(text) {
+  const raw = String(text || '');
+  return raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
+}
+
+function parseJsonText(text, label) {
+  const raw = stripBom(text).trim();
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch (error) {
+    const msg = error && error.message ? error.message : String(error);
+    throw new Error(`JSON parse failed${label ? ` (${label})` : ''}: ${msg}`);
+  }
+}
+
 async function loadJson(path) {
   const token = getToken();
   if (!token) throw new Error('Missing GITHUB_TOKEN');
@@ -86,10 +103,10 @@ async function loadJson(path) {
       `GitHub GET ${path} failed: ${response.status} ${response.text().slice(0, 200)}`,
     );
   }
-  const file = JSON.parse(response.text());
+  const file = parseJsonText(response.text(), `meta ${path}`);
   const raw = decodeBase64Utf8(file.content || '');
   return {
-    data: raw.trim() ? JSON.parse(raw) : null,
+    data: parseJsonText(raw, path),
     sha: file.sha,
   };
 }
