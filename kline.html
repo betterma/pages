@@ -2366,7 +2366,7 @@
         border: 0.5px solid var(--separator);
         background: var(--elevated, var(--grouped));
         box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
-        /* 项多时限制在视口内，内部可滚；否则底部（合约入口等）永远够不到 */
+        /* 项多时限制在视口内，内部可滚；否则底部双入口永远够不到 */
         max-height: min(
           72vh,
           calc(100dvh - env(safe-area-inset-bottom, 0px) - 96px)
@@ -2569,6 +2569,110 @@
       .nail-settings-action-btn:disabled {
         opacity: 0.5;
         cursor: wait;
+      }
+      /* 设置底部：合约 / 周视图双入口 */
+      .nail-settings-jumps {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-top: 4px;
+        padding: 10px 2px 2px;
+        border-top: 1px solid var(--separator);
+      }
+      .nail-settings-jump {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        gap: 4px;
+        min-height: 92px;
+        aspect-ratio: 1 / 1;
+        max-height: 120px;
+        padding: 12px;
+        border-radius: 14px;
+        text-decoration: none;
+        color: var(--label);
+        background:
+          linear-gradient(
+            160deg,
+            color-mix(in srgb, var(--elevated) 88%, var(--accent) 12%) 0%,
+            var(--fill) 55%,
+            var(--grouped) 100%
+          );
+        border: 1px solid color-mix(in srgb, var(--separator) 80%, var(--accent) 20%);
+        box-shadow: inset 0 1px 0 color-mix(in srgb, var(--label) 8%, transparent);
+        transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+        overflow: hidden;
+      }
+      .nail-settings-jump::before {
+        content: "";
+        position: absolute;
+        top: -28%;
+        right: -18%;
+        width: 72%;
+        height: 72%;
+        border-radius: 50%;
+        background: radial-gradient(
+          circle,
+          color-mix(in srgb, var(--accent) 22%, transparent) 0%,
+          transparent 70%
+        );
+        pointer-events: none;
+      }
+      .nail-settings-jump:hover,
+      .nail-settings-jump:focus-visible {
+        transform: translateY(-1px);
+        border-color: color-mix(in srgb, var(--accent) 45%, var(--separator));
+        box-shadow:
+          inset 0 1px 0 color-mix(in srgb, var(--label) 10%, transparent),
+          0 6px 16px color-mix(in srgb, var(--label) 8%, transparent);
+        outline: none;
+      }
+      .nail-settings-jump:active {
+        transform: translateY(0);
+      }
+      .nail-settings-jump-kicker {
+        position: relative;
+        font-size: 10px;
+        font-weight: 650;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--secondary);
+      }
+      .nail-settings-jump-title {
+        position: relative;
+        font-size: 17px;
+        font-weight: 750;
+        letter-spacing: 0.01em;
+        line-height: 1.15;
+      }
+      .nail-settings-jump-desc {
+        position: relative;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--secondary);
+        line-height: 1.35;
+      }
+      .nail-settings-jump.is-week {
+        background:
+          linear-gradient(
+            160deg,
+            color-mix(in srgb, var(--elevated) 86%, var(--up) 14%) 0%,
+            var(--fill) 55%,
+            var(--grouped) 100%
+          );
+        border-color: color-mix(in srgb, var(--separator) 75%, var(--up) 25%);
+      }
+      .nail-settings-jump.is-week::before {
+        background: radial-gradient(
+          circle,
+          color-mix(in srgb, var(--up) 20%, transparent) 0%,
+          transparent 70%
+        );
+      }
+      .nail-settings-jump.is-week:hover,
+      .nail-settings-jump.is-week:focus-visible {
+        border-color: color-mix(in srgb, var(--up) 42%, var(--separator));
       }
       .nail-head-actions {
         display: flex;
@@ -11035,18 +11139,26 @@
                 执行
               </button>
             </div>
-            <div class="nail-rising-row">
-              <div class="nail-auto-refresh-label">
-                <span>合约模块</span>
-                <small>U 本位只读 · 置顶 / 自动盯 / 雷达（独立目录，无买卖）</small>
-              </div>
+            <div class="nail-settings-jumps" aria-label="其它视图入口">
               <a
-                class="nail-settings-action-btn"
+                class="nail-settings-jump"
                 id="nailFuturesJump"
                 href="./futures/"
                 title="打开合约只读页（与现货共用 GitHub 密码入口）"
               >
-                打开
+                <span class="nail-settings-jump-kicker">U 本位</span>
+                <span class="nail-settings-jump-title">合约</span>
+                <span class="nail-settings-jump-desc">置顶 · 自动盯 · 雷达</span>
+              </a>
+              <a
+                class="nail-settings-jump is-week"
+                id="nailWeekJump"
+                href="./kline-week/"
+                title="打开自然周视图（现货钉子宇宙周涨幅）"
+              >
+                <span class="nail-settings-jump-kicker">自然周</span>
+                <span class="nail-settings-jump-title">周视图</span>
+                <span class="nail-settings-jump-desc">钉子宇宙 · 周涨幅</span>
               </a>
             </div>
           </div>

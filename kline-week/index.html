@@ -374,6 +374,108 @@
         text-decoration: none;
         cursor: pointer;
       }
+      /* 设置底部：钉子页 / 合约双入口（对齐现货设置方块） */
+      .fut-settings-jumps {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-top: 4px;
+        padding: 10px 2px 2px;
+        border-top: 1px solid var(--separator);
+      }
+      .fut-settings-jump {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        gap: 4px;
+        min-height: 92px;
+        aspect-ratio: 1 / 1;
+        max-height: 120px;
+        padding: 12px;
+        border-radius: 14px;
+        text-decoration: none;
+        color: var(--label);
+        background: linear-gradient(
+          160deg,
+          color-mix(in srgb, var(--elevated) 88%, var(--accent) 12%) 0%,
+          var(--fill) 55%,
+          var(--grouped) 100%
+        );
+        border: 1px solid color-mix(in srgb, var(--separator) 80%, var(--accent) 20%);
+        box-shadow: inset 0 1px 0 color-mix(in srgb, var(--label) 8%, transparent);
+        transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+        overflow: hidden;
+      }
+      .fut-settings-jump::before {
+        content: "";
+        position: absolute;
+        top: -28%;
+        right: -18%;
+        width: 72%;
+        height: 72%;
+        border-radius: 50%;
+        background: radial-gradient(
+          circle,
+          color-mix(in srgb, var(--accent) 22%, transparent) 0%,
+          transparent 70%
+        );
+        pointer-events: none;
+      }
+      .fut-settings-jump:hover,
+      .fut-settings-jump:focus-visible {
+        transform: translateY(-1px);
+        border-color: color-mix(in srgb, var(--accent) 45%, var(--separator));
+        box-shadow:
+          inset 0 1px 0 color-mix(in srgb, var(--label) 10%, transparent),
+          0 6px 16px color-mix(in srgb, var(--label) 8%, transparent);
+        outline: none;
+      }
+      .fut-settings-jump:active {
+        transform: translateY(0);
+      }
+      .fut-settings-jump-kicker {
+        position: relative;
+        font-size: 10px;
+        font-weight: 650;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--secondary);
+      }
+      .fut-settings-jump-title {
+        position: relative;
+        font-size: 17px;
+        font-weight: 750;
+        letter-spacing: 0.01em;
+        line-height: 1.15;
+      }
+      .fut-settings-jump-desc {
+        position: relative;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--secondary);
+        line-height: 1.35;
+      }
+      .fut-settings-jump.is-nails {
+        background: linear-gradient(
+          160deg,
+          color-mix(in srgb, var(--elevated) 86%, var(--up) 14%) 0%,
+          var(--fill) 55%,
+          var(--grouped) 100%
+        );
+        border-color: color-mix(in srgb, var(--separator) 75%, var(--up) 25%);
+      }
+      .fut-settings-jump.is-nails::before {
+        background: radial-gradient(
+          circle,
+          color-mix(in srgb, var(--up) 20%, transparent) 0%,
+          transparent 70%
+        );
+      }
+      .fut-settings-jump.is-nails:hover,
+      .fut-settings-jump.is-nails:focus-visible {
+        border-color: color-mix(in srgb, var(--up) 42%, var(--separator));
+      }
 
       /* 分栏 */
       .fut-segments {
@@ -1933,12 +2035,27 @@
               执行
             </button>
           </div>
-          <div class="fut-set-row">
-            <div class="fut-set-label">
-              <span>现货钉子</span>
-              <small>共用 GitHub 密码入口</small>
-            </div>
-            <a class="fut-settings-action" href="../kline.html">打开</a>
+          <div class="fut-settings-jumps" aria-label="其它视图入口">
+            <a
+              class="fut-settings-jump is-nails"
+              id="weekNailsJump"
+              href="../kline.html"
+              title="打开现货钉子页（共用 GitHub 密码入口）"
+            >
+              <span class="fut-settings-jump-kicker">现货</span>
+              <span class="fut-settings-jump-title">钉子页</span>
+              <span class="fut-settings-jump-desc">置顶 · 通知 · 自动盯</span>
+            </a>
+            <a
+              class="fut-settings-jump"
+              id="weekFuturesJump"
+              href="../futures/"
+              title="打开合约只读页"
+            >
+              <span class="fut-settings-jump-kicker">U 本位</span>
+              <span class="fut-settings-jump-title">合约</span>
+              <span class="fut-settings-jump-desc">置顶 · 自动盯 · 雷达</span>
+            </a>
           </div>
         </div>
       </header>
