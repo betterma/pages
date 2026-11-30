@@ -9,6 +9,7 @@
 3. 相对上轮 zone 快照的**新进**写入 `futures/fut-auto-pins.json`（首次只播种，不整池钉满）；`fut-notify-state` 同理：snap 集合与 events 未变不写
 4. **自动盯 → 写入 `futures/fut-nails.json`（置顶 + `pinnedSource:auto` + 现价便签）**；补齐历史漏钉；尊重 `dismissedNails`（对齐现货 `saveAutoPinNails`）
 5. **每日便签重置（北京 0:00）**：**全部**钉子（含置顶）批量写便签现价 → `futures/fut-nails.json`；状态 `futures/fut-nail-daily-reset.json`（页面前后 2h 提示）
+   - **口径（2026-11-30 主人确认 · 临时）**：仅合约这样；现货仍「非置顶才日切」、`kline-week` 仍无日切。置顶发令价每天 0:00 会被刷新——与现货「发令价固定」硬口径不同，勿当成串改去「修齐」。
 6. **自动盯过期清退**：`pinnedSource==='auto'` 且盯点已滚到当前 18 根 4h 图最旧前 1/3 → 从 `fut-nails` / `fut-auto-pins` 去掉（**手置顶**保留；自动置顶可退）
 7. 状态：`futures/fut-notify-state.json`；黑名单：`futures/fut-blacklist.json`
 8. **不**下单、**不**读持仓、**不**写根目录 `watch-*.json`
