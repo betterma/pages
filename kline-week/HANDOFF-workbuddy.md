@@ -16,7 +16,7 @@
 | 涨幅 | **自然周**：北京周一 00:00 参考 open → 现价；`(now/open - 1)*100` |
 | 前 N | 默认 **10**；prefs 5–30 |
 | UI | 对齐合约精简三栏：置顶 / 自动盯 / 雷达（周榜）；**无**买卖、俯瞰、天平 |
-| K 线 | 固定本周窗：`4h` + `startTime=weekStart`（≤42 根） |
+| K 线 | **一根一周**：`1w`，默认近 26 根（列表/放大主图一致） |
 | 写钉 | 新进 → 本目录钉子 **置顶** + `pinnedSource:'auto'` + 现价便签；重进覆盖便签；手置顶不改身份/`pinnedAt` |
 | 清退 | `pinnedSource==='auto'` 且盯点落在本周窗最旧 1/3 → 可退；手置顶跳过 |
 | 跨周 | `weekKey` 变化 → **当轮**只播种 zone snap（不写钉）；下一轮 catch-up 会把空 pins 补齐进钉（与合约同款，延迟一轮） |
@@ -33,7 +33,7 @@
 | 文件 | 角色 |
 |------|------|
 | `index.html` | 三栏壳（自 futures 改） |
-| `week-app.js` | 交互 / 现货 ticker / 周窗 K / 周涨幅叠加 |
+| `week-app.js` | 交互 / 现货 ticker / 周K(`1w`) / 周涨幅叠加 |
 | `week-store.js` | 只读写 `kline-week/*`；vault 同现货 |
 | `week-config.js` | repo / 可选 token 覆盖 |
 
@@ -103,7 +103,7 @@
 ### D. 清退
 
 - [ ] `shouldSkipPinnedNail`：无 source / `user` 跳过；`auto` 可进。  
-- [ ] K 线窗 = 本周 `startTime` + 4h，不是滚动 18 根 3 日窗。  
+- [ ] K 线 = `1w` 一根一周，默认近 26 根；不是本周 4h 窗。  
 - [ ] 清退后不写入 dismissed（回池可再进）。
 
 ### E. 页面
@@ -111,7 +111,7 @@
 - [ ] `PATHS` / `REL` 全是 `kline-week/week-*`。  
 - [ ] ticker 走现货 `/api/v3`，不是 fapi。  
 - [ ] 雷达条目来自钉子宇宙周涨幅，不是全市场 24h 前 80。  
-- [ ] K 线请求带本周 `startTime`；limit ≈ 周一至今 4h 根数。  
+- [ ] K 线请求 `interval=1w`、`limit≈26`；无本周 `startTime` 截断。  
 - [ ] 设置 N 范围 5–30；写 `week-prefs.json`。  
 - [ ] 无买卖/俯瞰/天平入口。
 

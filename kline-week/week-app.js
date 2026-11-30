@@ -29,11 +29,12 @@
   /** 对齐钉子 KLINE_FETCH_CACHE_TTL_MS */
   const KLINE_FETCH_CACHE_TTL_MS = 90 * 1000;
   const RADAR_TOP = 80;
-  const KLINE_INTERVAL = "4h";
-  /** 本周 4h 窗上限（自然周最多约 42 根） */
-  const KLINE_LIMIT_MAX = 42;
+  /** 周视图：一根 K = 一周（币安 1w） */
+  const KLINE_INTERVAL = "1w";
+  /** 列表 / 放大主图默认根数（约半年） */
+  const KLINE_LIMIT = 26;
 
-  /** 北京时间本周一 00:00 */
+  /** 北京时间本周一 00:00（周涨幅参考价仍用自然周，与 K 线周期分开） */
   function startOfBeijingWeekMs(now) {
     const ts = Number.isFinite(Number(now)) ? Number(now) : Date.now();
     const bjOffset = 8 * 60 * 60 * 1000;
@@ -46,15 +47,8 @@
     return Date.UTC(y, m, d) - bjOffset;
   }
 
-  function weekWindowLimit(now) {
-    const weekStart = startOfBeijingWeekMs(now);
-    const barMs = 4 * 60 * 60 * 1000;
-    const bars = Math.ceil((Number(now || Date.now()) - weekStart) / barMs) + 1;
-    return Math.max(6, Math.min(KLINE_LIMIT_MAX, bars));
-  }
-
   function defaultKlineLimit() {
-    return weekWindowLimit(Date.now());
+    return KLINE_LIMIT;
   }
   const SHOW_ALL_KEY = "week_radar_show_all_klines";
   const RADAR_FIXED_KEY = "week_radar_fixed_v1";
@@ -76,7 +70,7 @@
   const KLINE_ALERT_GREEN = "#3ecf8e";
   /** 对齐钉子：实线=自动盯价，虚线=便签水位 */
   const KLINE_AUTO_PIN_LINE = "rgba(62, 207, 142, 0.5)";
-  const KLINE_BAR_MS = 4 * 60 * 60 * 1000;
+  const KLINE_BAR_MS = 7 * 24 * 60 * 60 * 1000;
   const NAIL_ALERT_GREEN_DOWN_STREAK = 4;
   const NAIL_ALERT_GREEN_NO_NEW_HIGH = 4;
   const DOUBLE_TAP_MS = 300;
@@ -1202,8 +1196,7 @@
     const iv = String(interval || KLINE_INTERVAL);
     const weekLim = defaultKlineLimit();
     const lim = Math.max(6, Number(limit) || weekLim);
-    const weekStart = state.weekStartMs || startOfBeijingWeekMs(Date.now());
-    const cacheKey = `${key}|${iv}|${lim}|${weekStart}`;
+    const cacheKey = `${key}|${iv}|${lim}`;
     const cached = readKlineCache(cacheKey, key, iv, lim);
     if (cached) return cached;
 
@@ -1215,12 +1208,9 @@
     const task = (async () => {
       const q =
         `/api/v3/klines?symbol=${encodeURIComponent(key)}` +
-        `&interval=${encodeURIComponent(iv)}&limit=${lim}` +
-        (iv === KLINE_INTERVAL
-          ? `&startTime=${Math.floor(weekStart)}`
-          : "");
+        `&interval=${encodeURIComponent(iv)}&limit=${lim}`;
       const raw = await spotGetJson(q, signal);
-      let candles = (Array.isArray(raw) ? raw : [])
+      const candles = (Array.isArray(raw) ? raw : [])
         .map((row) => ({
           time: Number(row[0]) || 0,
           open: Number(row[1]),
@@ -1235,9 +1225,6 @@
             Number.isFinite(c.low) &&
             Number.isFinite(c.close),
         );
-      if (iv === KLINE_INTERVAL) {
-        candles = candles.filter((c) => Number(c.time) >= weekStart - 60 * 1000);
-      }
       writeKlineCache(cacheKey, key, iv, lim, candles);
       return candles;
     })();
@@ -3443,9 +3430,9 @@
     const autoPrice = Number(auto && auto.pinPrice);
     if (meta) {
       meta.textContent = [
-        "4h",
+        "周K",
         Number.isFinite(live.price) ? `现价 ${fmtPrice(live.price)}` : "",
-        Number.isFinite(live.change24h) ? `周 ${fmtPct(live.change24h)}` : "",
+        Number.isFinite(live.change24h) ? `周涨幅 ${fmtPct(live.change24h)}` : "",
         note > 0 ? `便签 ${fmtPrice(note)}` : "",
         Number.isFinite(autoPrice) && autoPrice > 0
           ? `盯价 ${fmtPrice(autoPrice)}`
