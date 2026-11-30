@@ -1,9 +1,9 @@
 'use strict';
 
 /**
- * 合约每日 0:00（Asia/Shanghai）：非置顶 fut-nails 批量「便签现价」。
+ * 合约每日 0:00（Asia/Shanghai）：fut-nails **全部**钉子（含置顶/常看）批量「便签现价」。
  * 由 fut-timer 定时触发；状态写入 futures/fut-nail-daily-reset.json，供页面 2h 内提示。
- * 对齐现货 cloud-function-notify/nail-daily-reset.js；只读写 futures/。
+ * 只读写 futures/；不再跳过置顶。
  */
 
 const { loadJson, saveJson } = require('./github');
@@ -214,14 +214,14 @@ async function runFutNailDailyReset(options) {
         return result;
       }
 
-      const targets = prevNails.filter((item) => !item.pinned);
-      const pinnedCount = prevNails.length - targets.length;
+      // 置顶区域全部钉子（含 pinned / 其余）都写现价便签；不再跳过置顶。
+      const targets = prevNails.slice();
+      const pinnedCount = prevNails.filter((item) => item.pinned).length;
       const tickers = targets.length ? await fetchFutTickers() : {};
 
       let updatedCount = 0;
       let skippedNoPrice = 0;
       const nextNails = prevNails.map((item) => {
-        if (item.pinned) return item;
         const live = tickers[item.symbol];
         const price = Number(live && live.price);
         const note = formatNotePrice(price);
@@ -248,14 +248,16 @@ async function runFutNailDailyReset(options) {
           market: 'usdt-perp',
         },
         nailsFile && nailsFile.sha,
-        `Fut daily nail note-price ${today} +${updatedCount}`,
+        `Fut daily nail note-price ${today} +${updatedCount} (all)`,
       );
 
       const nextState = {
         resetDay: today,
         resetAt,
         updatedCount,
-        skippedPinned: pinnedCount,
+        // 兼容旧字段：现已不再跳过置顶，记「本轮含多少置顶被改」便于日志。
+        skippedPinned: 0,
+        pinnedUpdated: pinnedCount,
         skippedNoPrice,
         prePromptDismissedAt: Number(prev.prePromptDismissedAt) || 0,
         postPromptDismissedAt: 0,
@@ -282,7 +284,8 @@ async function runFutNailDailyReset(options) {
       result.skipped = false;
       result.reason = 'ok';
       result.updatedCount = updatedCount;
-      result.skippedPinned = pinnedCount;
+      result.skippedPinned = 0;
+      result.pinnedUpdated = pinnedCount;
       result.skippedNoPrice = skippedNoPrice;
       return result;
     } catch (error) {

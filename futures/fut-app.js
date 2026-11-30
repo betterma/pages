@@ -829,7 +829,7 @@
       if (title) title.textContent = "即将重置便签";
       if (body) {
         body.textContent =
-          "请将需要保留的币先置顶。北京时间 0:00 将对非置顶合约钉子写入便签现价。";
+          "北京时间 0:00 将对置顶区全部合约钉子写入便签现价（含已置顶）。";
       }
     } else {
       const n = Number(state.dailyReset.updatedCount) || 0;
