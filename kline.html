@@ -11070,6 +11070,18 @@
                 aria-label="显示 bStock 美股"
               ></button>
             </div>
+            <div class="nail-rising-row">
+              <span title="置顶分栏：从最新便签时刻起，只画便签水位上方的绿色部分，其它颜色不渲染；不影响排序">只看便签上方绿</span>
+              <button
+                type="button"
+                class="nail-switch"
+                id="nailNoteAboveGreenSwitch"
+                role="switch"
+                aria-checked="false"
+                title="打开后置顶 K 线从最新便签时刻起只保留水位上方绿色，灰/褐与水位下不画。仅本机；不影响排序"
+                aria-label="只看便签上方绿"
+              ></button>
+            </div>
             <div class="nail-rising-row nail-pool-rank-row">
               <span title="24h 涨幅前 N 进入观察池 / 自动盯；与云函数共用，默认 35">观察池前 N</span>
               <div class="nail-pool-rank-edit">
@@ -12645,6 +12657,39 @@
         else if (savedBstock === "0") nailShowBstock = false;
       } catch (_) {
         nailShowBstock = false;
+      }
+
+      /** 置顶分栏：只画便签水位上方绿色（从 noteAt 起）；仅本机，默认关。不影响排序。 */
+      const NAIL_NOTE_ABOVE_GREEN_KEY = "kline-nail-note-above-green-v1";
+      let nailNoteAboveGreenOnly = false;
+      try {
+        nailNoteAboveGreenOnly =
+          localStorage.getItem(NAIL_NOTE_ABOVE_GREEN_KEY) === "1";
+      } catch (_) {
+        nailNoteAboveGreenOnly = false;
+      }
+      function syncNailNoteAboveGreenUi() {
+        const sw = document.getElementById("nailNoteAboveGreenSwitch");
+        if (!sw) return;
+        sw.setAttribute(
+          "aria-checked",
+          nailNoteAboveGreenOnly ? "true" : "false",
+        );
+      }
+      function setNailNoteAboveGreenOnly(on) {
+        nailNoteAboveGreenOnly = !!on;
+        try {
+          localStorage.setItem(
+            NAIL_NOTE_ABOVE_GREEN_KEY,
+            nailNoteAboveGreenOnly ? "1" : "0",
+          );
+        } catch (_) {
+          /* ignore */
+        }
+        syncNailNoteAboveGreenUi();
+        if (typeof paintNailKlines === "function") {
+          void paintNailKlines();
+        }
       }
       /** 币安 exchangeInfo 标记的 bStock symbol 全集；未拉到前为 null。 */
       let bstockSymbolSet = null;
@@ -28677,271 +28722,29 @@
         return { min, max };
       }
 
-      /** 连续阴线 / 连续未创新高达到该根数 → 清绿（未创新高与四连阴还会自动便签现价）。 */
-      const NAIL_ALERT_GREEN_DOWN_STREAK = 4;
-      const NAIL_ALERT_GREEN_NO_NEW_HIGH = 4;
-
-      function nailCandleDurationMs() {
-        return DURATION_MS[chartInterval()] || DURATION_MS["4h"] || 0;
-      }
-
-      function nailCandleIsClosed(candle, index, candles, durationMs, now) {
-        if (!candle || index < 0) return false;
-        if (index < candles.length - 1) return true;
-        const openAt = Number(candle.time);
-        const dur = Number(durationMs);
-        if (!Number.isFinite(openAt) || !Number.isFinite(dur) || dur <= 0) {
-          return false;
-        }
-        return openAt + dur <= now;
-      }
-
       /**
        * 荧光绿区间 [from, until)：便签价为水位。
-       * - 高点严格高于水位 → 激活本轮；本轮内跟踪 sessionHigh
-       * - 已收盘且：收盘破水位 → 清绿（不改便签）
-       * - 已收盘且：连续 4 阴 / 连续 4 根未创新高 → 清绿，并建议自动便签现价
-       * - 未收盘最后一根不参与清绿计数
-       * - 清绿后需再次 high>水位 才开新轮（破位后语义）；自动改便签后由新 noteAt 重算
+       * - 自 noteAt/fromIndex 起，首次 high 严格高于水位 → 激活
+       * - 激活后一直绿到可见窗末尾（不再清绿；破位/连阴/未创新高都不撤）
+       * - 画柱仍只染阳线（收盘 ≥ 开盘）
        */
-      function nailAlertGreenActiveRange(candles, alertPrice, fromIndex, options) {
-        const empty = {
-          from: -1,
-          until: -1,
-          autoResetNote: false,
-          clearReason: null,
-        };
+      function nailAlertGreenActiveRange(candles, alertPrice, fromIndex) {
+        const empty = { from: -1, until: -1 };
         if (!Array.isArray(candles) || !candles.length) return empty;
         if (!Number.isFinite(alertPrice) || alertPrice <= 0) return empty;
         const start = Math.max(0, Number(fromIndex) || 0);
         if (start >= candles.length) return empty;
-        const opts = options || {};
-        const now = Number.isFinite(Number(opts.now))
-          ? Number(opts.now)
-          : Date.now();
-        const durationMs = Number.isFinite(Number(opts.durationMs))
-          ? Number(opts.durationMs)
-          : nailCandleDurationMs();
-
-        let active = false;
-        let greenFrom = -1;
-        let greenUntil = -1;
-        let sessionHigh = NaN;
-        let noNewHighCount = 0;
-        let downStreak = 0;
-        let lastClearReason = null;
-
-        const clearSession = (reason) => {
-          active = false;
-          greenFrom = -1;
-          greenUntil = -1;
-          sessionHigh = NaN;
-          noNewHighCount = 0;
-          downStreak = 0;
-          lastClearReason = reason || null;
-        };
 
         for (let i = start; i < candles.length; i += 1) {
           const candle = candles[i];
           if (!candle) continue;
-          const open = Number(candle.open);
-          const close = Number(candle.close);
           const high = Number(candle.high);
-          if (!Number.isFinite(close) || !Number.isFinite(high)) continue;
-          const closed = nailCandleIsClosed(
-            candle,
-            i,
-            candles,
-            durationMs,
-            now,
-          );
-
-          if (!active) {
-            if (high > alertPrice) {
-              active = true;
-              greenFrom = i;
-              greenUntil = i + 1;
-              sessionHigh = high;
-              noNewHighCount = 0;
-              downStreak = 0;
-              lastClearReason = null;
-            }
-            continue;
-          }
-
-          // 未收盘：可延伸染色显示，但不触发清绿计数。
-          if (!closed) {
-            greenUntil = i + 1;
-            continue;
-          }
-
-          if (Number.isFinite(open) && close < open) downStreak += 1;
-          else downStreak = 0;
-
-          if (close < alertPrice) {
-            clearSession("break");
-            continue;
-          }
-          if (downStreak >= NAIL_ALERT_GREEN_DOWN_STREAK) {
-            clearSession("downStreak");
-            continue;
-          }
-
-          if (high > sessionHigh) {
-            sessionHigh = high;
-            noNewHighCount = 0;
-          } else {
-            noNewHighCount += 1;
-            if (noNewHighCount >= NAIL_ALERT_GREEN_NO_NEW_HIGH) {
-              clearSession("noNewHigh");
-              continue;
-            }
-          }
-          greenUntil = i + 1;
-        }
-
-        const autoResetNote =
-          !active &&
-          (lastClearReason === "downStreak" ||
-            lastClearReason === "noNewHigh");
-        if (!active || greenFrom < 0 || greenUntil <= greenFrom) {
-          return {
-            from: -1,
-            until: -1,
-            autoResetNote,
-            clearReason: lastClearReason,
-          };
-        }
-        return {
-          from: greenFrom,
-          until: greenUntil,
-          autoResetNote: false,
-          clearReason: null,
-        };
-      }
-
-      const nailGreenNoteResetQueue = new Map();
-      const nailGreenNoteResetDone = new Set();
-      let nailGreenNoteResetTimer = null;
-      let nailGreenNoteResetBusy = false;
-
-      function queueNailGreenNoteReset(symbol, price, clearReason) {
-        const key = String(symbol || "")
-          .trim()
-          .toUpperCase();
-        const px = Number(price);
-        if (!key || !Number.isFinite(px) || px <= 0) return;
-        const nail = (nailItems || []).find(
-          (item) => String(item.symbol || "").toUpperCase() === key,
-        );
-        if (!nail) return;
-        const notePrice = parseNailNoteAlertPrice(nail.note);
-        const noteAt = Number(nail.noteAt) || 0;
-        // 刚写过近价便签则跳过，避免 paint 循环连写。
-        if (
-          Number.isFinite(notePrice) &&
-          notePrice > 0 &&
-          Math.abs(notePrice - px) / Math.max(notePrice, px) < 0.002 &&
-          noteAt > 0 &&
-          Date.now() - noteAt < 90 * 1000
-        ) {
-          return;
-        }
-        const doneKey = `${key}:${clearReason || "reset"}:${noteAt}`;
-        if (nailGreenNoteResetDone.has(doneKey)) return;
-        nailGreenNoteResetQueue.set(key, {
-          price: px,
-          clearReason: clearReason || "",
-          doneKey,
-        });
-        if (nailGreenNoteResetTimer) return;
-        nailGreenNoteResetTimer = setTimeout(() => {
-          nailGreenNoteResetTimer = null;
-          void flushNailGreenNoteResets();
-        }, 400);
-      }
-
-      async function flushNailGreenNoteResets() {
-        if (nailGreenNoteResetBusy) return;
-        if (!nailGreenNoteResetQueue.size) return;
-        if (nailSaving) {
-          nailGreenNoteResetTimer = setTimeout(() => {
-            nailGreenNoteResetTimer = null;
-            void flushNailGreenNoteResets();
-          }, 800);
-          return;
-        }
-        const batch = [...nailGreenNoteResetQueue.entries()];
-        nailGreenNoteResetQueue.clear();
-        const notesBySymbol = {};
-        const doneKeys = [];
-        for (const [symbol, row] of batch) {
-          notesBySymbol[symbol] = formatPinPrice(row.price);
-          doneKeys.push(row.doneKey);
-        }
-        const symbols = Object.keys(notesBySymbol);
-        if (!symbols.length) return;
-        nailGreenNoteResetBusy = true;
-        const noteAt = Date.now();
-        try {
-          await persistNails(
-            (list) =>
-              symbols.reduce(
-                (acc, symbol) =>
-                  WatchFavorites.setNailNote(acc, symbol, notesBySymbol[symbol], {
-                    noteAt,
-                  }),
-                list,
-              ),
-            `Auto nail note reset x${symbols.length}`,
-            {
-              quiet: true,
-              skipRender: true,
-              loadingText: `自动便签现价 ${symbols.length}…`,
-            },
-          );
-          doneKeys.forEach((k) => nailGreenNoteResetDone.add(k));
-          if (nailGreenNoteResetDone.size > 200) {
-            const keep = [...nailGreenNoteResetDone].slice(-80);
-            nailGreenNoteResetDone.clear();
-            keep.forEach((k) => nailGreenNoteResetDone.add(k));
-          }
-          if (isNailDrawerOpen()) {
-            syncNailPriceRows();
-            void paintNailKlines();
-          }
-          showToast(
-            symbols.length === 1
-              ? `${symbols[0].replace(/USDT$/i, "")} 已自动便签现价（重开观察）`
-              : `已自动便签现价 ${symbols.length} 个`,
-          );
-        } catch (error) {
-          console.warn("auto nail note reset failed", error);
-          batch.forEach(([symbol, row]) => {
-            nailGreenNoteResetQueue.set(symbol, row);
-          });
-        } finally {
-          nailGreenNoteResetBusy = false;
-        }
-      }
-
-      function maybeQueueNailGreenNoteReset(symbol, candles, range) {
-        if (!range || !range.autoResetNote) return;
-        const key = String(symbol || "")
-          .trim()
-          .toUpperCase();
-        if (!key) return;
-        let price = Number(marketMap[key]?.price);
-        if (!(Number.isFinite(price) && price > 0) && Array.isArray(candles)) {
-          for (let i = candles.length - 1; i >= 0; i -= 1) {
-            const c = Number(candles[i] && candles[i].close);
-            if (Number.isFinite(c) && c > 0) {
-              price = c;
-              break;
-            }
+          if (!Number.isFinite(high)) continue;
+          if (high > alertPrice) {
+            return { from: i, until: candles.length };
           }
         }
-        queueNailGreenNoteReset(key, price, range.clearReason);
+        return empty;
       }
 
       /**
@@ -28982,10 +28785,6 @@
           candles,
           alertPrice,
           fromIndex,
-          {
-            durationMs: nailCandleDurationMs(),
-            now: Date.now(),
-          },
         );
         if (greenRange.from < 0) return 0;
         let area = 0;
@@ -29055,18 +28854,6 @@
               ? findCandleIndexAt(candles, fromAt)
               : 0
             : -1;
-        if (fromIndex >= 0) {
-          const range = nailAlertGreenActiveRange(
-            candles,
-            alertPrice,
-            fromIndex,
-            {
-              durationMs: nailCandleDurationMs(),
-              now: Date.now(),
-            },
-          );
-          maybeQueueNailGreenNoteReset(key, candles, range);
-        }
         nailAlertGreenScores.set(
           key,
           computeNailAlertGreenAreaScore(
@@ -29286,10 +29073,7 @@
               : -1;
         const alertGreenRange =
           hasAlert && alertFromIndex >= 0
-            ? nailAlertGreenActiveRange(candles, alertPrice, alertFromIndex, {
-                durationMs: nailCandleDurationMs(),
-                now: Date.now(),
-              })
+            ? nailAlertGreenActiveRange(candles, alertPrice, alertFromIndex)
             : { from: -1, until: -1 };
 
         const autoPinLine = resolveDrawKlineAutoPin(canvas, options);
@@ -29336,11 +29120,59 @@
         const alertFill = hollowDown
           ? (options && options.calmAlert) || "#7a8a92"
           : NAIL_ALERT_GREEN;
+        // 置顶「只看便签上方绿」：从 noteAt 起只画水位上方绿色，其它颜色不渲染。
+        const noteAboveGreenOnly = !!(
+          options &&
+          options.noteAboveGreenOnly &&
+          hasAlert
+        );
+        // 无便签时该开关不生效，仍画全色。
+        const notePaintFrom =
+          noteAboveGreenOnly && alertFromIndex >= 0 ? alertFromIndex : -1;
 
         candles.forEach((candle, index) => {
           if (index > maxIndex) return;
           const x = pad.left + slot * index + slot / 2;
           const up = candle.close >= candle.open;
+          const useAlert =
+            hasAlert &&
+            up &&
+            alertGreenRange.from >= 0 &&
+            index >= alertGreenRange.from &&
+            index < alertGreenRange.until;
+
+          if (noteAboveGreenOnly) {
+            // 便签时刻之前：不画。之后：只画绿色水位上方。
+            if (notePaintFrom < 0 || index < notePaintFrom) return;
+            if (!useAlert) return;
+            if (candle.high > alertPrice) {
+              ctx.save();
+              ctx.strokeStyle = alertFill;
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(x, yOf(candle.high));
+              ctx.lineTo(x, yOf(Math.max(candle.low, alertPrice)));
+              ctx.stroke();
+              ctx.restore();
+            }
+            const bodyLo = Math.min(candle.open, candle.close);
+            const bodyHi = Math.max(candle.open, candle.close);
+            if (bodyHi > alertPrice) {
+              const yTop = yOf(bodyHi);
+              const yBot = yOf(Math.max(bodyLo, alertPrice));
+              ctx.save();
+              ctx.fillStyle = alertFill;
+              ctx.fillRect(
+                x - bodyW / 2,
+                yTop,
+                bodyW,
+                Math.max(1, yBot - yTop),
+              );
+              ctx.restore();
+            }
+            return;
+          }
+
           const base = hollowDown
             ? calmInk
             : up
@@ -29356,12 +29188,6 @@
               ? pin
               : NaN;
           const aboveTone = Number.isFinite(splitAt) ? alertFill : base;
-          const useAlert =
-            hasAlert &&
-            up &&
-            alertGreenRange.from >= 0 &&
-            index >= alertGreenRange.from &&
-            index < alertGreenRange.until;
 
           strokeCandleWick(
             ctx,
@@ -39831,11 +39657,12 @@
               notes,
               alertMark,
               null,
-              nailCalmKlineOptions(
-                canvas.getAttribute("data-price-label") === "1"
+              nailCalmKlineOptions({
+                ...(canvas.getAttribute("data-price-label") === "1"
                   ? { symbol, priceLabel: true }
-                  : undefined,
-              ),
+                  : null),
+                noteAboveGreenOnly: nailNoteAboveGreenOnly,
+              }),
             );
           } catch (error) {
             if (error && error.name === "AbortError") return;
@@ -43055,6 +42882,15 @@
         syncNailBstockUi();
         nailShowBstockSwitch.addEventListener("click", () => {
           setNailShowBstock(!nailShowBstock);
+        });
+      }
+      const nailNoteAboveGreenSwitch = document.getElementById(
+        "nailNoteAboveGreenSwitch",
+      );
+      if (nailNoteAboveGreenSwitch) {
+        syncNailNoteAboveGreenUi();
+        nailNoteAboveGreenSwitch.addEventListener("click", () => {
+          setNailNoteAboveGreenOnly(!nailNoteAboveGreenOnly);
         });
       }
       const nailPinnedOnlySwitch = document.getElementById(
