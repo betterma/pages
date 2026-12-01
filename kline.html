@@ -6829,6 +6829,57 @@
       .nail-section-label.is-always.is-collapsed .nail-notice-group-caret {
         transform: rotate(-90deg);
       }
+      /* 常看段标题：低频「多选移出常看」，对齐俯瞰区操作条 */
+      .nail-section-label.is-always {
+        align-items: center;
+      }
+      .nail-always-actions {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        flex: 0 0 auto;
+      }
+      .nail-always-actions button {
+        border: none;
+        background: color-mix(in srgb, var(--fill, #808080) 70%, transparent);
+        color: var(--label);
+        height: 24px;
+        padding: 0 9px;
+        border-radius: 7px;
+        font-size: 11px;
+        font-weight: 650;
+        cursor: pointer;
+      }
+      .nail-always-actions button.is-danger {
+        color: var(--down, #a05a52);
+        background: color-mix(in srgb, var(--down, #c45c5c) 12%, transparent);
+      }
+      .nail-always-actions button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      .nail-always-sel-count {
+        font-size: 11px;
+        font-weight: 650;
+        color: var(--secondary);
+        margin-right: 2px;
+      }
+      #nailList.is-always-selecting
+        .nail-kcard[data-nail-in-section="always"],
+      #nailList.is-always-selecting
+        .nail-prow-tbody[data-nail-in-section="always"] {
+        cursor: pointer;
+      }
+      #nailList.is-always-selecting
+        .nail-kcard[data-nail-in-section="always"].is-selected,
+      #nailList.is-always-selecting
+        .nail-prow-tbody[data-nail-in-section="always"].is-selected
+        .nail-prow-row {
+        outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+        outline-offset: -1px;
+        background: color-mix(in srgb, var(--accent) 14%, transparent);
+      }
       /* 常看段卡片 / 列表行：半透明 + 模糊，透出底层 */
       .nail-kcard[data-nail-in-section="always"],
       .nail-prow-tbody[data-nail-in-section="always"] .nail-prow-row,
@@ -11015,7 +11066,7 @@
                 id="nailShowBstockSwitch"
                 role="switch"
                 aria-checked="false"
-                title="关闭后置顶/通知/自动盯/雷达各分栏都不绘制也不显示 bStock 代币化美股。仅本机，默认隐藏"
+                title="关闭后置顶/通知/自动盯/雷达/俯瞰摘要都不绘制也不显示 bStock 代币化美股。仅本机，默认隐藏"
                 aria-label="显示 bStock 美股"
               ></button>
             </div>
@@ -12650,6 +12701,11 @@
                 }
               }
             },
+            // 俯瞰/回踩/通知摘要与角标也吃 bStock 开关（只藏展示，不改云端）
+            () => {
+              if (typeof syncNailNoticeEntryUi === "function") syncNailNoticeEntryUi();
+              else if (typeof syncNailDigest === "function") syncNailDigest();
+            },
           ];
           tasks.forEach((fn) => { try { fn(); } catch (e) { /* 单栏失败不阻断 */ } });
         };
@@ -13388,6 +13444,7 @@
         return nailAutoPinOverlookFocusRows.filter((row) => {
           if (!row || !row.symbol) return false;
           const key = String(row.symbol).toUpperCase();
+          if (!nailBstockVisible(key)) return false;
           if (nailAutoPinOverlookHidden.has(key)) return false;
           if (isFocusHitDismissed(overlookFocusDismissed, key, row.at)) {
             return false;
@@ -13458,6 +13515,7 @@
         if (!nailNoticePullbackFocus) return [];
         return nailNoticePullbackFocusRows.filter((row) => {
           if (!row || !row.symbol) return false;
+          if (!nailBstockVisible(row.symbol)) return false;
           if (
             isFocusHitDismissed(
               pullbackFocusDismissed,
@@ -16937,6 +16995,11 @@
         } catch (_) {
           /* ignore */
         }
+        // 折叠时常看并入其它段，多选态无效：退出。
+        if (nailAlwaysSectionCollapsed && alwaysSelectMode) {
+          setAlwaysSelectMode(false);
+          return;
+        }
         // 折叠=常看币并入置顶/其余并排序；展开=抽回独立常看段。须重排 DOM。
         if (changed && nailSegment === "pinned") {
           if (typeof applyNailListOrder === "function") {
@@ -16950,6 +17013,128 @@
         } else {
           syncNailAlwaysSectionCollapseUi();
         }
+      }
+
+      /** 常看段多选：只移出常看，不删钉子（低频；入口在常看标题栏）。 */
+      let alwaysSelectMode = false;
+      const selectedAlwaysSymbols = new Set();
+
+      function alwaysSectionVisibleSymbols() {
+        const parts =
+          typeof nailDrawerSectionParts === "function"
+            ? nailDrawerSectionParts(nailDrawerVisibleItems())
+            : [];
+        const section = parts.find((row) => row && row.id === "always");
+        return (section && Array.isArray(section.items) ? section.items : [])
+          .map((item) =>
+            String((item && item.symbol) || "")
+              .trim()
+              .toUpperCase(),
+          )
+          .filter(Boolean);
+      }
+
+      function setAlwaysSelectMode(on) {
+        const next = !!on;
+        if (next === alwaysSelectMode) {
+          syncAlwaysSelectUi();
+          return;
+        }
+        alwaysSelectMode = next;
+        if (!alwaysSelectMode) selectedAlwaysSymbols.clear();
+        if (alwaysSelectMode) {
+          if (nailSelectMode) setNailSelectMode(false);
+          clearNailFocusSelection();
+          if (nailAlwaysSectionCollapsed) {
+            // 进多选先展开，否则段内无卡可选。
+            nailAlwaysSectionCollapsed = false;
+            try {
+              localStorage.setItem(NAIL_ALWAYS_COLLAPSE_KEY, "0");
+            } catch (_) {
+              /* ignore */
+            }
+          }
+        }
+        renderNailDrawer();
+        syncAlwaysSelectUi();
+      }
+
+      function syncAlwaysSelectUi() {
+        const listEl = document.getElementById("nailList");
+        if (listEl) {
+          listEl.classList.toggle("is-always-selecting", alwaysSelectMode);
+        }
+        const countEl = document.querySelector(
+          '#nailList .nail-always-sel-count',
+        );
+        if (countEl) {
+          countEl.textContent = `已选 ${selectedAlwaysSymbols.size}`;
+        }
+        const removeBtn = document.querySelector(
+          '#nailList [data-always-batch-remove]',
+        );
+        if (removeBtn) {
+          removeBtn.disabled = selectedAlwaysSymbols.size === 0;
+        }
+      }
+
+      function toggleAlwaysSelectSymbol(symbol) {
+        const key = String(symbol || "")
+          .trim()
+          .toUpperCase();
+        if (!key || !isNailAlwaysWatch(key)) return;
+        if (selectedAlwaysSymbols.has(key)) selectedAlwaysSymbols.delete(key);
+        else selectedAlwaysSymbols.add(key);
+        document
+          .querySelectorAll(
+            `#nailList [data-nail-in-section="always"][data-nail-symbol="${key}"]`,
+          )
+          .forEach((el) => {
+            el.classList.toggle("is-selected", selectedAlwaysSymbols.has(key));
+            const check = el.querySelector(".nail-check");
+            if (check) check.checked = selectedAlwaysSymbols.has(key);
+          });
+        syncAlwaysSelectUi();
+      }
+
+      function selectAllAlwaysSectionSymbols() {
+        const keys = alwaysSectionVisibleSymbols();
+        if (!keys.length) return;
+        const allSelected =
+          keys.length > 0 && keys.every((key) => selectedAlwaysSymbols.has(key));
+        if (allSelected) {
+          keys.forEach((key) => selectedAlwaysSymbols.delete(key));
+        } else {
+          keys.forEach((key) => selectedAlwaysSymbols.add(key));
+        }
+        renderNailDrawer();
+        syncAlwaysSelectUi();
+      }
+
+      async function removeSelectedAlwaysWatch() {
+        const keys = [...selectedAlwaysSymbols].filter((key) =>
+          isNailAlwaysWatch(key),
+        );
+        if (!keys.length) {
+          showToast("先选中要移出常看的币");
+          return;
+        }
+        if (
+          !confirmDestructive(
+            `确定移出选中的 ${keys.length} 个常看？\n（只取消常看，不删钉子）\n${keys
+              .slice(0, 8)
+              .map((symbol) => symbol.replace(/USDT$/i, ""))
+              .join("、")}${keys.length > 8 ? "…" : ""}`,
+          )
+        ) {
+          return;
+        }
+        await clearAlwaysWatchSymbols(keys);
+        selectedAlwaysSymbols.clear();
+        alwaysSelectMode = false;
+        renderNailDrawer();
+        syncAlwaysSelectUi();
+        showToast(`已移出常看 ${keys.length} 个`);
       }
 
       function syncNailAlwaysSectionCollapseUi() {
@@ -29831,7 +30016,10 @@
         return (priceAlertItems || [])
           .filter(
             (item) =>
-              item && Number(item.hitAt) > 0 && Number(item.hitAt) >= cutoff,
+              item &&
+              Number(item.hitAt) > 0 &&
+              Number(item.hitAt) >= cutoff &&
+              nailBstockVisible(item.symbol),
           )
           .sort((a, b) => Number(b.hitAt) - Number(a.hitAt));
       }
@@ -32558,17 +32746,19 @@
       }
 
       function nailGreenUnreadCount() {
+        const read = Number(nailGreenNoticesReadAt) || 0;
+        const visibleNotices = (nailGreenNotices || []).filter((item) =>
+          nailBstockVisible(item && item.symbol),
+        );
         let count;
         if (typeof WatchFavorites.countUnreadBalanceNotices === "function") {
           count = WatchFavorites.countUnreadBalanceNotices(
-            nailGreenNotices,
+            visibleNotices,
             nailGreenNoticesReadAt,
           );
         } else {
-        const read = Number(nailGreenNoticesReadAt) || 0;
-          count = (nailGreenNotices || []).filter(
-          (item) => Number(item.at) > read,
-        ).length;
+          count = visibleNotices.filter((item) => Number(item.at) > read)
+            .length;
         }
         // 到价提醒与天平/直拉共用一个角标，命中由云函数写 hitAt。
         return count + priceAlertUnreadCount();
@@ -32585,7 +32775,7 @@
           const sym = String((item && item.symbol) || "")
             .trim()
             .toUpperCase();
-          if (!sym) return;
+          if (!sym || !nailBstockVisible(sym)) return;
           if (at >= bestAt) {
             bestAt = at;
             bestSym = sym;
@@ -32597,7 +32787,7 @@
           const sym = String((item && item.symbol) || "")
             .trim()
             .toUpperCase();
-          if (!sym) return;
+          if (!sym || !nailBstockVisible(sym)) return;
           if (at >= bestAt) {
             bestAt = at;
             bestSym = sym;
@@ -32610,8 +32800,11 @@
         const entry = document.getElementById("nailNoticeEntry");
         const meta = document.getElementById("nailNoticeEntryMeta");
         const unread = nailGreenUnreadCount();
-        const total =
-          (nailGreenNotices || []).length + priceAlertNoticeItems().length;
+        // 总数与未读同一口径：隐藏 bStock 时不把藏掉的算进角标旁数字。
+        const visibleGreen = (nailGreenNotices || []).filter((item) =>
+          nailBstockVisible(item && item.symbol),
+        ).length;
+        const total = visibleGreen + priceAlertNoticeItems().length;
         if (entry) entry.classList.toggle("has-unread", unread > 0);
         if (meta) {
           if (!total) meta.textContent = "";
@@ -32983,12 +33176,13 @@
         const metaEl = document.getElementById("nailNoticeMeta");
         if (!listEl) return;
         const scrollSnap = captureNailNoticeScroll(listEl);
-        // 本次查看里新来的通知：优先露脸，不被「只看当前窗口上涨」等筛选挡掉。
+        // 本次查看里新来的通知：优先露脸，不被「只看当前窗口上涨」挡掉；
+        // bStock 开关仍始终生效（关了就不画代币化美股）。
         const isFreshNotice = (at) =>
           nailNoticeViewBaseline != null && nailNoticeIsNewAt(at);
         const risingOk = (symbol, at) =>
-          isFreshNotice(at) ||
-          (nailBstockVisible(symbol) && nailSymbolPassesRisingFilter(symbol));
+          nailBstockVisible(symbol) &&
+          (isFreshNotice(at) || nailSymbolPassesRisingFilter(symbol));
         const items = (Array.isArray(nailGreenNotices) ? nailGreenNotices : []).filter(
           (item) => risingOk(item && item.symbol, item && item.at),
         );
@@ -33715,7 +33909,9 @@
           emptyEl.hidden = true;
         }
         const metaEl = document.getElementById("nailNoticeMeta");
-        const total = (nailGreenNotices || []).length;
+        const total = (nailGreenNotices || []).filter((item) =>
+          nailBstockVisible(item && item.symbol),
+        ).length;
         if (metaEl && total) {
           const tag = describeNailNoticeFilter();
           const paCount = priceAlertNoticeItems().length;
@@ -35636,6 +35832,7 @@
         const rows = (Array.isArray(overlookItems) ? overlookItems : []).filter(
           (row) => {
             if (!row) return false;
+            if (!nailBstockVisible(row.symbol)) return false;
             if (strongOnly && row.tier !== "strong") return false;
             const at = Number(row.detectedAt) || 0;
             if (!(at > seen)) return false;
@@ -35736,6 +35933,7 @@
         const rows = [];
         list.forEach((item) => {
           if (!item || !item.symbol) return;
+          if (!nailBstockVisible(item.symbol)) return;
           const at = Number(item.at) || 0;
           if (!(at > readAt)) return;
           const kinds = noticeKindsList(item);
@@ -35767,6 +35965,7 @@
         const list = Array.isArray(nailGreenNotices) ? nailGreenNotices : [];
         return list.filter((item) => {
           if (!item) return false;
+          if (!nailBstockVisible(item.symbol)) return false;
           if (!(Number(item.at) > readAt)) return false;
           return !noticeIsPullbackOnly(item);
         });
@@ -36067,6 +36266,7 @@
         if (next !== "notice") closeNailNoticeDrawer();
         // 多选针对的是钉子列表；离开置顶分栏就退出，否则批量条会悬在别的分栏底部。
         if (next !== "pinned" && nailSelectMode) setNailSelectMode(false);
+        if (next !== "pinned" && alwaysSelectMode) setAlwaysSelectMode(false);
         // 收起过程中用户又点了别的分栏，这次就不必再打开了。
         if (token !== nailSegSwitchToken) return;
         if (next === "notice") {
@@ -37096,9 +37296,16 @@
         }
         nailSelectMode = next;
         if (!nailSelectMode) selectedNailSymbols.clear();
-        if (nailSelectMode) clearNailFocusSelection();
+        if (nailSelectMode) {
+          clearNailFocusSelection();
+          if (alwaysSelectMode) {
+            alwaysSelectMode = false;
+            selectedAlwaysSymbols.clear();
+          }
+        }
         renderNailDrawer();
         syncNailSelectUi();
+        syncAlwaysSelectUi();
       }
 
       function toggleNailSelectSymbol(symbol) {
@@ -38239,10 +38446,15 @@
         const toggleAttrs = isAlways
           ? ` role="button" tabindex="0" data-nail-always-toggle aria-expanded="${nailAlwaysSectionCollapsed ? "false" : "true"}" title="点击展开/收起常看"`
           : "";
+        const alwaysActions = isAlways
+          ? alwaysSelectMode
+            ? `<span class="nail-always-actions"><span class="nail-always-sel-count">已选 ${selectedAlwaysSymbols.size}</span><button type="button" data-always-select-all>全选</button><button type="button" class="is-danger" data-always-batch-remove${selectedAlwaysSymbols.size ? "" : " disabled"}>移出常看</button><button type="button" data-always-select-cancel>取消</button></span>`
+            : `<span class="nail-always-actions"><button type="button" data-always-select-toggle title="多选后批量移出常看（不删钉子）">多选</button></span>`
+          : "";
         return (
           `<div class="nail-section-label ${section.className}${collapsedCls}" data-nail-section="${section.id}"${toggleAttrs}>` +
           `<span class="nail-section-label-title">${caret}<span>${section.label}</span>${pnlBit}</span>` +
-          `<span class="nail-section-label-end">${eye}<span class="nail-section-count">${
+          `<span class="nail-section-label-end">${alwaysActions}${eye}<span class="nail-section-count">${
             Number.isFinite(Number(section.count))
               ? Number(section.count)
               : section.items.length
@@ -38408,7 +38620,12 @@
           listEl.classList.remove("is-prow-table");
           listEl.innerHTML = '<div class="nail-empty">还没有钉子</div>';
           applyFocusActionChrome();
+          if (alwaysSelectMode) {
+            alwaysSelectMode = false;
+            selectedAlwaysSymbols.clear();
+          }
           syncNailSelectUi();
+          syncAlwaysSelectUi();
           return;
         }
         if (!n) {
@@ -38420,10 +38637,27 @@
             ? '<div class="nail-empty">当前没有窗口上涨的钉子 · 可关闭上方开关查看全部</div>'
             : '<div class="nail-empty">还没有钉子</div>';
           applyFocusActionChrome();
+          if (alwaysSelectMode) {
+            alwaysSelectMode = false;
+            selectedAlwaysSymbols.clear();
+          }
           syncNailSelectUi();
+          syncAlwaysSelectUi();
           return;
         }
         const sections = nailDrawerSectionParts(items);
+        if (
+          alwaysSelectMode &&
+          !sections.some(
+            (section) =>
+              section &&
+              section.id === "always" &&
+              (Number(section.count) || section.items.length),
+          )
+        ) {
+          alwaysSelectMode = false;
+          selectedAlwaysSymbols.clear();
+        }
         const showLabels = nailDrawerShowSectionLabels(sections);
         const cardHtml = (item, sectionId) => {
             const exited = Number(item.exitedAt) > 0;
@@ -38443,12 +38677,17 @@
                 : isAlways
                   ? '<span class="nail-always-tag">常看</span>'
                   : "";
+            const alwaysPick =
+              alwaysSelectMode && inSection === "always";
             const selected =
-              nailSelectMode && selectedNailSymbols.has(key)
+              (nailSelectMode && selectedNailSymbols.has(key)) ||
+              (alwaysPick && selectedAlwaysSymbols.has(key))
                 ? " is-selected"
                 : "";
             const check = nailSelectMode
               ? `<input type="checkbox" class="nail-check" data-nail-select="${symbol}" ${selectedNailSymbols.has(key) ? "checked" : ""} aria-label="选择 ${label}" />`
+              : alwaysPick
+                ? `<input type="checkbox" class="nail-check" data-always-select="${symbol}" ${selectedAlwaysSymbols.has(key) ? "checked" : ""} aria-label="选择常看 ${label}" />`
               : "";
             // 蒙蔽双击揭开暂时关闭（NAIL_BROWSE_MASK_ENABLED）
             const veiled =
@@ -38478,19 +38717,20 @@
                 ? "取消常看（钉子已不在）"
                 : "删除钉子";
             const pinMenu = pinned || isAlways;
+            const hideCardOps = nailSelectMode || alwaysPick;
             return [
               `<article class="nail-kcard${pinned ? " is-pinned" : ""}${isAlways ? " is-always-watch" : ""}${isReveal ? " is-jump-reveal" : ""}${selected}" data-nail-symbol="${symbol}" data-nail-in-section="${escapeHtml(inSection)}"${isGuest ? ' data-nail-jump-guest="1"' : ""}${isAlways ? ' data-nail-always-watch="1"' : ""}>`,
               `<div class="nail-kcard-head">`,
-              nailSelectMode
+              hideCardOps
                 ? ""
               : `<span class="nail-pin-wrap">
               <button type="button" class="nail-pin${pinned ? " is-on" : ""}" data-nail-pin="${symbol}" aria-haspopup="${pinMenu ? "menu" : "false"}" aria-expanded="false" title="${pinned ? "置顶选项" : isAlways ? "常看选项" : isGuest ? "加入钉子并置顶" : "置顶"}">${pinned ? "顶" : "↑"}</button>
             </span>`,
               `<button type="button" class="nail-name" data-nail-copy-name="${label}" data-copy="${label}" title="点击复制名称">${label}${tag}</button>`,
-              nailSelectMode
+              hideCardOps
                 ? ""
                 : `<button type="button" class="nail-zoom" data-kline-zoom="${symbol}" title="放大 K 线" aria-label="放大 K 线">${KLINE_ZOOM_ICON_SVG}</button>`,
-              nailSelectMode
+              hideCardOps
                 ? ""
                 : `<button type="button" class="nail-del" data-nail-del="${symbol}" title="${delTitle}">${delLabel}</button>`,
               `</div>`,
@@ -38527,9 +38767,16 @@
           const noteText = note
             ? escapeHtml(String(note).replace(/\s+/g, " ").slice(0, 40))
             : "";
-          const selected = nailSelectMode && selectedNailSymbols.has(key) ? " is-selected" : "";
+          const alwaysPick = alwaysSelectMode && inSection === "always";
+          const selected =
+            (nailSelectMode && selectedNailSymbols.has(key)) ||
+            (alwaysPick && selectedAlwaysSymbols.has(key))
+              ? " is-selected"
+              : "";
           const check = nailSelectMode
             ? `<input type="checkbox" class="nail-check" data-nail-select="${symbol}" ${selectedNailSymbols.has(key) ? "checked" : ""} aria-label="选择 ${label}" />`
+            : alwaysPick
+              ? `<input type="checkbox" class="nail-check" data-always-select="${symbol}" ${selectedAlwaysSymbols.has(key) ? "checked" : ""} aria-label="选择常看 ${label}" />`
             : "";
           const nameTag = exited
             ? '<span class="nail-exit-tag">退出</span>'
@@ -38541,9 +38788,10 @@
           // 币名列：置顶图标 + 币名；pin 必须包在 .nail-pin-wrap 里，
           // 否则二次点击会被「点 wrap 外关菜单」先清掉再被 open 立刻打开。
           const pinMenu = pinned || isAlways;
+          const hideRowOps = nailSelectMode || alwaysPick;
           const nameCell = [
             check,
-            nailSelectMode
+            hideRowOps
               ? ""
               : `<span class="nail-pin-wrap"><button type="button" class="nail-pin${pinned ? " is-on" : ""}" data-nail-pin="${symbol}" aria-haspopup="${pinMenu ? "menu" : "false"}" aria-expanded="false" title="${pinned ? "置顶选项" : isAlways ? "常看选项" : isGuest ? "加入钉子并置顶" : "置顶"}">${pinned ? "顶" : "↑"}</button></span>`,
             `<button type="button" class="nail-name" data-nail-copy-name="${label}" data-copy="${label}" title="点击复制名称">${label}${nameTag}</button>`,
@@ -38569,7 +38817,7 @@
             : alwaysOrphan
               ? "取消常看"
               : "删";
-          const opsCell = nailSelectMode
+          const opsCell = hideRowOps
             ? `<td class="nail-prow-ops"></td>`
             : `<td class="nail-prow-ops"><button type="button" class="nail-zoom" data-kline-zoom="${symbol}" title="放大 K 线">${KLINE_ZOOM_ICON_SVG}</button><button type="button" class="nail-del" data-nail-del="${symbol}" title="${isGuest ? "收起临时查看" : alwaysOrphan ? "取消常看（钉子已不在）" : "删除钉子"}">${delLabel}</button></td>`;
           return [
@@ -38613,6 +38861,7 @@
         bindNailFocusSelect(listEl);
         applyFocusActionChrome();
         syncNailSelectUi();
+        syncAlwaysSelectUi();
         syncNailHeldRefreshRing();
         syncNailAlwaysSectionCollapseUi();
         if (isNailDrawerOpen()) {
@@ -38754,7 +39003,7 @@
             const key = String(card.getAttribute("data-nail-symbol") || "")
               .trim()
               .toUpperCase();
-            if (!key || nailSelectMode) {
+            if (!key || nailSelectMode || alwaysSelectMode) {
               clearLongPress();
               return;
             }
@@ -38797,7 +39046,7 @@
           },
         );
         listEl.addEventListener("click", (event) => {
-          if (nailSelectMode) return;
+          if (nailSelectMode || alwaysSelectMode) return;
           if (
             event.target.closest(
               "button, a, input, label, .nail-pin-menu, .nail-row-float-menu, .nail-row-float-mask",
@@ -42347,10 +42596,55 @@
             openNailPinReview();
             return;
           }
+          const alwaysSelectToggle = event.target.closest(
+            "[data-always-select-toggle]",
+          );
+          if (alwaysSelectToggle) {
+            event.preventDefault();
+            event.stopPropagation();
+            setAlwaysSelectMode(true);
+            return;
+          }
+          const alwaysSelectCancel = event.target.closest(
+            "[data-always-select-cancel]",
+          );
+          if (alwaysSelectCancel) {
+            event.preventDefault();
+            event.stopPropagation();
+            setAlwaysSelectMode(false);
+            return;
+          }
+          const alwaysSelectAll = event.target.closest(
+            "[data-always-select-all]",
+          );
+          if (alwaysSelectAll) {
+            event.preventDefault();
+            event.stopPropagation();
+            selectAllAlwaysSectionSymbols();
+            return;
+          }
+          const alwaysBatchRemove = event.target.closest(
+            "[data-always-batch-remove]",
+          );
+          if (alwaysBatchRemove) {
+            event.preventDefault();
+            event.stopPropagation();
+            void removeSelectedAlwaysWatch();
+            return;
+          }
+          const alwaysCheck = event.target.closest("[data-always-select]");
+          if (alwaysCheck) {
+            event.preventDefault();
+            event.stopPropagation();
+            toggleAlwaysSelectSymbol(
+              alwaysCheck.getAttribute("data-always-select"),
+            );
+            return;
+          }
           const alwaysToggle = event.target.closest("[data-nail-always-toggle]");
           if (alwaysToggle) {
-            // 眼睛按钮在常看栏不会出现；整栏可点折叠。
-            if (event.target.closest("button")) return;
+            // 眼睛按钮在常看栏不会出现；整栏可点折叠。多选按钮已在上面拦截。
+            if (event.target.closest("button, .nail-always-actions")) return;
             event.preventDefault();
             event.stopPropagation();
             setNailAlwaysSectionCollapsed(!nailAlwaysSectionCollapsed);
@@ -42376,6 +42670,22 @@
               return;
             }
             void copyName(text);
+            return;
+          }
+          if (alwaysSelectMode) {
+            const card = event.target.closest(
+              '[data-nail-in-section="always"][data-nail-symbol]',
+            );
+            if (
+              card &&
+              !event.target.closest(
+                "#nailBatchBar, .nail-head, .nail-rising-row, .nail-settings-popover, .nail-form, .nail-always-actions",
+              )
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              toggleAlwaysSelectSymbol(card.getAttribute("data-nail-symbol"));
+            }
             return;
           }
           if (nailSelectMode) {
