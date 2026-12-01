@@ -37000,7 +37000,7 @@
                 notesMarksForSymbol(symbol),
                 nailAlertMarkForSymbol(symbol),
                 null,
-                nailCalmKlineOptions({ symbol, priceLabel: true }),
+                nailPinListKlineOptions({ symbol, priceLabel: true }),
               );
             } catch (_) {
               /* ignore redraw blips */
@@ -38749,7 +38749,7 @@
           notes,
           alertMark,
           null,
-          nailCalmKlineOptions(
+          nailPinListKlineOptions(
             canvas.getAttribute("data-price-label") === "1"
               ? { symbol: key, priceLabel: true }
               : undefined,
@@ -39296,6 +39296,14 @@
         return base;
       }
 
+      /** 置顶分栏列表专用：护眼皮肤 +「只看便签上方绿」开关（双击/刷价/全量 paint 共用）。 */
+      function nailPinListKlineOptions(extra) {
+        const incoming =
+          extra && typeof extra === "object" ? { ...extra } : {};
+        incoming.noteAboveGreenOnly = !!nailNoteAboveGreenOnly;
+        return nailCalmKlineOptions(incoming) || incoming;
+      }
+
       function applyNailSkinAttr() {
         try {
           document.body.setAttribute(
@@ -39657,12 +39665,11 @@
               notes,
               alertMark,
               null,
-              nailCalmKlineOptions({
-                ...(canvas.getAttribute("data-price-label") === "1"
+              nailPinListKlineOptions(
+                canvas.getAttribute("data-price-label") === "1"
                   ? { symbol, priceLabel: true }
-                  : null),
-                noteAboveGreenOnly: nailNoteAboveGreenOnly,
-              }),
+                  : undefined,
+              ),
             );
           } catch (error) {
             if (error && error.name === "AbortError") return;
