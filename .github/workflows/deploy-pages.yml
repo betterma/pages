@@ -7,10 +7,15 @@ on:
   push:
     branches: [main]
     paths-ignore:
-      # 云函数 / 页面共享状态（高频）
+      # 云函数 / 页面共享状态（高频）。只改这些时不部署 Pages；
+      # 页面仍走 GitHub API / raw 读最新 JSON，不依赖这次静态构建。
       - "watch-*.json"
+      - "futures/*.json"
+      - "kline-week/*.json"
       - "okx/favorites.json"
       - "okx/candles-cache.json"
+      - "babyChat/**/*.json"
+      - "sim/**/*.json"
       # 其它偶发大数据，避免无意义整站重建
       - "**/node_modules/**"
       - "**/*.log"
