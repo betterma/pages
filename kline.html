@@ -38755,8 +38755,19 @@
               : undefined,
           ),
         );
-        if (nailSortMode !== "order") applyNailListOrder();
+        // syncNailPriceRows / 排序可能已挪位：重排后再滚到该币，避免从当前视口消失。
+        if (
+          nailSortMode !== "order" ||
+          getAlwaysWatchSymbols().length
+        ) {
+          applyNailListOrder();
+        }
         flashNailNameAfterRefresh(key);
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            focusNailCardInDrawer(key);
+          });
+        });
         return true;
       }
 
