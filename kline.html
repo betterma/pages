@@ -8067,6 +8067,25 @@
         margin-top: 2px;
         flex-shrink: 0;
       }
+      .trade-confirm-seed {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        margin: 10px 0 0;
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--fill, rgba(90, 106, 104, 0.12)) 100%, transparent);
+        color: var(--label);
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.35;
+        cursor: pointer;
+        user-select: none;
+      }
+      .trade-confirm-seed input {
+        margin-top: 2px;
+        flex-shrink: 0;
+      }
       .trade-confirm-actions {
         display: flex;
         gap: 8px;
@@ -19297,9 +19316,13 @@
           `<p class="trade-confirm-stop"><span class="trade-confirm-k">【止损监控】</span>` +
           `-3% ≈ ${escapeHtml(stop3)}（卖一半），-5% ≈ ${escapeHtml(stop5)}（全出）` +
           `<br/><span style="font-weight:500;opacity:.9">按买入后预估成本计算</span></p>` +
+          `<label class="trade-confirm-seed" for="tradeConfirmSeedStops">` +
+          `<input type="checkbox" id="tradeConfirmSeedStops" checked />` +
+          `<span>写监控任务（-3% 半仓 / -5% 全出）</span>` +
+          `</label>` +
           (immediate
-            ? `<p class="trade-confirm-stop-immediate"><span class="trade-confirm-k">【警告】</span>「监控会立即卖出」</p>` +
-              `<label class="trade-confirm-ack" for="tradeConfirmAck">` +
+            ? `<p class="trade-confirm-stop-immediate" data-stop-immediate-warn><span class="trade-confirm-k">【警告】</span>「监控会立即卖出」</p>` +
+              `<label class="trade-confirm-ack" for="tradeConfirmAck" data-stop-immediate-ack>` +
               `<input type="checkbox" id="tradeConfirmAck" />` +
               `<span>确认知道了：现价已低于止损触发价，买入后监控可能立即卖出</span>` +
               `</label>`
@@ -19341,8 +19364,15 @@
           ok.textContent = confirmText;
           if (cancel && opts.cancelText) cancel.textContent = opts.cancelText;
           const ack = body.querySelector("#tradeConfirmAck");
+          const seedEl = body.querySelector("#tradeConfirmSeedStops");
+          const seedWanted = () => !seedEl || !!seedEl.checked;
           const syncAckGate = () => {
-            if (!requireAck) {
+            const wantStops = seedWanted();
+            const warn = body.querySelector("[data-stop-immediate-warn]");
+            const ackWrap = body.querySelector("[data-stop-immediate-ack]");
+            if (warn) warn.hidden = !wantStops;
+            if (ackWrap) ackWrap.hidden = !wantStops;
+            if (!requireAck || !wantStops) {
               ok.hidden = false;
               return;
             }
@@ -19352,11 +19382,21 @@
             ack.checked = false;
             ack.onchange = syncAckGate;
           }
+          if (seedEl) seedEl.onchange = syncAckGate;
           syncAckGate();
           dlg.hidden = false;
           const finish = (val) => {
-            // 二次确认闸：未勾选时不允许确认下单（防键盘/脚本误触）
-            if (val && requireAck && !(ack && ack.checked)) return;
+            // 二次确认闸：勾选写监控且现价已穿止损时，未 ack 不允许确认
+            if (val && requireAck && seedWanted() && !(ack && ack.checked))
+              return;
+            let collected = null;
+            if (val && typeof opts.onConfirmCollect === "function") {
+              try {
+                collected = opts.onConfirmCollect(body);
+              } catch (_) {
+                collected = null;
+              }
+            }
             dlg.hidden = true;
             tradeConfirmResolver = null;
             ok.hidden = false;
@@ -19364,7 +19404,12 @@
             cancel.onclick = null;
             dlg.onclick = null;
             if (ack) ack.onchange = null;
-            resolve(!!val);
+            if (seedEl) seedEl.onchange = null;
+            if (collected && typeof collected === "object") {
+              resolve({ ok: !!val, ...collected });
+            } else {
+              resolve(!!val);
+            }
           };
           tradeConfirmResolver = finish;
           ok.onclick = () => finish(true);
@@ -19377,13 +19422,24 @@
 
       async function confirmBuyWithStopPreview(symbol, quote, spotPrice) {
         const q = Number(quote);
-        if (!(q > 0)) return false;
+        if (!(q > 0)) return { ok: false, seedStops: true };
         const built = buildBuyStopConfirmHtml(symbol, q, spotPrice);
-        return showTradeConfirmDialog({
+        const result = await showTradeConfirmDialog({
           bodyHtml: built.html,
           confirmText: "确认买入",
           requireAck: built.requireAck,
+          onConfirmCollect: (body) => {
+            const el = body.querySelector("#tradeConfirmSeedStops");
+            return { seedStops: !el || !!el.checked };
+          },
         });
+        if (result && typeof result === "object" && "ok" in result) {
+          return {
+            ok: !!result.ok,
+            seedStops: result.seedStops !== false,
+          };
+        }
+        return { ok: !!result, seedStops: true };
       }
 
       async function setNailTradeLive(side, nextLive) {
@@ -21543,7 +21599,9 @@
         return { seeded, skipped };
       }
 
-      async function applyMarketBuyCostAndStops(symbol, avgPrice, fillQty) {
+      async function applyMarketBuyCostAndStops(symbol, avgPrice, fillQty, options) {
+        const opts = options || {};
+        const seedStops = opts.seedStops !== false;
         const key = String(symbol || "")
           .trim()
           .toUpperCase();
@@ -21581,8 +21639,9 @@
           },
         });
         nailHoldingsState = holdResult.state || nailHoldingsState;
-        const seedPx = holdingsEntryPriceOf(key) || price;
+        if (!seedStops) return { price, seeded: false };
 
+        const seedPx = holdingsEntryPriceOf(key) || price;
         const stops = buildFixedStopTasks(key, seedPx, now);
         const sellResult = await WatchFavorites.patchSellTasks({
           repo: CONFIG.GITHUB_REPO,
@@ -21615,7 +21674,7 @@
           },
         });
         nailSellTasksState = sellResult.state || nailSellTasksState;
-        return price;
+        return { price, seeded: true };
       }
 
       async function callManualTradeHttp(path, body, options) {
@@ -21692,12 +21751,13 @@
           return false;
         }
         const asset = holdingsBaseAsset(key);
-        const okBuy = await confirmBuyWithStopPreview(
+        const buyConfirm = await confirmBuyWithStopPreview(
           key,
           quote,
           holdingsSpotPrice(key) || Number(row.getAttribute("data-hold-px")) || 0,
         );
-        if (!okBuy) return false;
+        if (!buyConfirm || !buyConfirm.ok) return false;
+        const seedStops = buyConfirm.seedStops !== false;
         setNailHoldPanelLoading(panel, true, "买入中…");
         try {
           const data = await callManualTradeHttp("/buy", {
@@ -21723,10 +21783,13 @@
             await reloadNailHoldings({ silent: true });
             return false;
           }
-          await applyMarketBuyCostAndStops(key, lotPrice, filledQty);
+          await applyMarketBuyCostAndStops(key, lotPrice, filledQty, {
+            seedStops,
+          });
           await reloadNailHoldings({ silent: true });
           showTradeToast(
-            `${asset} 现价买入成交 · 成本(含手续费) ${formatHoldingsPriceInput(lotPrice)} · 已重挂止损`,
+            `${asset} 现价买入成交 · 成本(含手续费) ${formatHoldingsPriceInput(lotPrice)}` +
+              (seedStops ? " · 已重挂止损" : " · 未写监控"),
           );
           return true;
         } catch (error) {
@@ -22973,12 +23036,13 @@
             );
             return false;
           }
-          const okBuy = await confirmBuyWithStopPreview(
+          const buyConfirm = await confirmBuyWithStopPreview(
             st.symbol,
             quote,
             holdingsSpotPrice(st.symbol),
           );
-          if (!okBuy) return false;
+          if (!buyConfirm || !buyConfirm.ok) return false;
+          const seedStops = buyConfirm.seedStops !== false;
           setQuickTradeBusy(true, "买入中…");
           const data = await callManualTradeHttp("/buy", {
             symbol: st.symbol,
@@ -22999,7 +23063,9 @@
                   : NaN);
           setQuickTradeBusy(true, "同步中…");
           if (lotPrice > 0) {
-            await applyMarketBuyCostAndStops(st.symbol, lotPrice, filledQty);
+            await applyMarketBuyCostAndStops(st.symbol, lotPrice, filledQty, {
+              seedStops,
+            });
           }
           if (isManualTradeConfigured()) {
             try {
@@ -23024,7 +23090,8 @@
           closeQuickTradeSheet();
           if (lotPrice > 0) {
             showTradeToast(
-              `${asset} 现价买入成交 · 成本(含手续费) ${formatHoldingsPriceInput(lotPrice)} · 已重挂止损`,
+              `${asset} 现价买入成交 · 成本(含手续费) ${formatHoldingsPriceInput(lotPrice)}` +
+                (seedStops ? " · 已重挂止损" : " · 未写监控"),
             );
           } else {
             showTradeToast("已下单但均价缺失，请手动核对成本");
