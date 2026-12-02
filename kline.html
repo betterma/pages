@@ -18973,8 +18973,9 @@
       /**
        * 止损基准取自任务 entryPrice：stop3 优先、stop5 兜底；
        * 两档都有且相对差 > 1e-6 时标 inconsistent。
+       * 无任务时回退分笔 VWAP（买入可选择不写监控，基准仍按成本推算展示）。
        */
-      function holdStopBasisFromTasks(stop3Task, stop5Task) {
+      function holdStopBasisFromTasks(stop3Task, stop5Task, lotVwap) {
         const p3 = Number(stop3Task && stop3Task.entryPrice);
         const p5 = Number(stop5Task && stop5Task.entryPrice);
         const has3 = Number.isFinite(p3) && p3 > 0;
@@ -18986,11 +18987,42 @@
             inconsistent: rel > 1e-6,
             p3,
             p5,
+            fromLots: false,
           };
         }
-        if (has3) return { price: p3, inconsistent: false, p3, p5: null };
-        if (has5) return { price: p5, inconsistent: false, p3: null, p5 };
-        return { price: null, inconsistent: false, p3: null, p5: null };
+        if (has3)
+          return {
+            price: p3,
+            inconsistent: false,
+            p3,
+            p5: null,
+            fromLots: false,
+          };
+        if (has5)
+          return {
+            price: p5,
+            inconsistent: false,
+            p3: null,
+            p5,
+            fromLots: false,
+          };
+        const vwap = Number(lotVwap);
+        if (Number.isFinite(vwap) && vwap > 0) {
+          return {
+            price: vwap,
+            inconsistent: false,
+            p3: null,
+            p5: null,
+            fromLots: true,
+          };
+        }
+        return {
+          price: null,
+          inconsistent: false,
+          p3: null,
+          p5: null,
+          fromLots: false,
+        };
       }
 
       /** 按剩余各笔 lot 汇总浮动盈亏；无 lot 时回退旧单点成本。 */
@@ -20437,8 +20469,12 @@
                 const usdtFreeNum = Number(usdtBal.free) || 0;
               const buySpendHint = usdtFreeNum * (buyPct / 100);
               const lotVwap = holdingsLotsVwapOf(symbol);
-              const stopBasis = holdStopBasisFromTasks(stop3Task, stop5Task);
-              // 编辑框默认读止损基准（任务），不预填账本 VWAP，避免误当成改账。
+              const stopBasis = holdStopBasisFromTasks(
+                stop3Task,
+                stop5Task,
+                lotVwap,
+              );
+              // 编辑框：有任务基准用任务价；仅成本推算时也预填，便于一键重挂。
               const entryInput =
                 stopBasis.price != null ? String(stopBasis.price) : "";
               const lotCount = holdingsEntryLotsOf(symbol).length;
@@ -20482,7 +20518,9 @@
                 stopBasis.price != null
                   ? stopBasis.inconsistent
                     ? `<div class="nail-hold-stop-basis is-warn"><div class="nail-hold-sec-label">止损基准 · 两档不一致</div><div class="nail-hold-cost-price">-3% ${escapeHtml(formatHoldingsPriceInput(stopBasis.p3))} / -5% ${escapeHtml(formatHoldingsPriceInput(stopBasis.p5))}</div><div class="nail-hold-entry-hint">下次买入成交可能按新成本重挂覆盖</div></div>`
-                    : `<div class="nail-hold-stop-basis"><div class="nail-hold-sec-label">止损基准</div><div class="nail-hold-cost-price">${escapeHtml(formatHoldingsPriceInput(stopBasis.price))}</div><div class="nail-hold-entry-hint">仅用于 -3%/-5% 触发；下次买入成交可能按新成本重挂覆盖</div></div>`
+                    : stopBasis.fromLots
+                      ? `<div class="nail-hold-stop-basis"><div class="nail-hold-sec-label">止损基准 · 按成本推算</div><div class="nail-hold-cost-price">${escapeHtml(formatHoldingsPriceInput(stopBasis.price))}</div><div class="nail-hold-entry-hint">未挂监控；-3%/-5% 仅展示推算价，点「编辑止损基准」可重挂</div></div>`
+                      : `<div class="nail-hold-stop-basis"><div class="nail-hold-sec-label">止损基准</div><div class="nail-hold-cost-price">${escapeHtml(formatHoldingsPriceInput(stopBasis.price))}</div><div class="nail-hold-entry-hint">仅用于 -3%/-5% 触发；下次买入成交可能按新成本重挂覆盖</div></div>`
                   : "";
               const taskPairs = [];
               sells.forEach((task) => taskPairs.push({ side: "sell", task }));
@@ -21789,7 +21827,7 @@
           await reloadNailHoldings({ silent: true });
           showTradeToast(
             `${asset} 现价买入成交 · 成本(含手续费) ${formatHoldingsPriceInput(lotPrice)}` +
-              (seedStops ? " · 已重挂止损" : " · 未写监控"),
+              (seedStops ? " · 已重挂止损" : " · 未写监控（基准已按成本更新）"),
           );
           return true;
         } catch (error) {
@@ -23091,7 +23129,9 @@
           if (lotPrice > 0) {
             showTradeToast(
               `${asset} 现价买入成交 · 成本(含手续费) ${formatHoldingsPriceInput(lotPrice)}` +
-                (seedStops ? " · 已重挂止损" : " · 未写监控"),
+                (seedStops
+                  ? " · 已重挂止损"
+                  : " · 未写监控（基准已按成本更新）"),
             );
           } else {
             showTradeToast("已下单但均价缺失，请手动核对成本");
