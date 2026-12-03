@@ -7028,6 +7028,13 @@
         opacity: 0.72;
         line-height: 1.3;
       }
+      .nail-prow-table tr.nail-prow-flat-gain td {
+        padding: 0 8px 6px;
+        vertical-align: top;
+      }
+      .nail-prow-table tr.nail-prow-flat-gain .nail-flat-gain-wrap {
+        margin-top: 0;
+      }
       body[data-flat-observe="1"] .nail-section-label.is-flat-observe {
         color: #0b6e4f;
       }
@@ -11123,14 +11130,14 @@
               ></button>
             </div>
             <div class="nail-rising-row">
-              <span title="切换置顶+其余 ↔ 平简观察段；持有/常看两段始终保留。观察卡：一行 K + 一行简幅曲线">平简观察模式</span>
+              <span title="切换置顶+其余 ↔ 平简观察段；持有段保留，常看段在观察模式下隐藏。列表/卡片跟设置走">平简观察模式</span>
               <button
                 type="button"
                 class="nail-switch"
                 id="nailFlatObserveModeSwitch"
                 role="switch"
                 aria-checked="false"
-                title="打开后用「平简观察」替换置顶+其余；持有与常看不动。仅本机"
+                title="打开后用「平简观察」替换置顶+其余；持有保留、常看隐藏；不改列表/卡片设置。仅本机"
                 aria-label="平简观察模式"
               ></button>
             </div>
@@ -38198,7 +38205,7 @@
             return false;
           });
         }
-        // 平简观察模式：保留持有/常看/临时；置顶+其余换成观察区币。
+        // 平简观察模式：保留持有/临时；置顶+其余(+常看段)换成观察区币。
         if (nailFlatObserveMode) {
           const revealKey = nailJumpRevealKey();
           const zone = new Set(flatObserveEntrySymbols());
@@ -38210,17 +38217,15 @@
             const isJump = !!(revealKey && key === revealKey);
             const isHeld =
               nailShowHeldSection && nailSymbolIsHeld(item && item.symbol);
-            const isAlways = alwaysWatchSet.has(key);
-            // 非持有/常看/临时 的置顶与其余先丢掉，后面用观察区补回
-            if (!isJump && !isHeld && !isAlways) return;
+            // 只留临时/持有；置顶、其余、常看先丢掉，观察区再补
+            if (!isJump && !isHeld) return;
             kept.push(item);
             seen.add(key);
           });
           zone.forEach((key) => {
             if (!key || seen.has(key) || !nailBstockVisible(key)) return;
-            // 已在持有/常看的不再进观察段列表重复；分段时也会再挡一次
+            // 已在持有的不进观察段重复
             if (nailShowHeldSection && nailSymbolIsHeld(key)) return;
-            if (alwaysWatchSet.has(key)) return;
             const hit = all.find(
               (item) => String(item.symbol || "").toUpperCase() === key,
             );
@@ -38228,22 +38233,23 @@
             seen.add(key);
           });
           items = kept;
-        }
-        // 常看但不在钉子名单（如自动退出后）：合成观察卡，进「常看」段。
-        alwaysWatchSet.forEach((key) => {
-          if (!key || !nailBstockVisible(key)) return;
-          if (
-            items.some(
+        } else {
+          // 常看但不在钉子名单（如自动退出后）：合成观察卡，进「常看」段。
+          alwaysWatchSet.forEach((key) => {
+            if (!key || !nailBstockVisible(key)) return;
+            if (
+              items.some(
+                (item) => String(item.symbol || "").toUpperCase() === key,
+              )
+            ) {
+              return;
+            }
+            const fromAll = all.find(
               (item) => String(item.symbol || "").toUpperCase() === key,
-            )
-          ) {
-            return;
-          }
-          const fromAll = all.find(
-            (item) => String(item.symbol || "").toUpperCase() === key,
-          );
-          items.push(fromAll || makeNailAlwaysWatchItem(key));
-        });
+            );
+            items.push(fromAll || makeNailAlwaysWatchItem(key));
+          });
+        }
         if (nailSortMode === "alertGreen") {
           // 便签涨幅：段内按现价相对便签价 % 从高到低（不再用绿色像素面积）；
           // 持有/置顶/其余分段不变；切回「默认」恢复手动拖拽序。
@@ -38469,35 +38475,32 @@
           // 持有优先于常看，避免同一币两段。
           if (nailShowHeldSection && nailSymbolIsHeld(item && item.symbol)) {
             held.push(item);
+          } else if (nailFlatObserveMode) {
+            // 观察模式：不设常看段；原置顶+其余(+常看) → 平简观察段
+            if (zoneSet && zoneSet.has(key)) flatObserve.push(item);
           } else if (alwaysSet.has(key)) {
             alwaysEligible += 1;
-            // 观察模式：常看始终独立成段（置顶/其余已被观察段替换，不能再并入）
-            if (alwaysExpanded || nailFlatObserveMode) {
+            if (alwaysExpanded) {
               always.push(item);
             } else if (item && item.pinned) {
               pinned.push(item);
             } else {
               rest.push(item);
             }
-          } else if (nailFlatObserveMode) {
-            // 观察模式：原置顶+其余位置 → 平简观察段
-            if (zoneSet && zoneSet.has(key)) flatObserve.push(item);
           } else if (item && item.pinned) {
             pinned.push(item);
           } else rest.push(item);
         }
         if (nailFlatObserveMode && zoneSet) {
-          // 补上可见列表里可能漏掉的观察区币（不与持有/常看/临时重复）
+          // 补上可见列表里可能漏掉的观察区币（不与持有/临时重复）
           const taken = new Set(
-            [...jump, ...held, ...always, ...flatObserve].map((item) =>
+            [...jump, ...held, ...flatObserve].map((item) =>
               String((item && item.symbol) || "").toUpperCase(),
             ),
           );
           zoneSet.forEach((key) => {
             if (!key || taken.has(key) || !nailBstockVisible(key)) return;
             if (nailShowHeldSection && nailSymbolIsHeld(key)) return;
-            // 常看段已留着，不重复进观察段
-            if (alwaysSet.has(key)) return;
             const hit = (items || []).find(
               (item) => String(item.symbol || "").toUpperCase() === key,
             );
@@ -38589,15 +38592,20 @@
             items: jump,
           },
           { id: "held", label: "持有", className: "is-held", items: held },
-          {
-            id: "always",
-            label: "常看",
-            className: "is-always",
-            items: always,
-            // 折叠时 items 为空，仍用 eligible 数显示角标，方便再展开。
-            count: alwaysEligible,
-          },
-          // 正常：置顶+其余；观察模式：二者换成平简观察段（持有/常看始终保留）
+          // 观察模式不展示常看段
+          ...(nailFlatObserveMode
+            ? []
+            : [
+                {
+                  id: "always",
+                  label: "常看",
+                  className: "is-always",
+                  items: always,
+                  // 折叠时 items 为空，仍用 eligible 数显示角标，方便再展开。
+                  count: alwaysEligible,
+                },
+              ]),
+          // 正常：置顶+其余；观察模式：二者换成平简观察段（持有始终保留）
           ...(nailFlatObserveMode
             ? [
                 {
@@ -39001,9 +39009,8 @@
               `</article>`,
             ].join("");
         };
-        // 列表模式：一行一币，保留小 K 线 / 现价 / 24h / 盯幅 / 盈亏 / 便签 / 操作。
-        // 平简观察强制卡片：一行 K + 一行简幅曲线。
-        const listMode = !nailFlatObserveMode && nailPinViewMode === "list";
+        // 列表模式：一行一币；观察段额外一行简幅曲线（不改设置里的列表/卡片偏好）。
+        const listMode = nailPinViewMode === "list";
         const rowHtml = (item, sectionId) => {
           const exited = Number(item.exitedAt) > 0;
           const pinned = !!item.pinned;
@@ -39077,6 +39084,10 @@
           const opsCell = hideRowOps
             ? `<td class="nail-prow-ops"></td>`
             : `<td class="nail-prow-ops"><button type="button" class="nail-zoom" data-kline-zoom="${symbol}" title="放大 K 线">${KLINE_ZOOM_ICON_SVG}</button><button type="button" class="nail-del" data-nail-del="${symbol}" title="${isGuest ? "收起临时查看" : alwaysOrphan ? "取消常看（钉子已不在）" : "删除钉子"}">${delLabel}</button></td>`;
+          const flatGainRow =
+            nailFlatObserveMode && inSection === "flat-observe"
+              ? `<tr class="nail-prow-flat-gain"><td></td><td colspan="3"><div class="nail-flat-gain-wrap"><canvas class="nail-flat-gain" data-flat-gain="${symbol}"></canvas></div><p class="nail-flat-gain-meta" data-flat-gain-meta="${symbol}"></p></td></tr>`
+              : "";
           return [
             `<tbody class="nail-prow-tbody${selected}${exited ? " is-exited" : ""}${isReveal ? " is-jump-reveal" : ""}${isAlways ? " is-always-watch" : ""}" data-nail-symbol="${symbol}" data-nail-in-section="${escapeHtml(inSection)}"${isGuest ? ' data-nail-jump-guest="1"' : ""}${isAlways ? ' data-nail-always-watch="1"' : ""}>`,
             `<tr class="nail-kcard nail-prow-row${isReveal ? " is-jump-reveal" : ""}${isAlways ? " is-always-watch" : ""}" data-nail-symbol="${symbol}">`,
@@ -39086,6 +39097,7 @@
             opsCell,
             `</tr>`,
             `<tr class="nail-prow-sub"><td></td><td colspan="3">${infoCell}</td></tr>`,
+            flatGainRow,
             `</tbody>`,
           ].join("");
         };
