@@ -98,8 +98,9 @@
 
 网页「一键平简」会：给置顶分栏全部钉子写现价便签，并清空开启一轮 `watch-flat-observe.json`（`sessionAt` / `lastSampleAt`）。此后主定时（约 5 分钟）：
 
-1. **进池**：扫 `watch-nails.json`；仅 `noteAt ≥ sessionAt`（本轮平简后的便签），涨幅 `(现价/便签价 - 1) ≥ 4.5%` → 进观察区（粘性，跌回不踢）
+1. **进池**：扫 `watch-nails.json`；仅 `noteAt ≥ sessionAt`（本轮平简后的便签），涨幅 `(现价/便签价 - 1) ≥ 4.5%` → 进观察区（粘性，跌回不踢，云端继续 15m 记点）
 2. **记点**：距 `lastSampleAt`（开局=平简时刻）≥ 15 分钟时，给池内每币记一个简幅点（曲线用）；进池当刻先记首点
+3. **页面**：观察列表只显示当前签幅 ≥ 4.5% 的，按签幅从高到低；跌破门槛仅隐藏，不清池
 
 - `FLAT_OBSERVE_ENABLED`：默认 `1`；`0` 关闭
 - `FLAT_OBSERVE_ENTER_GAIN`：默认 `0.045`
