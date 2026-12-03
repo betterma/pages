@@ -3,7 +3,7 @@
 /**
  * 平简观察区：
  * - 一键平简后 sessionAt>0 才开始
- * - 每轮（约 5m）扫置顶分栏钉子：便签涨幅 ≥3% 进池（粘性）
+ * - 每轮（约 5m）扫置顶分栏钉子：便签涨幅 ≥4.5% 进池（粘性）
  * - 每 15m 给池内币记一个简幅点（连曲线）
  */
 
@@ -12,7 +12,7 @@ const { loadJson, saveJson, fetchBinancePrices } = require('./github-wecom');
 const FLAT_OBSERVE_PATH =
   process.env.FLAT_OBSERVE_PATH || 'watch-flat-observe.json';
 const NAILS_PATH = process.env.NAILS_PATH || 'watch-nails.json';
-const ENTER_GAIN = Number(process.env.FLAT_OBSERVE_ENTER_GAIN || 0.03);
+const ENTER_GAIN = Number(process.env.FLAT_OBSERVE_ENTER_GAIN || 0.045);
 const SAMPLE_MS = Math.max(
   60 * 1000,
   Number(process.env.FLAT_OBSERVE_SAMPLE_MS || 15 * 60 * 1000),
