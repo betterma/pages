@@ -8591,6 +8591,11 @@
       .card-focus-bar:not(.is-nail-scope) [data-focus-action="nail-note"] {
         display: none;
       }
+      .card-focus-bar:not(.is-nail-scope) [data-focus-action="remove-flat-observe"],
+      .card-focus-bar.is-nail-scope:not(.is-flat-observe-target)
+        [data-focus-action="remove-flat-observe"] {
+        display: none;
+      }
       /* 置顶选中底栏：不再提供计算入口 */
       .card-focus-bar [data-focus-action="nail-calc"] {
         display: none;
@@ -11975,6 +11980,13 @@
         移出
       </button>
       <button type="button" data-focus-action="nail-note">便签</button>
+      <button
+        type="button"
+        data-focus-action="remove-flat-observe"
+        title="移出平简观察区；之后涨幅再触及 3% 仍可重新进池"
+      >
+        移出观察
+      </button>
       <button type="button" class="is-primary" data-focus-action="more">
         更多
       </button>
@@ -12006,6 +12018,15 @@
       </button>
       <button type="button" data-focus-action="nail-note" role="menuitem">
         便签
+      </button>
+      <button
+        type="button"
+        data-focus-action="remove-flat-observe"
+        role="menuitem"
+        title="移出平简观察区；之后涨幅再触及 3% 仍可重新进池"
+        hidden
+      >
+        移出观察
       </button>
       <button
         type="button"
@@ -31853,6 +31874,32 @@
             btn.disabled = !tradeReady;
           }
         });
+        const removeObsBtn = menu.querySelector(
+          '[data-focus-action="remove-flat-observe"]',
+        );
+        if (removeObsBtn) {
+          const esc = CSS.escape ? CSS.escape(key) : key;
+          const host =
+            document.querySelector(
+              `#nailList .nail-kcard[data-nail-symbol="${esc}"]`,
+            ) ||
+            document.querySelector(
+              `#nailList .nail-prow-tbody[data-nail-symbol="${esc}"]`,
+            );
+          const inObserveSec =
+            host &&
+            String(host.getAttribute("data-nail-in-section") || "") ===
+              "flat-observe";
+          const inPool = !!(
+            flatObserveState &&
+            flatObserveState.entries &&
+            flatObserveState.entries[key]
+          );
+          const showRemove =
+            !!nailFlatObserveMode && !!inObserveSec && !!inPool;
+          removeObsBtn.hidden = !showRemove;
+          removeObsBtn.disabled = !showRemove;
+        }
         menu.dataset.symbol = key;
         nailRowFloatMenuSymbol = key;
         // 兜底：若长按已带出一段系统选中（老 Safari / CSS 未生效），先清掉，
@@ -32097,6 +32144,52 @@
           } catch (error) {
             console.error(error);
             showToast(error.message || "添加到钉子抽屉失败");
+          } finally {
+            setFocusBarBusy(false);
+          }
+          return;
+        }
+        if (action === "remove-flat-observe") {
+          const key = String(symbol || "")
+            .trim()
+            .toUpperCase();
+          if (!key) return;
+          if (
+            !WatchFavorites ||
+            typeof WatchFavorites.patchFlatObserve !== "function"
+          ) {
+            showToast("观察区模块未就绪");
+            return;
+          }
+          setFocusBarBusy(true, activeBtn, "移出中");
+          try {
+            const result = await WatchFavorites.patchFlatObserve({
+              repo: CONFIG.GITHUB_REPO,
+              path: CONFIG.FLAT_OBSERVE_PATH,
+              message: `Flat observe remove ${key}`,
+              mutate: (state) => {
+                const entries = { ...(state.entries || {}) };
+                if (!entries[key]) {
+                  return { skipWrite: true, state };
+                }
+                delete entries[key];
+                return {
+                  ...state,
+                  entries,
+                  updatedAt: Date.now(),
+                };
+              },
+            });
+            if (result && result.state) flatObserveState = result.state;
+            closeNailRowFloatMenu();
+            setFocusActionSymbol(null);
+            if (typeof renderNailDrawer === "function") renderNailDrawer();
+            showToast(
+              `${key.replace(/USDT$/i, "")} 已移出观察（再触及 3% 可重新进池）`,
+            );
+          } catch (error) {
+            console.warn("remove flat observe failed", error);
+            showToast(error.message || "移出观察失败");
           } finally {
             setFocusBarBusy(false);
           }
