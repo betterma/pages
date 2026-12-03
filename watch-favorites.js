@@ -24,6 +24,10 @@
   const TRADE_PNL_PATH = "watch-trade-pnl.json";
   const CARD_EGGS_PATH = "watch-card-eggs.json";
   const BREAK_HIGH_PATH = "watch-break-high.json";
+  /** 一键平简后的观察区：≥3% 进池 + 15m 简幅采样。 */
+  const FLAT_OBSERVE_PATH = "watch-flat-observe.json";
+  const FLAT_OBSERVE_ENTER_GAIN = 0.03;
+  const FLAT_OBSERVE_SAMPLES_MAX = 96;
   const HOLDINGS_PATH = "watch-holdings.json";
   const SELL_TASKS_PATH = "watch-sell-tasks.json";
   const BUY_TASKS_PATH = "watch-buy-tasks.json";
@@ -3462,6 +3466,168 @@
     throw lastError || new Error("保存破点高失败");
   }
 
+  function emptyFlatObserve() {
+    return {
+      sessionAt: 0,
+      lastSampleAt: 0,
+      updatedAt: 0,
+      entries: {},
+    };
+  }
+
+  function normalizeFlatObserveSample(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const at = Number(raw.at) || 0;
+    const gain = Number(raw.gain);
+    const price = Number(raw.price);
+    if (!(at > 0) || !Number.isFinite(gain)) return null;
+    return {
+      at,
+      gain,
+      price: Number.isFinite(price) && price > 0 ? price : null,
+    };
+  }
+
+  function normalizeFlatObserveEntry(raw, symbolHint) {
+    if (!raw || typeof raw !== "object") return null;
+    const symbol = nailSymbolKey(raw.symbol || symbolHint);
+    if (!symbol) return null;
+    const enteredAt = Number(raw.enteredAt) || 0;
+    if (!(enteredAt > 0)) return null;
+    const samples = (Array.isArray(raw.samples) ? raw.samples : [])
+      .map(normalizeFlatObserveSample)
+      .filter(Boolean)
+      .sort((a, b) => a.at - b.at)
+      .slice(-FLAT_OBSERVE_SAMPLES_MAX);
+    const note = Number(raw.note);
+    return {
+      symbol,
+      enteredAt,
+      enterGain: Number.isFinite(Number(raw.enterGain))
+        ? Number(raw.enterGain)
+        : null,
+      note: Number.isFinite(note) && note > 0 ? note : null,
+      noteAt: Number(raw.noteAt) || 0,
+      samples,
+    };
+  }
+
+  function normalizeFlatObserve(raw) {
+    const empty = emptyFlatObserve();
+    if (!raw || typeof raw !== "object") return empty;
+    const entries = {};
+    const src =
+      raw.entries &&
+      typeof raw.entries === "object" &&
+      !Array.isArray(raw.entries)
+        ? raw.entries
+        : {};
+    Object.keys(src).forEach((key) => {
+      const row = normalizeFlatObserveEntry(src[key], key);
+      if (row) entries[row.symbol] = row;
+    });
+    return {
+      sessionAt: Number(raw.sessionAt) || 0,
+      lastSampleAt: Number(raw.lastSampleAt) || 0,
+      updatedAt: Number(raw.updatedAt) || 0,
+      entries,
+    };
+  }
+
+  async function loadFlatObserveRaw(options) {
+    const repo = (options && options.repo) || DEFAULT_REPO;
+    const path = (options && options.path) || FLAT_OBSERVE_PATH;
+    try {
+      const current = await fetchJsonFile({
+        repo,
+        path,
+        token: options && options.token,
+      });
+      if (current.data) {
+        return {
+          state: normalizeFlatObserve(current.data),
+          sha: current.sha || null,
+          source: "api",
+        };
+      }
+    } catch (error) {
+      console.warn("loadFlatObserve via API failed, trying raw", error);
+    }
+    try {
+      const commitSha = await getMainCommitSha({
+        repo,
+        token: options && options.token,
+      });
+      const response = await fetchRawJsonByCommit({
+        repo,
+        path,
+        commitSha,
+      });
+      if (response.ok) {
+        return {
+          state: normalizeFlatObserve(await response.json()),
+          sha: null,
+          source: "raw-commit",
+        };
+      }
+    } catch (error) {
+      console.warn("loadFlatObserve via commit-raw failed", error);
+    }
+    return { state: emptyFlatObserve(), sha: null, source: "empty" };
+  }
+
+  async function patchFlatObserve(options) {
+    const repo = (options && options.repo) || DEFAULT_REPO;
+    const path = (options && options.path) || FLAT_OBSERVE_PATH;
+    const maxAttempts = (options && options.maxAttempts) || 3;
+    let lastError = null;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        const current = await fetchJsonFile({
+          repo,
+          path,
+          token: options && options.token,
+        });
+        const base = normalizeFlatObserve(
+          current.data || emptyFlatObserve(),
+        );
+        let next = base;
+        if (typeof options.mutate === "function") {
+          const result = options.mutate({
+            ...base,
+            entries: { ...base.entries },
+          });
+          if (result && result.skipWrite) {
+            return {
+              state: normalizeFlatObserve(result.state || base),
+              skipped: true,
+            };
+          }
+          next = normalizeFlatObserve(
+            result && result.state ? result.state : result || base,
+          );
+        }
+        const nextData = {
+          ...next,
+          updatedAt: Date.now(),
+        };
+        await writeJsonFile({
+          repo,
+          path,
+          token: options && options.token,
+          data: nextData,
+          sha: current.sha,
+          message: options.message || "Update flat observe",
+        });
+        return { state: normalizeFlatObserve(nextData), skipped: false };
+      } catch (error) {
+        lastError = error;
+        if (error.code !== "conflict") throw error;
+      }
+    }
+    throw lastError || new Error("保存平简观察区失败");
+  }
+
   function emptyHoldings() {
     return {
       updatedAt: 0,
@@ -5740,6 +5906,13 @@
     normalizeBreakHigh,
     loadBreakHighRaw,
     patchBreakHigh,
+    FLAT_OBSERVE_PATH,
+    FLAT_OBSERVE_ENTER_GAIN,
+    FLAT_OBSERVE_SAMPLES_MAX,
+    emptyFlatObserve,
+    normalizeFlatObserve,
+    loadFlatObserveRaw,
+    patchFlatObserve,
     HOLDINGS_PATH,
     emptyHoldings,
     normalizeHoldings,

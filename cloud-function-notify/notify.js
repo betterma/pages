@@ -138,6 +138,19 @@ try {
   );
 }
 
+let runFlatObserve = async () => ({
+  skipped: true,
+  reason: 'module-missing',
+});
+try {
+  runFlatObserve = require('./flat-observe').runFlatObserve;
+} catch (error) {
+  console.warn(
+    'flat-observe module missing — 请整包上传 cloud-function-notify',
+    error && error.message ? error.message : error,
+  );
+}
+
 let runHoldingsSync = async () => ({
   skipped: true,
   reason: 'module-missing',
@@ -2024,6 +2037,27 @@ async function main(event, context) {
     const message = error && error.message ? error.message : String(error);
     sendErrors.push(`nail-daily-reset:${message}`);
     console.warn('nail-daily-reset failed', message);
+  }
+
+  let flatObserve = { skipped: true, reason: 'not-run' };
+  try {
+    flatObserve = await runFlatObserve({ now });
+    if (!flatObserve.skipped && flatObserve.reason === 'ok') {
+      if (flatObserve.entered) {
+        sent.push(`flat-observe:+${flatObserve.entered}`);
+      }
+      if (flatObserve.sampled) {
+        sent.push(`flat-observe:~${flatObserve.sampled}`);
+      }
+      if (!flatObserve.entered && !flatObserve.sampled) {
+        sent.push(`flat-observe:${flatObserve.entryCount || 0}`);
+      }
+    }
+    console.log('flat-observe', JSON.stringify(flatObserve));
+  } catch (error) {
+    const message = error && error.message ? error.message : String(error);
+    sendErrors.push(`flat-observe:${message}`);
+    console.warn('flat-observe failed', message);
   }
 
   // 先买卖成交记账（FIFO / addBuyLot），再 holdings 同步清卖光成本。

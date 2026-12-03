@@ -94,6 +94,17 @@
 - `NAIL_GREEN_ALERT`：默认 `1`；`0` 关闭
 - `NAIL_GREEN_CHECK_MAX` 默认 `0`=每轮全查；并发 `NAIL_GREEN_CONCURRENCY`（默认 8）
 
+## 平简观察区
+
+网页「一键平简」会：给置顶分栏全部钉子写现价便签，并清空开启一轮 `watch-flat-observe.json`（`sessionAt` / `lastSampleAt`）。此后主定时（约 5 分钟）：
+
+1. **进池**：扫 `watch-nails.json`；仅 `noteAt ≥ sessionAt`（本轮平简后的便签），涨幅 `(现价/便签价 - 1) ≥ 3%` → 进观察区（粘性，跌回不踢）
+2. **记点**：距 `lastSampleAt`（开局=平简时刻）≥ 15 分钟时，给池内每币记一个简幅点（曲线用）；进池当刻先记首点
+
+- `FLAT_OBSERVE_ENABLED`：默认 `1`；`0` 关闭
+- `FLAT_OBSERVE_ENTER_GAIN`：默认 `0.03`
+- `FLAT_OBSERVE_SAMPLE_MS`：默认 `900000`（15 分钟）
+
 ## 钉子每日便签现价（北京时间 0:00）
 
 定时里按 **Asia/Shanghai（北京时间）** 日历日：若今日尚未跑过，则对 `watch-nails.json` 里**非置顶**钉子写入当前现价便签（刷新 `noteAt`）；置顶不动。  
@@ -116,7 +127,7 @@
 
 ## 部署
 
-1. **整包上传**本目录全部 `.js`（至少 `index.js` + `notify.js` + `auto-pin.js` + `github-wecom.js` + `kline-chart.js` + `mom-notes-shared.js` + `notes-rank-snap.js` + `nail-green-alert.js` + `balance-alert.js` + `overlook-pin.js` + `pullback-volume.js` + `prune-stale-auto-pin-nails.js` + `nail-daily-reset.js` + `holdings.js` + `runtime-env.js` + `binance-spot.js` + `sell-tasks.js` + `buy-tasks.js` + `entry-stop.js` + `trade-pnl.js` + `trade-action-log.js`）。只更新 `index.js` 会出现 `main is not a function`。漏传 `overlook-pin.js` / `pullback-volume.js` 时定时任务仍能跑，但俯瞰/回踩会静默跳过；漏传 `mom-notes-shared.js` 时记一笔/排行会降级（见 `notify.js` 软加载）。
+1. **整包上传**本目录全部 `.js`（至少 `index.js` + `notify.js` + `auto-pin.js` + `github-wecom.js` + `kline-chart.js` + `mom-notes-shared.js` + `notes-rank-snap.js` + `nail-green-alert.js` + `balance-alert.js` + `overlook-pin.js` + `pullback-volume.js` + `prune-stale-auto-pin-nails.js` + `nail-daily-reset.js` + `flat-observe.js` + `holdings.js` + `runtime-env.js` + `binance-spot.js` + `sell-tasks.js` + `buy-tasks.js` + `entry-stop.js` + `trade-pnl.js` + `trade-action-log.js`）。只更新 `index.js` 会出现 `main is not a function`。漏传 `overlook-pin.js` / `pullback-volume.js` 时定时任务仍能跑，但俯瞰/回踩会静默跳过；漏传 `flat-observe.js` 时平简观察区静默跳过；漏传 `mom-notes-shared.js` 时记一笔/排行会降级（见 `notify.js` 软加载）。
 2. Handler：`index.handler`，Node.js 18+
 3. **超时建议 ≥ 60～120 秒**
 4. 定时触发器（主任务）：`0 */5 * * * *`（约每 5 分钟：盯价 / 俯瞰 / 买卖任务全量等）
