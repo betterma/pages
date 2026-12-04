@@ -12860,20 +12860,27 @@
         return Number.isFinite(gain) && gain >= flatObserveEnterGain();
       }
 
-      /** 小眼睛打开时：门槛以下也进列表（仍不踢出池）。仅本机。 */
+      /** 小眼睛打开时：门槛以下 + 池内 bStock 也进列表（仍不踢出池）。仅本机。 */
       let nailFlatObserveShowHidden = false;
+      function flatObserveInPool(symbol) {
+        const key = String(symbol || "")
+          .trim()
+          .toUpperCase();
+        const entries =
+          flatObserveState && flatObserveState.entries
+            ? flatObserveState.entries
+            : null;
+        return !!(key && entries && entries[key]);
+      }
       function flatObserveListAllows(symbol) {
-        if (nailFlatObserveShowHidden) {
-          const key = String(symbol || "")
-            .trim()
-            .toUpperCase();
-          const entries =
-            flatObserveState && flatObserveState.entries
-              ? flatObserveState.entries
-              : null;
-          return !!(key && entries && entries[key]);
-        }
+        if (!flatObserveInPool(symbol)) return false;
+        if (nailFlatObserveShowHidden) return true;
         return flatObserveShouldShow(symbol);
+      }
+      /** 观察段画行时：眼睛打开则连 bStock 一并放出（不改全局 bStock 开关）。 */
+      function flatObserveDrawerPass(symbol) {
+        if (nailFlatObserveShowHidden && flatObserveInPool(symbol)) return true;
+        return nailBstockVisible(symbol);
       }
       function setNailFlatObserveShowHidden(on) {
         const next = !!on;
@@ -38419,10 +38426,10 @@
             seen.add(key);
           });
           zone.forEach((key) => {
-            if (!key || seen.has(key) || !nailBstockVisible(key)) return;
+            if (!key || seen.has(key) || !flatObserveDrawerPass(key)) return;
             // 已在持有的不进观察段重复
             if (nailShowHeldSection && nailSymbolIsHeld(key)) return;
-            // 跌破显示门槛的仍留在池里记曲线；默认不进可见列表（小眼睛可揭开）
+            // 跌破显示门槛 / bStock：默认不进可见列表（小眼睛可揭开）
             if (!flatObserveListAllows(key)) return;
             const hit = all.find(
               (item) => String(item.symbol || "").toUpperCase() === key,
@@ -38697,7 +38704,7 @@
             ),
           );
           zoneSet.forEach((key) => {
-            if (!key || taken.has(key) || !nailBstockVisible(key)) return;
+            if (!key || taken.has(key) || !flatObserveDrawerPass(key)) return;
             if (nailShowHeldSection && nailSymbolIsHeld(key)) return;
             const hit = (items || []).find(
               (item) => String(item.symbol || "").toUpperCase() === key,
@@ -38705,7 +38712,7 @@
             flatObserve.push(hit || makeFlatObserveGuestItem(key));
             taken.add(key);
           });
-          // 曲线池继续跑；默认只露签幅 ≥ 门槛（小眼睛可看隐藏）。
+          // 曲线池继续跑；默认只露签幅 ≥ 门槛（小眼睛可看隐藏 / 池内 bStock）。
           if (!nailFlatObserveShowHidden) {
             const thr = flatObserveEnterGain();
             for (let i = flatObserve.length - 1; i >= 0; i -= 1) {
@@ -38790,18 +38797,20 @@
             ? " · 先一键平简开启本轮"
             : "";
         const observeN = flatObserve.length;
-        // 角标分母=观察段可列币（池内去掉已进「持有/临时」的），避免 20/23 像少了 3 个
+        // 角标分母=池内应进观察段的（去掉持有/临时）；含 bStock，眼睛打开后分子能对齐
         let observeSectionPoolN = 0;
         let observeHeldOverlapN = 0;
+        let observeBstockN = 0;
         if (zoneSet) {
           zoneSet.forEach((key) => {
-            if (!key || !nailBstockVisible(key)) return;
+            if (!key) return;
             if (revealKey && key === revealKey) return;
             if (nailShowHeldSection && nailSymbolIsHeld(key)) {
               observeHeldOverlapN += 1;
               return;
             }
             observeSectionPoolN += 1;
+            if (!nailShowBstock && isBstockSymbol(key)) observeBstockN += 1;
           });
         }
         const observeCountBit =
@@ -38841,6 +38850,7 @@
                   items: flatObserve,
                   count: observeSectionPoolN,
                   heldOverlap: observeHeldOverlapN,
+                  bstockN: observeBstockN,
                   poolTotal: zoneSet ? zoneSet.size : 0,
                 },
               ]
@@ -39115,28 +39125,32 @@
         if (meta) {
           if (nailFlatObserveMode) {
             const zoneKeys = flatObserveEntrySymbols();
-            const zoneN = zoneKeys.length;
             const sectionPool = zoneKeys.filter((key) => {
-              if (!nailBstockVisible(key)) return false;
               if (nailShowHeldSection && nailSymbolIsHeld(key)) return false;
               return true;
             });
-            const showN = sectionPool.filter((key) =>
-              flatObserveShouldShow(key),
-            ).length;
             const sectionPoolN = sectionPool.length;
-            const heldOverlap = zoneN - sectionPoolN;
+            const bstockN = sectionPool.filter(
+              (key) => !nailShowBstock && isBstockSymbol(key),
+            ).length;
+            const showN = sectionPool.filter(
+              (key) =>
+                flatObserveShouldShow(key) &&
+                (nailShowBstock || !isBstockSymbol(key)),
+            ).length;
             const thrPct = (flatObserveEnterGain() * 100).toFixed(1);
             const heldCount = items.filter((item) =>
               nailSymbolIsHeld(item && item.symbol),
             ).length;
             const session = flatObserveHasSession();
-            const overlapBit =
-              heldOverlap > 0 ? ` · 池内 ${heldOverlap} 个在持有段` : "";
+            const bstockBit =
+              bstockN > 0 && !nailFlatObserveShowHidden
+                ? ` · ${bstockN} 个 bStock`
+                : "";
             meta.textContent = session
               ? nailFlatObserveShowHidden
-                ? `观察段 ${sectionPoolN}/${sectionPoolN} · 持有 ${heldCount}${overlapBit} · 点眼睛可收起`
-                : `观察段 ${showN}/${sectionPoolN}（≥${thrPct}%）· 持有 ${heldCount}${overlapBit} · 点眼睛看隐藏`
+                ? `观察段 ${sectionPoolN}/${sectionPoolN} · 持有 ${heldCount} · 点眼睛可收起`
+                : `观察段 ${showN}/${sectionPoolN}（≥${thrPct}%）${bstockBit} · 持有 ${heldCount} · 点眼睛看隐藏`
               : `观察未开局 · 持有 ${heldCount} · 先一键平简`;
           } else {
             const pinnedCount = items.filter((item) => !!item.pinned).length;
