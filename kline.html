@@ -37363,6 +37363,10 @@
             applyNailListOrder();
           }
         }
+        // 简幅文案/曲线末点跟现价走，避免只显示 15m 前采样造成与签幅脱节
+        if (nailFlatObserveMode && typeof paintFlatObserveGainCharts === "function") {
+          paintFlatObserveGainCharts();
+        }
       }
 
       /** 列表 K 线：用 ticker 修补当前柱并重画（含左上角现价角标），不重新拉 K 线。 */
@@ -40451,6 +40455,10 @@
       function bindFlatObserveGainHover(canvas) {
         if (!canvas || canvas.__flatGainHoverBound) return;
         canvas.__flatGainHoverBound = true;
+        const flatGainSymbol = () =>
+          String(canvas.getAttribute("data-flat-gain") || "")
+            .trim()
+            .toUpperCase();
         const hideTip = () => {
           const hit = canvas.__flatGainHit;
           if (hit) hit.hoverIndex = -1;
@@ -40458,7 +40466,9 @@
             canvas.parentElement &&
             canvas.parentElement.querySelector(".nail-flat-gain-tip");
           if (tip) tip.classList.remove("is-on");
-          if (hit && hit.entry) drawFlatObserveGainChart(canvas, hit.entry, -1);
+          if (hit && hit.entry) {
+            drawFlatObserveGainChart(canvas, hit.entry, flatGainSymbol(), -1);
+          }
         };
         canvas.addEventListener("pointerleave", hideTip);
         canvas.addEventListener("pointermove", (event) => {
@@ -40490,14 +40500,21 @@
           }
           if (hit.hoverIndex !== best) {
             hit.hoverIndex = best;
-            drawFlatObserveGainChart(canvas, hit.entry, best);
+            drawFlatObserveGainChart(
+              canvas,
+              hit.entry,
+              flatGainSymbol(),
+              best,
+            );
           }
           const tip = ensureFlatObserveGainTip(canvas.parentElement);
           if (!tip) return;
           const timeTxt = formatFlatObserveSampleTime(pt.at);
-          tip.textContent = timeTxt
-            ? `${formatFlatObserveGainPct(pt.gain)} · ${timeTxt}`
-            : formatFlatObserveGainPct(pt.gain);
+          tip.textContent = pt.live
+            ? `${formatFlatObserveGainPct(pt.gain)} · 现价`
+            : timeTxt
+              ? `${formatFlatObserveGainPct(pt.gain)} · ${timeTxt}`
+              : formatFlatObserveGainPct(pt.gain);
           const tipW = tip.offsetWidth || 48;
           const left = Math.min(
             Math.max(tipW / 2 + 2, pt.cssX),
@@ -40511,6 +40528,44 @@
             : "translate(-50%, calc(-100% - 6px))";
           tip.classList.add("is-on");
         });
+      }
+
+      /** 云端 15m 点 + 页面现价末点（不落盘），避免简幅文案/曲线尖端落后签幅。 */
+      function flatObserveDisplaySamples(entry, symbol) {
+        const cloud =
+          entry && Array.isArray(entry.samples)
+            ? entry.samples
+                .map((s) => ({
+                  at: Number(s.at) || 0,
+                  gain: Number(s.gain),
+                  price: Number(s.price),
+                  live: false,
+                }))
+                .filter((s) => s.at > 0 && Number.isFinite(s.gain))
+            : [];
+        const key = String(symbol || "")
+          .trim()
+          .toUpperCase();
+        const liveGain = nailNoteGainPercent(key);
+        if (!Number.isFinite(liveGain)) return cloud;
+        const spot = Number(marketMap[key] && marketMap[key].price);
+        const live = {
+          at: Date.now(),
+          gain: liveGain,
+          price: Number.isFinite(spot) && spot > 0 ? spot : null,
+          live: true,
+        };
+        const last = cloud[cloud.length - 1];
+        // 刚采样过且几乎同值：不叠一个重复点
+        if (
+          last &&
+          !last.live &&
+          Math.abs(live.gain - last.gain) < 0.0005 &&
+          live.at - last.at < 60 * 1000
+        ) {
+          return cloud;
+        }
+        return cloud.concat([live]);
       }
 
       function paintFlatObserveGainCharts() {
@@ -40527,7 +40582,7 @@
             flatObserveState.entries &&
             flatObserveState.entries[key];
           bindFlatObserveGainHover(canvas);
-          drawFlatObserveGainChart(canvas, entry, -1);
+          drawFlatObserveGainChart(canvas, entry, key, -1);
           const tip =
             canvas.parentElement &&
             canvas.parentElement.querySelector(".nail-flat-gain-tip");
@@ -40536,19 +40591,27 @@
             `#nailList [data-flat-gain-meta="${key}"]`,
           );
           if (meta) {
-            const samples = entry && Array.isArray(entry.samples) ? entry.samples : [];
-            const last = samples[samples.length - 1];
-            const gain = last ? Number(last.gain) : Number(entry && entry.enterGain);
+            const cloudN =
+              entry && Array.isArray(entry.samples) ? entry.samples.length : 0;
+            const liveGain = nailNoteGainPercent(key);
+            const lastCloud =
+              entry && Array.isArray(entry.samples)
+                ? entry.samples[entry.samples.length - 1]
+                : null;
+            const gain = Number.isFinite(liveGain)
+              ? liveGain
+              : lastCloud
+                ? Number(lastCloud.gain)
+                : Number(entry && entry.enterGain);
             const gainTxt = formatFlatObserveGainPct(gain);
-            const n = samples.length;
-            meta.textContent = n
-              ? `简幅 ${gainTxt} · ${n} 点（约 15m）`
+            meta.textContent = cloudN
+              ? `简幅 ${gainTxt} · ${cloudN} 记点（约 15m）`
               : `简幅 ${gainTxt} · 待采样`;
           }
         });
       }
 
-      function drawFlatObserveGainChart(canvas, entry, hoverIndex) {
+      function drawFlatObserveGainChart(canvas, entry, symbol, hoverIndex) {
         if (!canvas) return;
         const dpr = window.devicePixelRatio || 1;
         const cssW = canvas.clientWidth || canvas.offsetWidth || 160;
@@ -40560,7 +40623,7 @@
         const ctx = canvas.getContext("2d");
         if (!ctx) return;
         ctx.clearRect(0, 0, w, h);
-        const samples = entry && Array.isArray(entry.samples) ? entry.samples : [];
+        const samples = flatObserveDisplaySamples(entry, symbol);
         const padX = 4 * dpr;
         const padY = 6 * dpr;
         if (samples.length < 1) {
@@ -40588,10 +40651,14 @@
         }
         const span = maxG - minG || 1;
         const n = samples.length;
-        const xAt = (i) =>
-          n <= 1
-            ? w / 2
-            : padX + ((w - padX * 2) * i) / (n - 1);
+        const t0 = Number(samples[0].at) || 0;
+        const t1 = Number(samples[n - 1].at) || t0;
+        const tSpan = Math.max(1, t1 - t0);
+        const xAt = (i) => {
+          if (n <= 1) return w / 2;
+          const at = Number(samples[i].at) || t0;
+          return padX + ((w - padX * 2) * (at - t0)) / tSpan;
+        };
         const yAt = (g) => {
           const t = (Number(g) - minG) / span;
           return h - padY - t * (h - padY * 2);
@@ -40646,6 +40713,7 @@
           return {
             at: Number(s.at) || 0,
             gain: Number(s.gain),
+            live: !!s.live,
             cssX: x / dpr,
             cssY: y / dpr,
           };
