@@ -38790,10 +38790,23 @@
             ? " · 先一键平简开启本轮"
             : "";
         const observeN = flatObserve.length;
-        const observePoolN = zoneSet ? zoneSet.size : 0;
+        // 角标分母=观察段可列币（池内去掉已进「持有/临时」的），避免 20/23 像少了 3 个
+        let observeSectionPoolN = 0;
+        let observeHeldOverlapN = 0;
+        if (zoneSet) {
+          zoneSet.forEach((key) => {
+            if (!key || !nailBstockVisible(key)) return;
+            if (revealKey && key === revealKey) return;
+            if (nailShowHeldSection && nailSymbolIsHeld(key)) {
+              observeHeldOverlapN += 1;
+              return;
+            }
+            observeSectionPoolN += 1;
+          });
+        }
         const observeCountBit =
-          observePoolN > observeN
-            ? ` ${observeN}/${observePoolN}`
+          observeSectionPoolN > observeN
+            ? ` ${observeN}/${observeSectionPoolN}`
             : observeN
               ? ` ${observeN}`
               : "";
@@ -38826,7 +38839,9 @@
                   label: `平简观察${observeCountBit}${sessionBit}`,
                   className: "is-flat-observe",
                   items: flatObserve,
-                  count: observePoolN,
+                  count: observeSectionPoolN,
+                  heldOverlap: observeHeldOverlapN,
+                  poolTotal: zoneSet ? zoneSet.size : 0,
                 },
               ]
             : [
@@ -39099,19 +39114,29 @@
         if (badge) badge.textContent = String(n);
         if (meta) {
           if (nailFlatObserveMode) {
-            const zoneN = flatObserveEntrySymbols().length;
-            const showN = flatObserveEntrySymbols().filter((key) =>
+            const zoneKeys = flatObserveEntrySymbols();
+            const zoneN = zoneKeys.length;
+            const sectionPool = zoneKeys.filter((key) => {
+              if (!nailBstockVisible(key)) return false;
+              if (nailShowHeldSection && nailSymbolIsHeld(key)) return false;
+              return true;
+            });
+            const showN = sectionPool.filter((key) =>
               flatObserveShouldShow(key),
             ).length;
+            const sectionPoolN = sectionPool.length;
+            const heldOverlap = zoneN - sectionPoolN;
             const thrPct = (flatObserveEnterGain() * 100).toFixed(1);
             const heldCount = items.filter((item) =>
               nailSymbolIsHeld(item && item.symbol),
             ).length;
             const session = flatObserveHasSession();
+            const overlapBit =
+              heldOverlap > 0 ? ` · 池内 ${heldOverlap} 个在持有段` : "";
             meta.textContent = session
               ? nailFlatObserveShowHidden
-                ? `全部 ${zoneN}（含隐藏）· 持有 ${heldCount} · 点眼睛可收起`
-                : `显示 ${showN}/${zoneN}（≥${thrPct}%）· 持有 ${heldCount} · 点眼睛看隐藏`
+                ? `观察段 ${sectionPoolN}/${sectionPoolN} · 持有 ${heldCount}${overlapBit} · 点眼睛可收起`
+                : `观察段 ${showN}/${sectionPoolN}（≥${thrPct}%）· 持有 ${heldCount}${overlapBit} · 点眼睛看隐藏`
               : `观察未开局 · 持有 ${heldCount} · 先一键平简`;
           } else {
             const pinnedCount = items.filter((item) => !!item.pinned).length;
