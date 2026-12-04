@@ -24,7 +24,7 @@
   const TRADE_PNL_PATH = "watch-trade-pnl.json";
   const CARD_EGGS_PATH = "watch-card-eggs.json";
   const BREAK_HIGH_PATH = "watch-break-high.json";
-  /** 一键平简后的观察区：≥4.5% 进池 + 15m 简幅采样。 */
+  /** 一键平简后的观察区：≥4.5% 进池 + 15m 签幅采样。 */
   const FLAT_OBSERVE_PATH = "watch-flat-observe.json";
   const FLAT_OBSERVE_ENTER_GAIN = 0.045;
   const FLAT_OBSERVE_SAMPLES_MAX = 96;

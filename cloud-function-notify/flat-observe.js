@@ -4,7 +4,7 @@
  * 平简观察区：
  * - 一键平简后 sessionAt>0 才开始
  * - 每轮（约 5m）扫置顶分栏钉子：便签涨幅 ≥4.5% 进池（粘性）
- * - 每 15m 给池内币记一个简幅点（连曲线）
+ * - 每 15m 给池内币记一个签幅点（连曲线）
  */
 
 const { loadJson, saveJson, fetchBinancePrices } = require('./github-wecom');
@@ -226,7 +226,7 @@ async function runFlatObserve(options) {
     dirty = true;
   }
 
-  // 每 15m 记点：池内全部币记当时简幅（时钟从 session / lastSample 起算）
+  // 每 15m 记点：池内全部币记当时签幅（时钟从 session / lastSample 起算）
   const sampleAnchor =
     state.lastSampleAt > 0 ? state.lastSampleAt : sessionAt;
   const dueSample = now - sampleAnchor >= SAMPLE_MS;

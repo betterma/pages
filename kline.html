@@ -37363,7 +37363,7 @@
             applyNailListOrder();
           }
         }
-        // 简幅文案/曲线末点跟现价走，避免只显示 15m 前采样造成与签幅脱节
+        // 观察曲线文案/末点跟现价走，避免只显示 15m 前采样造成与签幅脱节
         if (nailFlatObserveMode && typeof paintFlatObserveGainCharts === "function") {
           paintFlatObserveGainCharts();
         }
@@ -39241,7 +39241,7 @@
               `</article>`,
             ].join("");
         };
-        // 列表模式：一行一币；观察段额外一行简幅曲线（不改设置里的列表/卡片偏好）。
+        // 列表模式：一行一币；观察段额外一行签幅曲线（不改设置里的列表/卡片偏好）。
         const listMode = nailPinViewMode === "list";
         const rowHtml = (item, sectionId) => {
           const exited = Number(item.exitedAt) > 0;
@@ -39851,7 +39851,7 @@
         nailHeldRefreshBusy = true;
         try {
           const symbols = collectNailHeldRefreshSymbols();
-          // 观察模式：同轮也刷观察区现价 + 拉最新进池/简幅点
+          // 观察模式：同轮也刷观察区现价 + 拉最新进池/签幅点
           const observeKeys = nailFlatObserveMode
             ? flatObserveEntrySymbols().filter(
                 (key) => key && nailBstockVisible(key),
@@ -40530,7 +40530,7 @@
         });
       }
 
-      /** 云端 15m 点 + 页面现价末点（不落盘），避免简幅文案/曲线尖端落后签幅。 */
+      /** 云端 15m 点 + 页面现价末点（不落盘），避免曲线文案/尖端落后实时签幅。 */
       function flatObserveDisplaySamples(entry, symbol) {
         const cloud =
           entry && Array.isArray(entry.samples)
@@ -40605,8 +40605,8 @@
                 : Number(entry && entry.enterGain);
             const gainTxt = formatFlatObserveGainPct(gain);
             meta.textContent = cloudN
-              ? `简幅 ${gainTxt} · ${cloudN} 记点（约 15m）`
-              : `简幅 ${gainTxt} · 待采样`;
+              ? `签幅 ${gainTxt} · ${cloudN} 记点（约 15m）`
+              : `签幅 ${gainTxt} · 待采样`;
           }
         });
       }
