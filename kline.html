@@ -7061,6 +7061,10 @@
       body[data-flat-observe="1"] .nail-section-label.is-flat-observe {
         color: #0b6e4f;
       }
+      .nail-flat-observe-eye.is-on {
+        background: color-mix(in srgb, #0b6e4f 28%, transparent);
+        color: #0b6e4f;
+      }
       .nail-kcard-head {
         display: flex;
         align-items: center;
@@ -12841,7 +12845,7 @@
         return Number.isFinite(g) && g > 0 ? g : 0.045;
       }
 
-      /** 池内粘性保留；页面只展示当前签幅 ≥ 进池门槛的。 */
+      /** 池内粘性保留；页面默认只展示当前签幅 ≥ 进池门槛的。 */
       function flatObserveShouldShow(symbol) {
         const key = String(symbol || "")
           .trim()
@@ -12856,6 +12860,28 @@
         return Number.isFinite(gain) && gain >= flatObserveEnterGain();
       }
 
+      /** 小眼睛打开时：门槛以下也进列表（仍不踢出池）。仅本机。 */
+      let nailFlatObserveShowHidden = false;
+      function flatObserveListAllows(symbol) {
+        if (nailFlatObserveShowHidden) {
+          const key = String(symbol || "")
+            .trim()
+            .toUpperCase();
+          const entries =
+            flatObserveState && flatObserveState.entries
+              ? flatObserveState.entries
+              : null;
+          return !!(key && entries && entries[key]);
+        }
+        return flatObserveShouldShow(symbol);
+      }
+      function setNailFlatObserveShowHidden(on) {
+        const next = !!on;
+        if (next === nailFlatObserveShowHidden) return;
+        nailFlatObserveShowHidden = next;
+        if (typeof renderNailDrawer === "function") renderNailDrawer();
+      }
+
       function flatObserveEntrySymbols() {
         const entries =
           flatObserveState && flatObserveState.entries
@@ -12868,10 +12894,13 @@
 
       let flatObserveVisibleSig = "";
       function flatObserveVisibleSignature() {
-        return flatObserveEntrySymbols()
-          .filter((key) => flatObserveShouldShow(key))
-          .sort()
-          .join(",");
+        return (
+          (nailFlatObserveShowHidden ? "all:" : "thr:") +
+          flatObserveEntrySymbols()
+            .filter((key) => flatObserveListAllows(key))
+            .sort()
+            .join(",")
+        );
       }
 
       function flatObserveVisibleSetChanged() {
@@ -38393,8 +38422,8 @@
             if (!key || seen.has(key) || !nailBstockVisible(key)) return;
             // 已在持有的不进观察段重复
             if (nailShowHeldSection && nailSymbolIsHeld(key)) return;
-            // 跌破显示门槛的仍留在池里记曲线，但不进可见列表
-            if (!flatObserveShouldShow(key)) return;
+            // 跌破显示门槛的仍留在池里记曲线；默认不进可见列表（小眼睛可揭开）
+            if (!flatObserveListAllows(key)) return;
             const hit = all.find(
               (item) => String(item.symbol || "").toUpperCase() === key,
             );
@@ -38676,15 +38705,17 @@
             flatObserve.push(hit || makeFlatObserveGuestItem(key));
             taken.add(key);
           });
-          // 曲线池继续跑；列表只露当前签幅 ≥ 门槛，并按签幅从高到低。
-          const thr = flatObserveEnterGain();
-          for (let i = flatObserve.length - 1; i >= 0; i -= 1) {
-            const key = String(
-              (flatObserve[i] && flatObserve[i].symbol) || "",
-            ).toUpperCase();
-            const gain = nailNoteGainPercent(key);
-            if (!(Number.isFinite(gain) && gain >= thr)) {
-              flatObserve.splice(i, 1);
+          // 曲线池继续跑；默认只露签幅 ≥ 门槛（小眼睛可看隐藏）。
+          if (!nailFlatObserveShowHidden) {
+            const thr = flatObserveEnterGain();
+            for (let i = flatObserve.length - 1; i >= 0; i -= 1) {
+              const key = String(
+                (flatObserve[i] && flatObserve[i].symbol) || "",
+              ).toUpperCase();
+              const gain = nailNoteGainPercent(key);
+              if (!(Number.isFinite(gain) && gain >= thr)) {
+                flatObserve.splice(i, 1);
+              }
             }
           }
           flatObserve.sort((a, b) => {
@@ -38836,12 +38867,27 @@
 
       const NAIL_PIN_REVIEW_EYE_SVG =
         '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+      const NAIL_FLAT_OBSERVE_EYE_OFF_SVG =
+        '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.1 3.9"/><path d="M6.1 6.1A17.3 17.3 0 0 0 2 12s3.5 7 10 7a9.8 9.8 0 0 0 4.3-1"/></svg>';
 
       function nailSectionLabelHtml(section) {
-        const eye =
-          section.id === "pin"
-            ? `<button type="button" class="nail-pin-review-eye" data-nail-pin-review aria-label="筛选置顶" title="滑动筛选置顶">${NAIL_PIN_REVIEW_EYE_SVG}</button>`
-            : "";
+        let eye = "";
+        if (section.id === "pin") {
+          eye = `<button type="button" class="nail-pin-review-eye" data-nail-pin-review aria-label="筛选置顶" title="滑动筛选置顶">${NAIL_PIN_REVIEW_EYE_SVG}</button>`;
+        } else if (section.id === "flat-observe") {
+          const poolN = Number.isFinite(Number(section.count))
+            ? Number(section.count)
+            : 0;
+          const hiddenN = Math.max(0, poolN - section.items.length);
+          if (poolN > 0 && (hiddenN > 0 || nailFlatObserveShowHidden)) {
+            const on = nailFlatObserveShowHidden;
+            const thrPct = (flatObserveEnterGain() * 100).toFixed(1);
+            const tip = on
+              ? `收起低于 ${thrPct}% 的观察币`
+              : `显示隐藏的 ${hiddenN} 个（低于 ${thrPct}%）`;
+            eye = `<button type="button" class="nail-pin-review-eye nail-flat-observe-eye${on ? " is-on" : ""}" data-flat-observe-eye aria-pressed="${on ? "true" : "false"}" aria-label="${tip}" title="${tip}">${on ? NAIL_FLAT_OBSERVE_EYE_OFF_SVG : NAIL_PIN_REVIEW_EYE_SVG}</button>`;
+          }
+        }
         let pnlBit = "";
         if (section.id === "held") {
           const u = holdingsHeldPnlTotal(section.items);
@@ -39063,7 +39109,9 @@
             ).length;
             const session = flatObserveHasSession();
             meta.textContent = session
-              ? `显示 ${showN}/${zoneN}（≥${thrPct}%）· 持有 ${heldCount} · 池内曲线仍记`
+              ? nailFlatObserveShowHidden
+                ? `全部 ${zoneN}（含隐藏）· 持有 ${heldCount} · 点眼睛可收起`
+                : `显示 ${showN}/${zoneN}（≥${thrPct}%）· 持有 ${heldCount} · 点眼睛看隐藏`
               : `观察未开局 · 持有 ${heldCount} · 先一键平简`;
           } else {
             const pinnedCount = items.filter((item) => !!item.pinned).length;
@@ -39117,7 +39165,10 @@
           syncAlwaysSelectUi();
           return;
         }
-        if (!n) {
+        // 观察池有隐藏币时也要画出段标题+眼睛，不能整表空返回。
+        const flatObserveHasPool =
+          nailFlatObserveMode && flatObserveEntrySymbols().length > 0;
+        if (!n && !flatObserveHasPool) {
           abortNailKlines();
           listEl.classList.remove("is-prow-table");
           listEl.innerHTML = nailPinnedOnlyOn
@@ -39125,9 +39176,7 @@
             : nailRisingFilterOn
             ? '<div class="nail-empty">当前没有窗口上涨的钉子 · 可关闭上方开关查看全部</div>'
             : nailFlatObserveMode
-              ? flatObserveEntrySymbols().length
-                ? `<div class="nail-empty">池内暂无 ≥${(flatObserveEnterGain() * 100).toFixed(1)}% · 曲线仍在记，涨回后显示</div>`
-                : '<div class="nail-empty">暂无持有 / 观察币 · 先一键平简，或等涨幅触及 4.5% 进池</div>'
+              ? '<div class="nail-empty">暂无持有 / 观察币 · 先一键平简，或等涨幅触及 4.5% 进池</div>'
             : '<div class="nail-empty">还没有钉子</div>';
           applyFocusActionChrome();
           if (alwaysSelectMode) {
@@ -43457,6 +43506,13 @@
             event.preventDefault();
             event.stopPropagation();
             openNailPinReview();
+            return;
+          }
+          const flatObserveEye = event.target.closest("[data-flat-observe-eye]");
+          if (flatObserveEye) {
+            event.preventDefault();
+            event.stopPropagation();
+            setNailFlatObserveShowHidden(!nailFlatObserveShowHidden);
             return;
           }
           const alwaysSelectToggle = event.target.closest(
