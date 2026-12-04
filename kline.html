@@ -6464,6 +6464,35 @@
         gap: 8px;
         flex: 0 0 auto;
       }
+      .nail-flat-observe-sort {
+        display: inline-flex;
+        align-items: center;
+        gap: 0;
+        border-radius: 999px;
+        border: 0.5px solid var(--separator);
+        overflow: hidden;
+        flex: 0 0 auto;
+      }
+      .nail-flat-observe-sort button {
+        margin: 0;
+        padding: 3px 8px;
+        border: none;
+        border-radius: 0;
+        background: transparent;
+        color: inherit;
+        font-size: 11px;
+        font-weight: 650;
+        line-height: 1.2;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .nail-flat-observe-sort button + button {
+        border-left: 0.5px solid var(--separator);
+      }
+      .nail-flat-observe-sort button.is-active {
+        background: color-mix(in srgb, #0b6e4f 22%, transparent);
+        color: #0b6e4f;
+      }
       .nail-pin-review-eye {
         display: inline-flex;
         align-items: center;
@@ -12803,7 +12832,10 @@
 
       /** 平简观察模式：只画观察区；仅本机。数据在 watch-flat-observe.json。 */
       const NAIL_FLAT_OBSERVE_MODE_KEY = "kline-nail-flat-observe-mode-v1";
+      const NAIL_FLAT_OBSERVE_SORT_KEY = "kline-nail-flat-observe-sort-v1";
       let nailFlatObserveMode = false;
+      /** 观察段排序：gain=签幅高→低；time=进池时间新→旧。仅本机。 */
+      let nailFlatObserveSortMode = "gain";
       let flatObserveState =
         WatchFavorites && WatchFavorites.emptyFlatObserve
           ? WatchFavorites.emptyFlatObserve()
@@ -12813,6 +12845,26 @@
           localStorage.getItem(NAIL_FLAT_OBSERVE_MODE_KEY) === "1";
       } catch (_) {
         nailFlatObserveMode = false;
+      }
+      try {
+        const savedObserveSort = localStorage.getItem(NAIL_FLAT_OBSERVE_SORT_KEY);
+        if (savedObserveSort === "time" || savedObserveSort === "gain") {
+          nailFlatObserveSortMode = savedObserveSort;
+        }
+      } catch (_) {
+        nailFlatObserveSortMode = "gain";
+      }
+      function setNailFlatObserveSortMode(mode) {
+        const next = mode === "time" ? "time" : "gain";
+        if (next === nailFlatObserveSortMode) return;
+        nailFlatObserveSortMode = next;
+        try {
+          localStorage.setItem(NAIL_FLAT_OBSERVE_SORT_KEY, nailFlatObserveSortMode);
+        } catch (_) {
+          /* ignore */
+        }
+        if (typeof renderNailDrawer === "function") renderNailDrawer();
+        else if (typeof applyNailListOrder === "function") applyNailListOrder();
       }
       function syncNailFlatObserveModeUi() {
         const sw = document.getElementById("nailFlatObserveModeSwitch");
@@ -38723,6 +38775,20 @@
           flatObserve.sort((a, b) => {
             const ka = String((a && a.symbol) || "").toUpperCase();
             const kb = String((b && b.symbol) || "").toUpperCase();
+            if (nailFlatObserveSortMode === "time") {
+              const ea =
+                (flatObserveState.entries &&
+                  flatObserveState.entries[ka] &&
+                  flatObserveState.entries[ka].enteredAt) ||
+                0;
+              const eb =
+                (flatObserveState.entries &&
+                  flatObserveState.entries[kb] &&
+                  flatObserveState.entries[kb].enteredAt) ||
+                0;
+              if (ea !== eb) return eb - ea;
+              return ka.localeCompare(kb);
+            }
             const ga = nailNoteGainPercent(ka);
             const gb = nailNoteGainPercent(kb);
             const hasA = Number.isFinite(ga);
@@ -38889,9 +38955,16 @@
 
       function nailSectionLabelHtml(section) {
         let eye = "";
+        let observeSort = "";
         if (section.id === "pin") {
           eye = `<button type="button" class="nail-pin-review-eye" data-nail-pin-review aria-label="筛选置顶" title="滑动筛选置顶">${NAIL_PIN_REVIEW_EYE_SVG}</button>`;
         } else if (section.id === "flat-observe") {
+          const sortGain = nailFlatObserveSortMode !== "time";
+          observeSort =
+            `<span class="nail-flat-observe-sort" role="group" aria-label="观察区排序">` +
+            `<button type="button" data-flat-observe-sort="gain" class="${sortGain ? "is-active" : ""}" title="按签幅从高到低">签幅</button>` +
+            `<button type="button" data-flat-observe-sort="time" class="${sortGain ? "" : "is-active"}" title="按进池时间从新到旧">时间</button>` +
+            `</span>`;
           const poolN = Number.isFinite(Number(section.count))
             ? Number(section.count)
             : 0;
@@ -38939,7 +39012,7 @@
         return (
           `<div class="nail-section-label ${section.className}${collapsedCls}" data-nail-section="${section.id}"${toggleAttrs}>` +
           `<span class="nail-section-label-title">${caret}<span>${section.label}</span>${pnlBit}</span>` +
-          `<span class="nail-section-label-end">${alwaysActions}${eye}<span class="nail-section-count">${
+          `<span class="nail-section-label-end">${alwaysActions}${observeSort}${eye}<span class="nail-section-count">${
             Number.isFinite(Number(section.count))
               ? Number(section.count)
               : section.items.length
@@ -43536,6 +43609,17 @@
             event.preventDefault();
             event.stopPropagation();
             setNailFlatObserveShowHidden(!nailFlatObserveShowHidden);
+            return;
+          }
+          const flatObserveSortBtn = event.target.closest(
+            "[data-flat-observe-sort]",
+          );
+          if (flatObserveSortBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            setNailFlatObserveSortMode(
+              flatObserveSortBtn.getAttribute("data-flat-observe-sort"),
+            );
             return;
           }
           const alwaysSelectToggle = event.target.closest(
