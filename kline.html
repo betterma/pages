@@ -40607,6 +40607,16 @@
         return `${g >= 0 ? "+" : ""}${(g * 100).toFixed(2)}%`;
       }
 
+      // 背景大数字专用：只显示整数，小数四舍五入（+6.77% -> +7%）
+      function formatFlatObserveGainWholePct(gain) {
+        const g = Number(gain);
+        if (!Number.isFinite(g)) return "--";
+        const raw = g * 100;
+        const pct =
+          Math.round(Math.abs(raw)) * (raw < 0 ? -1 : 1) || 0;
+        return `${pct >= 0 ? "+" : ""}${pct}%`;
+      }
+
       function formatFlatObserveSampleTime(at) {
         const ms = Number(at);
         if (!(ms > 0)) return "";
@@ -40789,14 +40799,14 @@
               ? `签幅 ${gainTxt} · ${cloudN} 记点（约 15m）`
               : `签幅 ${gainTxt} · 待采样`;
           }
-          // 币名右侧空白：当前签幅的淡数字（统一淡色，深浅由 CSS 控制）
+          // 背景浮层：当前签幅的淡数字（整数四舍五入，不占布局、统一淡色）
           const wm = document.querySelector(
             `#nailList [data-flat-gain-wm="${key}"]`,
           );
           if (wm) {
             wm.textContent =
               Number.isFinite(gain) && (entry || Number.isFinite(liveGain))
-                ? gainTxt
+                ? formatFlatObserveGainWholePct(gain)
                 : "";
           }
         });
