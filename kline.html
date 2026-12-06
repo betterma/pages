@@ -6339,7 +6339,7 @@
         animation: kline-jump-flash 2.8s ease-in-out 1;
       }
       .nail-prow-table td { padding: 4px 6px; vertical-align: middle; }
-      .nail-prow-name { white-space: nowrap; }
+      .nail-prow-name { position: relative; white-space: nowrap; }
       .nail-prow-name .nail-pin { padding: 1px 6px; }
       .nail-prow-name .nail-name { font-weight: 600; padding: 0; }
       @keyframes nail-name-refresh-flash {
@@ -7039,11 +7039,14 @@
         box-shadow: 0 0 0 1px
           color-mix(in srgb, var(--accent, #2f8f6e) 35%, transparent);
       }
-      /* 平简观察区：币名右侧空白处放一个很淡的「当前签幅」数字（统一淡色，不碰任何图） */
+      /* 平简观察区：币名行背后浮一层很淡的「当前签幅」数字。
+         绝对定位、脱离文档流 —— 不占任何宽度，不会撑宽表格 / 挤窄币名。 */
       .nail-flat-gain-watermark {
-        flex: 0 0 auto;
-        width: 62px;
-        text-align: right;
+        position: absolute;
+        right: 66px;
+        top: 50%;
+        transform: translateY(-50%);
+        z-index: 0;
         white-space: nowrap;
         pointer-events: none;
         user-select: none;
@@ -7051,17 +7054,19 @@
         font-variant-numeric: tabular-nums;
         letter-spacing: -0.02em;
         line-height: 1;
-        font-size: 18px;
+        font-size: 20px;
         color: var(--label, #f5f7fa);
-        opacity: 0.2;
+        opacity: 0.19;
       }
       .nail-prow-name .nail-flat-gain-watermark {
-        display: inline-block;
-        width: auto;
-        min-width: 52px;
-        margin-left: 8px;
-        vertical-align: middle;
+        right: 4px;
         font-size: 15px;
+      }
+      /* 币名文字压在背景数字之上，保证名字始终清晰可读 */
+      .nail-kcard-head .nail-name,
+      .nail-prow-name .nail-name {
+        position: relative;
+        z-index: 1;
       }
       .nail-flat-gain-wrap {
         position: relative;
@@ -7119,6 +7124,7 @@
         color: #0b6e4f;
       }
       .nail-kcard-head {
+        position: relative;
         display: flex;
         align-items: center;
         gap: 4px;
