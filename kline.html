@@ -7067,12 +7067,19 @@
         color: var(--label, #f5f7fa);
         opacity: 0.09;
       }
-      /* 列表行较矮，字号按行高来，允许向右溢出到空白处 */
-      .nail-prow-name .nail-flat-gain-watermark {
-        padding-right: 4px;
-        overflow: visible;
-        font-size: clamp(38px, 3.4vw, 60px);
-        opacity: 0.12;
+      /* 列表：淡数字挪到「币名正下方、签幅曲线左边」那块空格子里，
+         不再和币名挤同一格被文字压住。仍是绝对定位背景，不占布局、不撑宽表格、
+         不越界压到曲线。格子比整卡窄，字号按格子宽度适配，不裁字。 */
+      .nail-prow-flat-gain .nail-prow-flat-gain-wm {
+        position: relative;
+      }
+      .nail-prow-flat-gain .nail-flat-gain-watermark {
+        justify-content: flex-start;
+        padding-right: 0;
+        padding-left: 2px;
+        overflow: hidden;
+        font-size: clamp(26px, 2.5vw, 38px);
+        opacity: 0.14;
       }
       /* 币名文字压在背景数字之上，保证名字始终清晰可读 */
       .nail-kcard-head .nail-name,
@@ -39481,9 +39488,6 @@
               ? ""
               : `<span class="nail-pin-wrap"><button type="button" class="nail-pin${pinned ? " is-on" : ""}" data-nail-pin="${symbol}" aria-haspopup="${pinMenu ? "menu" : "false"}" aria-expanded="false" title="${pinned ? "置顶选项" : isAlways ? "常看选项" : isGuest ? "加入钉子并置顶" : "置顶"}">${pinned ? "顶" : "↑"}</button></span>`,
             `<button type="button" class="nail-name" data-nail-copy-name="${label}" data-copy="${label}" title="点击复制名称">${label}${nameTag}</button>`,
-            nailFlatObserveMode && inSection === "flat-observe"
-              ? `<span class="nail-flat-gain-watermark" data-flat-gain-wm="${symbol}" aria-hidden="true"></span>`
-              : "",
           ].join("");
           // 打通的信息行：盈亏在前，其次盯幅、签幅、便签（现价只走 K 线角标）
           const infoBits = [];
@@ -39511,7 +39515,7 @@
             : `<td class="nail-prow-ops"><button type="button" class="nail-zoom" data-kline-zoom="${symbol}" title="放大 K 线">${KLINE_ZOOM_ICON_SVG}</button><button type="button" class="nail-del" data-nail-del="${symbol}" title="${isGuest ? "收起临时查看" : alwaysOrphan ? "取消常看（钉子已不在）" : "删除钉子"}">${delLabel}</button></td>`;
           const flatGainRow =
             nailFlatObserveMode && inSection === "flat-observe"
-              ? `<tr class="nail-prow-flat-gain"><td></td><td colspan="3"><div class="nail-flat-gain-wrap"><canvas class="nail-flat-gain" data-flat-gain="${symbol}"></canvas></div><p class="nail-flat-gain-meta" data-flat-gain-meta="${symbol}"></p></td></tr>`
+              ? `<tr class="nail-prow-flat-gain"><td class="nail-prow-flat-gain-wm"><span class="nail-flat-gain-watermark" data-flat-gain-wm="${symbol}" aria-hidden="true"></span></td><td colspan="3"><div class="nail-flat-gain-wrap"><canvas class="nail-flat-gain" data-flat-gain="${symbol}"></canvas></div><p class="nail-flat-gain-meta" data-flat-gain-meta="${symbol}"></p></td></tr>`
               : "";
           return [
             `<tbody class="nail-prow-tbody${selected}${exited ? " is-exited" : ""}${isReveal ? " is-jump-reveal" : ""}${isAlways ? " is-always-watch" : ""}" data-nail-symbol="${symbol}" data-nail-in-section="${escapeHtml(inSection)}"${isGuest ? ' data-nail-jump-guest="1"' : ""}${isAlways ? ' data-nail-always-watch="1"' : ""}>`,
