@@ -34,7 +34,7 @@
 | 已有手动仓 | 该 symbol 名义 ≥ 尘埃 → **跳过**，不自动买 |
 | 余额不足 | 本轮 skip，**不关开关** |
 | 下单失败 | 槽位保持空（买失败）或保持仓（卖失败），不关开关 |
-| 卖出利润 | 扣费后现价相对**本笔成本** `spot*(1-fee) > costPrice` 即卖；**无**最小利润门槛 |
+| 卖出利润 | 扣费后现价相对**本笔成本**须再高出约 0.3%：`spot*(1-fee) > costPrice*(1+0.003)`（`FLAT_TRADE_SELL_BUFFER`） |
 | 卖量 | `Math.min(position.qty, bal.free)`，不得默认卖 `bal.free` 全量 |
 | 账本 | 买：`addBuyLot` source `flat-auto-buy`；卖：扣对应 lot + `watch-trade-pnl.json` + action log |
 | UI | 观察模式 ·「平简观察」段标题**下方**设置条；持有段表现与手动买一致 |
@@ -138,7 +138,7 @@
 
 - [ ] 进场：`gain >= 0.045 && gain < maxGain`（注意是 **&lt; m**，不是 ≤）。  
 - [ ] 无 `sessionAt` → 不买（`no-session`）。  
-- [ ] 利润：`spot * (1 - FEE_RATE) > costPrice`（FEE 默认 0.001）。  
+- [ ] 利润：`spot * (1 - FEE_RATE) > costPrice * (1 + SELL_BUFFER)`（FEE 默认 0.001，SELL_BUFFER 默认 0.003）。  
 - [ ] 买成本：`cummulativeQuoteQty / netQty`（优先 net）。  
 - [ ] `source`：`flat-auto-buy` / `flat-auto-sell`；action log kind 仍为 `buy`/`sell`（页面交易记录可识别）。  
 - [ ] GitHub 409：读写有重试。  

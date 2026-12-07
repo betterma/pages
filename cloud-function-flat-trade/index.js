@@ -6,7 +6,7 @@
  *
  * 规则：同一时间只持有一只。买入区间 [4.5%, 上限)；多只时买签幅最低的。
  * 尘埃视为空仓。余额不足或下单失败本轮跳过，不关开关。
- * 自动卖只卖这一笔的数量；扣费后现价高于成本即卖，没有最小利润门槛。
+ * 自动卖只卖这一笔的数量；扣费后现价须高出成本约 0.3%（可调 FLAT_TRADE_SELL_BUFFER）才卖。
  */
 
 const { loadJson, saveJson } = require('./github');
@@ -22,6 +22,8 @@ const ACTION_LOG_PATH = process.env.ACTION_LOG_PATH || 'watch-action-log.json';
 
 const ENTER_GAIN = Number(process.env.FLAT_OBSERVE_ENTER_GAIN || 0.045);
 const FEE_RATE = Number(process.env.TRADE_FEE_RATE || 0.001);
+/** 卖出缓冲：扣费后现价须高出成本约 0.3%，降低市价滑点把利润打穿的概率。 */
+const SELL_BUFFER = Number(process.env.FLAT_TRADE_SELL_BUFFER || 0.003);
 const DUST_USDT = Number(process.env.HOLDINGS_DUST_USDT || 0.1);
 const LOCK_MS = 3 * 60 * 1000;
 const ACTION_LOG_MAX = 10000;
@@ -524,7 +526,12 @@ async function runFlatTrade() {
         if (!(bal.free > 0) || !(spot > 0)) {
           draft.lastAction = 'locked';
           draft.lastError = bal.free > 0 ? '' : '数量锁定，本轮不卖';
-        } else if (!(spot * (1 - FEE_RATE) > position.costPrice)) {
+        } else if (
+          !(
+            spot * (1 - FEE_RATE) >
+            position.costPrice * (1 + (Number.isFinite(SELL_BUFFER) ? SELL_BUFFER : 0.003))
+          )
+        ) {
           draft.lastAction = 'hold';
           draft.lastError = '';
         } else {
