@@ -7138,6 +7138,68 @@
       body[data-flat-observe="1"] .nail-section-label.is-flat-observe {
         color: #0b6e4f;
       }
+      .nail-section-label.has-flat-trade {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+      }
+      .nail-flat-trade-top {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+      }
+      .nail-flat-trade {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+        width: 100%;
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0;
+      }
+      .nail-flat-trade label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .nail-flat-trade input {
+        width: 4.6em;
+        height: 26px;
+        padding: 0 6px;
+        border: 0.5px solid var(--separator);
+        border-radius: 7px;
+        background: var(--fill, transparent);
+        color: var(--text);
+        font: inherit;
+        font-variant-numeric: tabular-nums;
+      }
+      .nail-flat-trade-switch {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .nail-flat-trade .nail-switch {
+        width: 36px;
+        height: 22px;
+      }
+      .nail-flat-trade .nail-switch::after {
+        top: 3px;
+        left: 3px;
+        width: 16px;
+        height: 16px;
+      }
+      .nail-flat-trade .nail-switch[aria-checked="true"]::after {
+        transform: translateX(14px);
+      }
+      .nail-flat-trade-status {
+        margin-left: auto;
+        color: var(--secondary);
+        font-variant-numeric: tabular-nums;
+      }
       .nail-flat-observe-eye.is-on {
         background: color-mix(in srgb, #0b6e4f 28%, transparent);
         color: #0b6e4f;
@@ -12589,6 +12651,8 @@
         OVERLOOK_PATH: KLINE_PATHS.OVERLOOK_PATH || "watch-overlook.json",
         FLAT_OBSERVE_PATH:
           KLINE_PATHS.FLAT_OBSERVE_PATH || "watch-flat-observe.json",
+        FLAT_TRADE_PATH:
+          KLINE_PATHS.FLAT_TRADE_PATH || "watch-flat-trade.json",
         NAIL_DAILY_RESET_PATH:
           KLINE_PATHS.NAIL_DAILY_RESET_PATH || "watch-nail-daily-reset.json",
         WATCH_POOL_RANK: 35,
@@ -12889,6 +12953,19 @@
         WatchFavorites && WatchFavorites.emptyFlatObserve
           ? WatchFavorites.emptyFlatObserve()
           : { sessionAt: 0, lastSampleAt: 0, updatedAt: 0, entries: {} };
+      let flatTradeState =
+        WatchFavorites && WatchFavorites.emptyFlatTrade
+          ? WatchFavorites.emptyFlatTrade()
+          : {
+              quoteUsdt: 30,
+              maxGain: 0.1,
+              autoBuy: false,
+              autoSell: false,
+              position: null,
+              lastAction: "",
+              lastError: "",
+            };
+      let flatTradeSaveTimer = 0;
       try {
         nailFlatObserveMode =
           localStorage.getItem(NAIL_FLAT_OBSERVE_MODE_KEY) === "1";
@@ -36220,6 +36297,7 @@
             (WatchFavorites.emptyFlatObserve
               ? WatchFavorites.emptyFlatObserve()
               : flatObserveState);
+          await refreshFlatTradeState({ render: false });
           if (opts.render !== false && nailFlatObserveMode) {
             if (typeof renderNailDrawer === "function") renderNailDrawer();
             else if (typeof paintFlatObserveGainCharts === "function") {
@@ -36233,6 +36311,171 @@
         } finally {
           flatObserveLoading = false;
         }
+      }
+
+      let flatTradeLoading = false;
+      async function refreshFlatTradeState() {
+        if (
+          flatTradeLoading ||
+          !WatchFavorites ||
+          typeof WatchFavorites.loadFlatTradeRaw !== "function"
+        ) {
+          return flatTradeState;
+        }
+        flatTradeLoading = true;
+        try {
+          const packed = await WatchFavorites.loadFlatTradeRaw({
+            path:
+              (WatchFavorites && WatchFavorites.FLAT_TRADE_PATH) ||
+              CONFIG.FLAT_TRADE_PATH,
+          });
+          flatTradeState =
+            (packed && packed.state) ||
+            (WatchFavorites.emptyFlatTrade
+              ? WatchFavorites.emptyFlatTrade()
+              : flatTradeState);
+          return flatTradeState;
+        } catch (error) {
+          console.warn("load flat trade failed", error);
+          return flatTradeState;
+        } finally {
+          flatTradeLoading = false;
+        }
+      }
+
+      function flatTradeStatusLabel() {
+        const pos = flatTradeState && flatTradeState.position;
+        const symbol = pos && pos.symbol ? String(pos.symbol) : "";
+        if (symbol) return `持有 ${symbol.replace(/USDT$/i, "")}`;
+        return "空仓";
+      }
+
+      function flatTradeBarHtml() {
+        const st = flatTradeState || {};
+        const quote = Number(st.quoteUsdt) >= 5 ? Number(st.quoteUsdt) : 30;
+        const maxPct = (Number(st.maxGain) > 0 ? Number(st.maxGain) : 0.1) * 100;
+        const maxText = String(Math.round(maxPct * 100) / 100);
+        const buyOn = st.autoBuy === true;
+        const sellOn = st.autoSell === true;
+        const tip = [st.lastError, st.lastAction].filter(Boolean).join(" · ");
+        return (
+          `<div class="nail-flat-trade" data-flat-trade>` +
+          `<label>USDT<input data-flat-trade-quote type="number" min="5" step="1" inputmode="decimal" value="${quote}" title="每一笔自动买入使用的 USDT"></label>` +
+          `<label>上限%<input data-flat-trade-max type="number" min="4.6" step="0.1" inputmode="decimal" value="${maxText}" title="签幅低于该百分比才买，且仍须 ≥ 4.5%"></label>` +
+          `<span class="nail-flat-trade-switch"><span>自动买</span><button type="button" class="nail-switch" data-flat-trade-buy role="switch" aria-checked="${buyOn ? "true" : "false"}" aria-label="自动买"></button></span>` +
+          `<span class="nail-flat-trade-switch"><span>自动卖</span><button type="button" class="nail-switch" data-flat-trade-sell role="switch" aria-checked="${sellOn ? "true" : "false"}" aria-label="自动卖"></button></span>` +
+          `<span class="nail-flat-trade-status" title="${escapeHtml(tip)}">${escapeHtml(flatTradeStatusLabel())}</span>` +
+          `</div>`
+        );
+      }
+
+      function captureFlatTradeEdit() {
+        const active = document.activeElement;
+        if (!active || !active.closest) return null;
+        const bar = active.closest("[data-flat-trade]");
+        if (!bar) return null;
+        const quoteEl = bar.querySelector("[data-flat-trade-quote]");
+        const maxEl = bar.querySelector("[data-flat-trade-max]");
+        const focus = active.hasAttribute("data-flat-trade-quote")
+          ? "quote"
+          : active.hasAttribute("data-flat-trade-max")
+            ? "max"
+            : "";
+        return {
+          quote: quoteEl ? quoteEl.value : "",
+          max: maxEl ? maxEl.value : "",
+          focus,
+        };
+      }
+
+      function restoreFlatTradeEdit(draft) {
+        if (!draft) return;
+        const bar = document.querySelector("#nailList [data-flat-trade]");
+        if (!bar) return;
+        const quoteEl = bar.querySelector("[data-flat-trade-quote]");
+        const maxEl = bar.querySelector("[data-flat-trade-max]");
+        if (quoteEl) quoteEl.value = draft.quote;
+        if (maxEl) maxEl.value = draft.max;
+        const focusEl =
+          draft.focus === "quote" ? quoteEl : draft.focus === "max" ? maxEl : null;
+        if (focusEl && typeof focusEl.focus === "function") {
+          focusEl.focus();
+          const len = String(focusEl.value || "").length;
+          if (typeof focusEl.setSelectionRange === "function") {
+            focusEl.setSelectionRange(len, len);
+          }
+        }
+      }
+
+      async function commitFlatTradeSettingsFromDom(options) {
+        const bar = document.querySelector("[data-flat-trade]");
+        if (!bar || !WatchFavorites || typeof WatchFavorites.patchFlatTrade !== "function") {
+          return;
+        }
+        const quoteEl = bar.querySelector("[data-flat-trade-quote]");
+        const maxEl = bar.querySelector("[data-flat-trade-max]");
+        const quote = Number(quoteEl && quoteEl.value);
+        const maxPct = Number(maxEl && maxEl.value);
+        const autoBuy =
+          (bar.querySelector("[data-flat-trade-buy]") || {}).getAttribute &&
+          bar.querySelector("[data-flat-trade-buy]").getAttribute("aria-checked") ===
+            "true";
+        const autoSell =
+          bar.querySelector("[data-flat-trade-sell]") &&
+          bar.querySelector("[data-flat-trade-sell]").getAttribute("aria-checked") ===
+            "true";
+        const prev = flatTradeState || {};
+        const nextQuote =
+          Number.isFinite(quote) && quote >= 5 && quote <= 100000
+            ? Math.round(quote * 100) / 100
+            : Number(prev.quoteUsdt) || 30;
+        const nextMax =
+          Number.isFinite(maxPct) && maxPct > 4.5 && maxPct <= 500
+            ? maxPct / 100
+            : Number(prev.maxGain) > 0
+              ? Number(prev.maxGain)
+              : 0.1;
+        const announce = !!(options && options.announce);
+        if (announce && !(Number.isFinite(quote) && quote >= 5 && quote <= 100000)) {
+          showToast("USDT 需在 5 到 100000");
+        } else if (announce && !(Number.isFinite(maxPct) && maxPct > 4.5 && maxPct <= 500)) {
+          showToast("上限需大于 4.5%");
+        }
+        try {
+          const result = await WatchFavorites.patchFlatTrade({
+            path:
+              (WatchFavorites && WatchFavorites.FLAT_TRADE_PATH) ||
+              CONFIG.FLAT_TRADE_PATH,
+            message: "Update flat trade settings",
+            mutate: (state) => ({
+              ...state,
+              quoteUsdt: nextQuote,
+              maxGain: nextMax,
+              autoBuy: !!autoBuy,
+              autoSell: !!autoSell,
+            }),
+          });
+          flatTradeState = (result && result.state) || flatTradeState;
+          const statusEl = bar.querySelector(".nail-flat-trade-status");
+          if (statusEl && statusEl.isConnected) {
+            statusEl.textContent = flatTradeStatusLabel();
+            const tip = [flatTradeState.lastError, flatTradeState.lastAction]
+              .filter(Boolean)
+              .join(" · ");
+            statusEl.title = tip;
+          }
+        } catch (error) {
+          console.warn("save flat trade settings failed", error);
+          showToast((error && error.message) || "自动交易设置保存失败");
+        }
+      }
+
+      function scheduleFlatTradeSettings() {
+        if (flatTradeSaveTimer) window.clearTimeout(flatTradeSaveTimer);
+        flatTradeSaveTimer = window.setTimeout(() => {
+          flatTradeSaveTimer = 0;
+          void commitFlatTradeSettingsFromDom();
+        }, 400);
       }
 
       async function refreshOverlookState(options) {
@@ -39058,19 +39301,29 @@
             ? `<span class="nail-always-actions"><span class="nail-always-sel-count">已选 ${selectedAlwaysSymbols.size}</span><button type="button" data-always-select-all>全选</button><button type="button" class="is-danger" data-always-batch-remove${selectedAlwaysSymbols.size ? "" : " disabled"}>移出常看</button><button type="button" data-always-select-cancel>取消</button></span>`
             : `<span class="nail-always-actions"><button type="button" data-always-select-toggle title="多选后批量移出常看（不删钉子）">多选</button></span>`
           : "";
+        const countText = Number.isFinite(Number(section.count))
+          ? Number(section.count)
+          : section.items.length;
+        const titleHtml = `<span class="nail-section-label-title">${caret}<span>${section.label}</span>${pnlBit}</span>`;
+        const endHtml = `<span class="nail-section-label-end">${alwaysActions}${observeSort}${eye}<span class="nail-section-count">${countText}</span></span>`;
+        if (section.id === "flat-observe") {
+          return (
+            `<div class="nail-section-label ${section.className}${collapsedCls} has-flat-trade" data-nail-section="${section.id}">` +
+            `<div class="nail-flat-trade-top">${titleHtml}${endHtml}</div>` +
+            flatTradeBarHtml() +
+            `</div>`
+          );
+        }
         return (
           `<div class="nail-section-label ${section.className}${collapsedCls}" data-nail-section="${section.id}"${toggleAttrs}>` +
-          `<span class="nail-section-label-title">${caret}<span>${section.label}</span>${pnlBit}</span>` +
-          `<span class="nail-section-label-end">${alwaysActions}${observeSort}${eye}<span class="nail-section-count">${
-            Number.isFinite(Number(section.count))
-              ? Number(section.count)
-              : section.items.length
-          }</span></span>` +
+          titleHtml +
+          endHtml +
           `</div>`
         );
       }
 
       function applyNailListOrder() {
+        const flatTradeDraft = captureFlatTradeEdit();
         const visibleItems = nailDrawerVisibleItems();
         const sections = nailDrawerSectionParts(visibleItems);
         const showLabels = nailDrawerShowSectionLabels(sections);
@@ -39146,10 +39399,14 @@
           }
           if (thead) table.insertBefore(thead, table.firstChild);
           syncNailAlwaysSectionCollapseUi();
+          restoreFlatTradeEdit(flatTradeDraft);
           return;
         }
         const grid = document.querySelector("#nailList .nail-grid");
-        if (!grid) return;
+        if (!grid) {
+          restoreFlatTradeEdit(flatTradeDraft);
+          return;
+        }
         grid
           .querySelectorAll(".nail-section-label")
           .forEach((el) => el.remove());
@@ -39201,10 +39458,12 @@
               if (key && !showObserve.has(key)) card.remove();
             });
         }
+        restoreFlatTradeEdit(flatTradeDraft);
       }
 
       function renderNailDrawer() {
         const listEl = document.getElementById("nailList");
+        const flatTradeDraft = captureFlatTradeEdit();
         const tab = document.getElementById("nailTab");
         const badge = document.getElementById("nailTabCount");
         const meta = document.getElementById("nailMeta");
@@ -39296,7 +39555,8 @@
         if (
           !total &&
           !nailJumpRevealKey() &&
-          !getAlwaysWatchSymbols().length
+          !getAlwaysWatchSymbols().length &&
+          !nailFlatObserveMode
         ) {
           abortNailKlines();
           listEl.classList.remove("is-prow-table");
@@ -39313,7 +39573,7 @@
         // 观察池有隐藏币时也要画出段标题+眼睛，不能整表空返回。
         const flatObserveHasPool =
           nailFlatObserveMode && flatObserveEntrySymbols().length > 0;
-        if (!n && !flatObserveHasPool) {
+        if (!n && !flatObserveHasPool && !nailFlatObserveMode) {
           abortNailKlines();
           listEl.classList.remove("is-prow-table");
           listEl.innerHTML = nailPinnedOnlyOn
@@ -39555,6 +39815,7 @@
             )
             .join("")}</div>`;
         }
+        restoreFlatTradeEdit(flatTradeDraft);
         bindNailDrag(listEl);
         bindNailFocusSelect(listEl);
         applyFocusActionChrome();
@@ -43664,7 +43925,40 @@
           event.preventDefault();
           setNailAlwaysSectionCollapsed(!nailAlwaysSectionCollapsed);
         });
+        nailDrawer.addEventListener("input", (event) => {
+          const field = event.target.closest(
+            "[data-flat-trade-quote],[data-flat-trade-max]",
+          );
+          if (!field || !nailDrawer.contains(field)) return;
+          scheduleFlatTradeSettings();
+        });
+        nailDrawer.addEventListener("change", (event) => {
+          const field = event.target.closest(
+            "[data-flat-trade-quote],[data-flat-trade-max]",
+          );
+          if (!field || !nailDrawer.contains(field)) return;
+          if (flatTradeSaveTimer) {
+            window.clearTimeout(flatTradeSaveTimer);
+            flatTradeSaveTimer = 0;
+          }
+          void commitFlatTradeSettingsFromDom({ announce: true });
+        });
         nailDrawer.addEventListener("click", (event) => {
+          const tradeSwitch = event.target.closest(
+            "[data-flat-trade-buy],[data-flat-trade-sell]",
+          );
+          if (tradeSwitch) {
+            event.preventDefault();
+            event.stopPropagation();
+            const on = tradeSwitch.getAttribute("aria-checked") === "true";
+            tradeSwitch.setAttribute("aria-checked", on ? "false" : "true");
+            void commitFlatTradeSettingsFromDom({ announce: true });
+            return;
+          }
+          if (event.target.closest("[data-flat-trade]")) {
+            event.stopPropagation();
+            return;
+          }
           if (event.target && event.target.hasAttribute("data-close-nails")) {
             setNailDrawerOpen(false);
             return;

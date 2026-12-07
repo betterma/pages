@@ -28,6 +28,8 @@
   const FLAT_OBSERVE_PATH = "watch-flat-observe.json";
   const FLAT_OBSERVE_ENTER_GAIN = 0.045;
   const FLAT_OBSERVE_SAMPLES_MAX = 96;
+  /** 观察区自动交易：额度 / 开关 / 当前唯一仓位。成交由腾讯云函数写入。 */
+  const FLAT_TRADE_PATH = "watch-flat-trade.json";
   const HOLDINGS_PATH = "watch-holdings.json";
   const SELL_TASKS_PATH = "watch-sell-tasks.json";
   const BUY_TASKS_PATH = "watch-buy-tasks.json";
@@ -3628,6 +3630,150 @@
     throw lastError || new Error("保存平简观察区失败");
   }
 
+  function emptyFlatTrade() {
+    return {
+      quoteUsdt: 30,
+      maxGain: 0.1,
+      autoBuy: false,
+      autoSell: false,
+      position: null,
+      pendingLedger: null,
+      lastRunAt: 0,
+      lastAction: "",
+      lastError: "",
+      lockUntil: 0,
+      updatedAt: 0,
+    };
+  }
+
+  function normalizeFlatTradePosition(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const symbol = normalizeHoldingsSymbol(raw.symbol);
+    const qty = Number(raw.qty);
+    const costPrice = Number(raw.costPrice);
+    if (!symbol || symbol === "USDT" || !(qty > 0) || !(costPrice > 0)) return null;
+    return {
+      symbol,
+      qty,
+      costPrice,
+      quote: Number(raw.quote) > 0 ? Number(raw.quote) : 0,
+      at: Number(raw.at) || 0,
+      orderId: raw.orderId != null ? String(raw.orderId) : "",
+      lotId: raw.lotId != null ? String(raw.lotId) : "",
+      closing: raw.closing === true,
+    };
+  }
+
+  function normalizeFlatTrade(raw) {
+    const base = emptyFlatTrade();
+    const data = raw && typeof raw === "object" ? raw : {};
+    const quote = Number(data.quoteUsdt);
+    const maxGain = Number(data.maxGain);
+    return {
+      quoteUsdt:
+        Number.isFinite(quote) && quote >= 5 && quote <= 100000
+          ? Math.round(quote * 100) / 100
+          : base.quoteUsdt,
+      maxGain:
+        Number.isFinite(maxGain) && maxGain > 0 && maxGain <= 5
+          ? maxGain
+          : base.maxGain,
+      autoBuy: data.autoBuy === true,
+      autoSell: data.autoSell === true,
+      position: normalizeFlatTradePosition(data.position),
+      pendingLedger:
+        data.pendingLedger && typeof data.pendingLedger === "object"
+          ? data.pendingLedger
+          : null,
+      lastRunAt: Number(data.lastRunAt) || 0,
+      lastAction: String(data.lastAction || ""),
+      lastError: String(data.lastError || ""),
+      lockUntil: Number(data.lockUntil) || 0,
+      updatedAt: Number(data.updatedAt) || 0,
+    };
+  }
+
+  async function loadFlatTradeRaw(options) {
+    const repo = (options && options.repo) || DEFAULT_REPO;
+    const path = (options && options.path) || FLAT_TRADE_PATH;
+    try {
+      const current = await fetchJsonFile({
+        repo,
+        path,
+        token: options && options.token,
+      });
+      if (current.data) {
+        return {
+          state: normalizeFlatTrade(current.data),
+          sha: current.sha || null,
+          source: "api",
+        };
+      }
+    } catch (error) {
+      console.warn("loadFlatTrade via API failed, trying raw", error);
+    }
+    try {
+      const commitSha = await getMainCommitSha({
+        repo,
+        token: options && options.token,
+      });
+      const response = await fetchRawJsonByCommit({
+        repo,
+        path,
+        commitSha,
+      });
+      if (response.ok) {
+        return {
+          state: normalizeFlatTrade(await response.json()),
+          sha: null,
+          source: "raw-commit",
+        };
+      }
+    } catch (error) {
+      console.warn("loadFlatTrade via commit-raw failed", error);
+    }
+    return { state: emptyFlatTrade(), sha: null, source: "empty" };
+  }
+
+  async function patchFlatTrade(options) {
+    const repo = (options && options.repo) || DEFAULT_REPO;
+    const path = (options && options.path) || FLAT_TRADE_PATH;
+    const maxAttempts = (options && options.maxAttempts) || 3;
+    let lastError = null;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        const current = await fetchJsonFile({
+          repo,
+          path,
+          token: options && options.token,
+        });
+        const base = normalizeFlatTrade(current.data || emptyFlatTrade());
+        let next = base;
+        if (typeof options.mutate === "function") {
+          const result = options.mutate({ ...base });
+          if (result && result.skipWrite) {
+            return { state: normalizeFlatTrade(result.state || base), skipped: true };
+          }
+          next = normalizeFlatTrade(result && result.state ? result.state : result || base);
+        }
+        const nextData = { ...next, updatedAt: Date.now() };
+        await writeJsonFile({
+          repo,
+          path,
+          token: options && options.token,
+          data: nextData,
+          sha: current.sha,
+          message: options.message || "Update flat trade settings",
+        });
+        return { state: normalizeFlatTrade(nextData), skipped: false };
+      } catch (error) {
+        lastError = error;
+        if (error.code !== "conflict") throw error;
+      }
+    }
+    throw lastError || new Error("保存自动交易设置失败");
+  }
+
   function emptyHoldings() {
     return {
       updatedAt: 0,
@@ -5913,6 +6059,11 @@
     normalizeFlatObserve,
     loadFlatObserveRaw,
     patchFlatObserve,
+    FLAT_TRADE_PATH,
+    emptyFlatTrade,
+    normalizeFlatTrade,
+    loadFlatTradeRaw,
+    patchFlatTrade,
     HOLDINGS_PATH,
     emptyHoldings,
     normalizeHoldings,
