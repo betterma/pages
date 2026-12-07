@@ -7176,7 +7176,7 @@
         width: max-content;
         max-width: 100%;
       }
-      .nail-flat-trade-quota {
+      .nail-flat-trade-switches {
         display: inline-flex;
         flex-wrap: nowrap;
         align-items: center;
@@ -7184,8 +7184,25 @@
         width: max-content;
         max-width: 100%;
       }
-      .nail-flat-trade-quota[hidden] {
+      .nail-flat-trade-switches[hidden] {
         display: none !important;
+      }
+      .nail-flat-trade-save {
+        flex: 0 0 auto;
+        height: 22px;
+        padding: 0 8px;
+        border: 0.5px solid var(--separator);
+        border-radius: 6px;
+        background: var(--fill, transparent);
+        color: var(--text);
+        font: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .nail-flat-trade-save.is-dirty {
+        border-color: color-mix(in srgb, #0b6e4f 55%, var(--separator));
+        color: #0b6e4f;
       }
       .nail-flat-trade label {
         display: inline-flex;
@@ -13016,9 +13033,8 @@
               lastAction: "",
               lastError: "",
             };
-      let flatTradeSaveTimer = 0;
-      /** 额度行折叠偏好：两开关都关时才生效；任一开着强制展开。仅本机。 */
-      let nailFlatTradeQuotaOpen = false;
+      /** 自动买/卖开关行折叠偏好：两开关都关时才生效；任一开着强制展开。仅本机。 */
+      let nailFlatTradeSwitchesOpen = false;
       let flatTradeSaving = false;
       try {
         nailFlatObserveMode =
@@ -36404,30 +36420,50 @@
         return "空仓";
       }
 
-      function flatTradeQuotaForcedOpen(st) {
+      function flatTradeSwitchesForcedOpen(st) {
         const state = st || flatTradeState || {};
         return state.autoBuy === true || state.autoSell === true;
       }
 
-      function flatTradeQuotaIsOpen(st) {
-        return flatTradeQuotaForcedOpen(st) || nailFlatTradeQuotaOpen;
+      function flatTradeSwitchesIsOpen(st) {
+        return flatTradeSwitchesForcedOpen(st) || nailFlatTradeSwitchesOpen;
       }
 
-      function syncFlatTradeQuotaUi(bar, st) {
+      function syncFlatTradeSwitchesUi(bar, st) {
         const root = bar || document.querySelector("#nailList [data-flat-trade]");
         if (!root) return;
-        const forced = flatTradeQuotaForcedOpen(st);
-        const open = forced || nailFlatTradeQuotaOpen;
-        root.setAttribute("data-quota-open", open ? "1" : "0");
-        const quota = root.querySelector("[data-flat-trade-quota]");
-        if (quota) quota.hidden = !open;
+        const forced = flatTradeSwitchesForcedOpen(st);
+        const open = forced || nailFlatTradeSwitchesOpen;
+        root.setAttribute("data-switches-open", open ? "1" : "0");
+        const switches = root.querySelector("[data-flat-trade-switches]");
+        if (switches) switches.hidden = !open;
         const fold = root.querySelector("[data-flat-trade-fold]");
         if (fold) {
           fold.hidden = forced;
           fold.setAttribute("aria-expanded", open ? "true" : "false");
-          fold.textContent = open ? "收起" : "额度";
-          fold.title = open ? "收起 USDT / 上限" : "展开 USDT / 上限";
+          fold.textContent = open ? "收起" : "开关";
+          fold.title = open ? "收起自动买 / 自动卖" : "展开自动买 / 自动卖";
         }
+      }
+
+      function syncFlatTradeFieldsDirty(bar) {
+        const root = bar || document.querySelector("#nailList [data-flat-trade]");
+        if (!root) return false;
+        const quoteEl = root.querySelector("[data-flat-trade-quote]");
+        const maxEl = root.querySelector("[data-flat-trade-max]");
+        const saveBtn = root.querySelector("[data-flat-trade-save]");
+        const prev = flatTradeState || {};
+        const savedQuote = Number(prev.quoteUsdt) || 30;
+        const savedMaxText = String(
+          Math.round(
+            (Number(prev.maxGain) > 0 ? Number(prev.maxGain) : 0.1) * 10000,
+          ) / 100,
+        );
+        const dirty =
+          String((quoteEl && quoteEl.value) || "") !== String(savedQuote) ||
+          String((maxEl && maxEl.value) || "") !== savedMaxText;
+        if (saveBtn) saveBtn.classList.toggle("is-dirty", dirty);
+        return dirty;
       }
 
       function setFlatTradeBarBusy(bar, busy) {
@@ -36450,24 +36486,25 @@
         const maxText = String(Math.round(maxPct * 100) / 100);
         const buyOn = st.autoBuy === true;
         const sellOn = st.autoSell === true;
-        const open = flatTradeQuotaIsOpen(st);
-        const forced = flatTradeQuotaForcedOpen(st);
+        const open = flatTradeSwitchesIsOpen(st);
+        const forced = flatTradeSwitchesForcedOpen(st);
         const tip = [st.lastError, st.lastAction].filter(Boolean).join(" · ");
         const busyBit = flatTradeSaving
           ? `<span class="nail-flat-trade-busy" data-flat-trade-busy>保存中…</span>`
           : `<span class="nail-flat-trade-busy" data-flat-trade-busy hidden>保存中…</span>`;
         return (
-          `<div class="nail-flat-trade${flatTradeSaving ? " is-saving" : ""}" data-flat-trade data-quota-open="${open ? "1" : "0"}" aria-busy="${flatTradeSaving ? "true" : "false"}">` +
+          `<div class="nail-flat-trade${flatTradeSaving ? " is-saving" : ""}" data-flat-trade data-switches-open="${open ? "1" : "0"}" aria-busy="${flatTradeSaving ? "true" : "false"}">` +
           `<div class="nail-flat-trade-main">` +
-          `<span class="nail-flat-trade-switch"><span>自动买</span><button type="button" class="nail-switch" data-flat-trade-buy role="switch" aria-checked="${buyOn ? "true" : "false"}" aria-label="自动买"${flatTradeSaving ? " disabled" : ""}></button></span>` +
-          `<span class="nail-flat-trade-switch"><span>自动卖</span><button type="button" class="nail-switch" data-flat-trade-sell role="switch" aria-checked="${sellOn ? "true" : "false"}" aria-label="自动卖"${flatTradeSaving ? " disabled" : ""}></button></span>` +
-          `<span class="nail-flat-trade-status" title="${escapeHtml(tip)}">${escapeHtml(flatTradeStatusLabel())}</span>` +
-          busyBit +
-          `<button type="button" class="nail-flat-trade-fold" data-flat-trade-fold aria-expanded="${open ? "true" : "false"}"${forced ? " hidden" : ""} title="${open ? "收起 USDT / 上限" : "展开 USDT / 上限"}">${open ? "收起" : "额度"}</button>` +
-          `</div>` +
-          `<div class="nail-flat-trade-quota" data-flat-trade-quota${open ? "" : " hidden"}>` +
           `<label>USDT<input data-flat-trade-quote type="number" min="5" step="1" inputmode="decimal" value="${quote}" title="每一笔自动买入使用的 USDT"${flatTradeSaving ? " disabled" : ""}></label>` +
           `<label>上限%<input data-flat-trade-max type="number" min="4.6" step="0.1" inputmode="decimal" value="${maxText}" title="签幅低于该百分比才买，且仍须 ≥ 4.5%"${flatTradeSaving ? " disabled" : ""}></label>` +
+          `<button type="button" class="nail-flat-trade-save" data-flat-trade-save title="保存 USDT / 上限到远端"${flatTradeSaving ? " disabled" : ""}>保存</button>` +
+          `<span class="nail-flat-trade-status" title="${escapeHtml(tip)}">${escapeHtml(flatTradeStatusLabel())}</span>` +
+          busyBit +
+          `<button type="button" class="nail-flat-trade-fold" data-flat-trade-fold aria-expanded="${open ? "true" : "false"}"${forced ? " hidden" : ""} title="${open ? "收起自动买 / 自动卖" : "展开自动买 / 自动卖"}">${open ? "收起" : "开关"}</button>` +
+          `</div>` +
+          `<div class="nail-flat-trade-switches" data-flat-trade-switches${open ? "" : " hidden"}>` +
+          `<span class="nail-flat-trade-switch"><span>自动买</span><button type="button" class="nail-switch" data-flat-trade-buy role="switch" aria-checked="${buyOn ? "true" : "false"}" aria-label="自动买"${flatTradeSaving ? " disabled" : ""}></button></span>` +
+          `<span class="nail-flat-trade-switch"><span>自动卖</span><button type="button" class="nail-switch" data-flat-trade-sell role="switch" aria-checked="${sellOn ? "true" : "false"}" aria-label="自动卖"${flatTradeSaving ? " disabled" : ""}></button></span>` +
           `</div>` +
           `</div>`
         );
@@ -36491,14 +36528,18 @@
           quote: quoteEl ? quoteEl.value : "",
           max: maxEl ? maxEl.value : "",
           focus,
-          quotaOpen: nailFlatTradeQuotaOpen,
+          switchesOpen: nailFlatTradeSwitchesOpen,
+          dirty: !!(
+            bar.querySelector("[data-flat-trade-save]") &&
+            bar.querySelector("[data-flat-trade-save]").classList.contains("is-dirty")
+          ),
         };
       }
 
       function restoreFlatTradeEdit(draft) {
         if (!draft) return;
-        if (typeof draft.quotaOpen === "boolean") {
-          nailFlatTradeQuotaOpen = draft.quotaOpen;
+        if (typeof draft.switchesOpen === "boolean") {
+          nailFlatTradeSwitchesOpen = draft.switchesOpen;
         }
         const bar = document.querySelector("#nailList [data-flat-trade]");
         if (!bar) return;
@@ -36506,7 +36547,8 @@
         const maxEl = bar.querySelector("[data-flat-trade-max]");
         if (quoteEl && draft.quote != null) quoteEl.value = draft.quote;
         if (maxEl && draft.max != null) maxEl.value = draft.max;
-        syncFlatTradeQuotaUi(bar, flatTradeState);
+        syncFlatTradeSwitchesUi(bar, flatTradeState);
+        syncFlatTradeFieldsDirty(bar);
         const focusEl =
           draft.focus === "quote" ? quoteEl : draft.focus === "max" ? maxEl : null;
         if (focusEl && typeof focusEl.focus === "function") {
@@ -36529,6 +36571,8 @@
         ) {
           return;
         }
+        const reason = String(opts.reason || "");
+        const fieldsOnly = reason === "fields" || reason === "save";
         const quoteEl = bar.querySelector("[data-flat-trade-quote]");
         const maxEl = bar.querySelector("[data-flat-trade-max]");
         const quote = Number(quoteEl && quoteEl.value);
@@ -36544,31 +36588,44 @@
           Number.isFinite(quote) && quote >= 5 && quote <= 100000;
         const maxValid =
           Number.isFinite(maxPct) && maxPct > 4.5 && maxPct <= 500;
-        const nextQuote = quoteValid
+        const announce = !!opts.announce;
+
+        if (fieldsOnly) {
+          if (!quoteValid) {
+            if (announce) showToast("USDT 需在 5 到 100000");
+            if (quoteEl) quoteEl.value = String(Number(prev.quoteUsdt) || 30);
+            syncFlatTradeFieldsDirty(bar);
+            return;
+          }
+          if (!maxValid) {
+            if (announce) showToast("上限需大于 4.5%");
+            const fallback =
+              (Number(prev.maxGain) > 0 ? Number(prev.maxGain) : 0.1) * 100;
+            if (maxEl) maxEl.value = String(Math.round(fallback * 100) / 100);
+            syncFlatTradeFieldsDirty(bar);
+            return;
+          }
+        }
+
+        const nextQuote = fieldsOnly
           ? Math.round(quote * 100) / 100
           : Number(prev.quoteUsdt) || 30;
-        const nextMax = maxValid
+        const nextMax = fieldsOnly
           ? maxPct / 100
           : Number(prev.maxGain) > 0
             ? Number(prev.maxGain)
             : 0.1;
-        const announce = !!opts.announce;
-        if (announce && !quoteValid) {
-          showToast("USDT 需在 5 到 100000");
-          if (quoteEl) quoteEl.value = String(Number(prev.quoteUsdt) || 30);
-        } else if (announce && !maxValid) {
-          showToast("上限需大于 4.5%");
-          const fallback =
-            (Number(prev.maxGain) > 0 ? Number(prev.maxGain) : 0.1) * 100;
-          if (maxEl) maxEl.value = String(Math.round(fallback * 100) / 100);
-        }
-        const reason = String(opts.reason || "");
+        const nextBuy = fieldsOnly ? prev.autoBuy === true : autoBuy;
+        const nextSell = fieldsOnly ? prev.autoSell === true : autoSell;
+
         const changedQuote = nextQuote !== Number(prev.quoteUsdt);
         const changedMax = Math.abs(nextMax - Number(prev.maxGain || 0)) > 1e-12;
-        const changedBuy = autoBuy !== (prev.autoBuy === true);
-        const changedSell = autoSell !== (prev.autoSell === true);
+        const changedBuy = nextBuy !== (prev.autoBuy === true);
+        const changedSell = nextSell !== (prev.autoSell === true);
         if (!changedQuote && !changedMax && !changedBuy && !changedSell) {
-          syncFlatTradeQuotaUi(bar, prev);
+          syncFlatTradeSwitchesUi(bar, prev);
+          syncFlatTradeFieldsDirty(bar);
+          if (announce && fieldsOnly) showToast("没有需要保存的改动");
           return;
         }
         flatTradeSaving = true;
@@ -36583,15 +36640,20 @@
               ...state,
               quoteUsdt: nextQuote,
               maxGain: nextMax,
-              autoBuy: !!autoBuy,
-              autoSell: !!autoSell,
+              autoBuy: !!nextBuy,
+              autoSell: !!nextSell,
             }),
           });
           flatTradeState = (result && result.state) || flatTradeState;
-          if (flatTradeQuotaForcedOpen(flatTradeState)) {
-            nailFlatTradeQuotaOpen = true;
+          if (flatTradeSwitchesForcedOpen(flatTradeState)) {
+            nailFlatTradeSwitchesOpen = true;
           }
-          syncFlatTradeQuotaUi(bar, flatTradeState);
+          if (quoteEl) quoteEl.value = String(nextQuote);
+          if (maxEl) {
+            maxEl.value = String(Math.round(nextMax * 10000) / 100);
+          }
+          syncFlatTradeSwitchesUi(bar, flatTradeState);
+          syncFlatTradeFieldsDirty(bar);
           const statusEl = bar.querySelector(".nail-flat-trade-status");
           if (statusEl && statusEl.isConnected) {
             statusEl.textContent = flatTradeStatusLabel();
@@ -36602,47 +36664,45 @@
           }
           if (announce) {
             if (reason === "buy") {
-              showToast(autoBuy ? "已开启自动买" : "已关闭自动买");
+              showToast(nextBuy ? "已开启自动买" : "已关闭自动买");
             } else if (reason === "sell") {
-              showToast(autoSell ? "已开启自动卖" : "已关闭自动卖");
-            } else if (reason === "max" || changedMax) {
-              showToast(`上限已保存为 ${Math.round(nextMax * 10000) / 100}%`);
-            } else if (reason === "quote" || changedQuote) {
-              showToast(`USDT 已保存为 ${nextQuote}`);
+              showToast(nextSell ? "已开启自动卖" : "已关闭自动卖");
+            } else if (fieldsOnly) {
+              const bits = [];
+              if (changedQuote) bits.push(`USDT ${nextQuote}`);
+              if (changedMax) {
+                bits.push(`上限 ${Math.round(nextMax * 10000) / 100}%`);
+              }
+              showToast(
+                bits.length
+                  ? `已保存 ${bits.join(" · ")}`
+                  : "自动交易设置已保存",
+              );
             } else {
               showToast("自动交易设置已保存");
             }
           }
         } catch (error) {
           console.warn("save flat trade settings failed", error);
-          if (buyBtn) {
-            buyBtn.setAttribute(
-              "aria-checked",
-              prev.autoBuy === true ? "true" : "false",
-            );
-          }
-          if (sellBtn) {
-            sellBtn.setAttribute(
-              "aria-checked",
-              prev.autoSell === true ? "true" : "false",
-            );
+          if (!fieldsOnly) {
+            if (buyBtn) {
+              buyBtn.setAttribute(
+                "aria-checked",
+                prev.autoBuy === true ? "true" : "false",
+              );
+            }
+            if (sellBtn) {
+              sellBtn.setAttribute(
+                "aria-checked",
+                prev.autoSell === true ? "true" : "false",
+              );
+            }
           }
           showToast((error && error.message) || "自动交易设置保存失败");
         } finally {
           flatTradeSaving = false;
           if (bar.isConnected) setFlatTradeBarBusy(bar, false);
         }
-      }
-
-      function scheduleFlatTradeSettings(reason) {
-        if (flatTradeSaveTimer) window.clearTimeout(flatTradeSaveTimer);
-        flatTradeSaveTimer = window.setTimeout(() => {
-          flatTradeSaveTimer = 0;
-          void commitFlatTradeSettingsFromDom({
-            announce: true,
-            reason: reason || "fields",
-          });
-        }, 400);
       }
 
       async function refreshOverlookState(options) {
@@ -44097,33 +44157,27 @@
             "[data-flat-trade-quote],[data-flat-trade-max]",
           );
           if (!field || !nailDrawer.contains(field)) return;
-          const reason = field.hasAttribute("data-flat-trade-max")
-            ? "max"
-            : "quote";
-          scheduleFlatTradeSettings(reason);
-        });
-        nailDrawer.addEventListener("change", (event) => {
-          const field = event.target.closest(
-            "[data-flat-trade-quote],[data-flat-trade-max]",
-          );
-          if (!field || !nailDrawer.contains(field)) return;
-          if (flatTradeSaveTimer) {
-            window.clearTimeout(flatTradeSaveTimer);
-            flatTradeSaveTimer = 0;
-          }
-          const reason = field.hasAttribute("data-flat-trade-max")
-            ? "max"
-            : "quote";
-          void commitFlatTradeSettingsFromDom({ announce: true, reason });
+          syncFlatTradeFieldsDirty(field.closest("[data-flat-trade]"));
         });
         nailDrawer.addEventListener("click", (event) => {
+          const saveBtn = event.target.closest("[data-flat-trade-save]");
+          if (saveBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (flatTradeSaving || saveBtn.disabled) return;
+            void commitFlatTradeSettingsFromDom({
+              announce: true,
+              reason: "save",
+            });
+            return;
+          }
           const foldBtn = event.target.closest("[data-flat-trade-fold]");
           if (foldBtn) {
             event.preventDefault();
             event.stopPropagation();
-            if (flatTradeQuotaForcedOpen()) return;
-            nailFlatTradeQuotaOpen = !nailFlatTradeQuotaOpen;
-            syncFlatTradeQuotaUi(
+            if (flatTradeSwitchesForcedOpen()) return;
+            nailFlatTradeSwitchesOpen = !nailFlatTradeSwitchesOpen;
+            syncFlatTradeSwitchesUi(
               foldBtn.closest("[data-flat-trade]"),
               flatTradeState,
             );
@@ -44140,19 +44194,16 @@
             tradeSwitch.setAttribute("aria-checked", on ? "false" : "true");
             const nextOn = !on;
             if (nextOn) {
-              nailFlatTradeQuotaOpen = true;
-              syncFlatTradeQuotaUi(
-                tradeSwitch.closest("[data-flat-trade]"),
-                {
-                  ...(flatTradeState || {}),
-                  autoBuy:
-                    tradeSwitch.hasAttribute("data-flat-trade-buy") ||
-                    (flatTradeState && flatTradeState.autoBuy),
-                  autoSell:
-                    tradeSwitch.hasAttribute("data-flat-trade-sell") ||
-                    (flatTradeState && flatTradeState.autoSell),
-                },
-              );
+              nailFlatTradeSwitchesOpen = true;
+              syncFlatTradeSwitchesUi(tradeSwitch.closest("[data-flat-trade]"), {
+                ...(flatTradeState || {}),
+                autoBuy:
+                  tradeSwitch.hasAttribute("data-flat-trade-buy") ||
+                  (flatTradeState && flatTradeState.autoBuy),
+                autoSell:
+                  tradeSwitch.hasAttribute("data-flat-trade-sell") ||
+                  (flatTradeState && flatTradeState.autoSell),
+              });
             }
             const reason = tradeSwitch.hasAttribute("data-flat-trade-buy")
               ? "buy"
