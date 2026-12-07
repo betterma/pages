@@ -36560,10 +36560,15 @@
         if (!bar) return;
         const quoteEl = bar.querySelector("[data-flat-trade-quote]");
         const maxEl = bar.querySelector("[data-flat-trade-max]");
-        if (quoteEl && draft.quote != null) quoteEl.value = draft.quote;
-        if (maxEl && draft.max != null) maxEl.value = draft.max;
+        // 只有用户正在改、尚未点保存时，才保留输入框草稿。
+        // 否则会把「加载前默认 30/10%」盖回远端已保存的值。
+        if (draft.dirty) {
+          if (quoteEl && draft.quote != null) quoteEl.value = draft.quote;
+          if (maxEl && draft.max != null) maxEl.value = draft.max;
+        }
         syncFlatTradePanelUi(bar, flatTradeState);
         syncFlatTradeFieldsDirty(bar);
+        if (!draft.dirty) return;
         const focusEl =
           draft.focus === "quote" ? quoteEl : draft.focus === "max" ? maxEl : null;
         if (focusEl && typeof focusEl.focus === "function") {
