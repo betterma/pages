@@ -26,6 +26,11 @@
   const BREAK_HIGH_PATH = "watch-break-high.json";
   /** 一键平简后的观察区：≥4.5% 进池 + 15m 签幅采样。 */
   const FLAT_OBSERVE_PATH = "watch-flat-observe.json";
+  /** 每轮一键平简前归档「签幅较好」曲线，供后续 AI 样本分析。 */
+  const FLAT_OBSERVE_ARCHIVE_PATH = "watch-flat-observe-archive.json";
+  const FLAT_OBSERVE_ARCHIVE_MIN_GAIN = 0.15;
+  const FLAT_OBSERVE_ARCHIVE_MAX_SESSIONS = 30;
+  const FLAT_OBSERVE_ARCHIVE_MAX_ENTRIES = 40;
   const FLAT_OBSERVE_ENTER_GAIN = 0.045;
   const FLAT_OBSERVE_SAMPLES_MAX = 96;
   /** 观察区自动交易：额度 / 开关 / 当前唯一仓位。成交由腾讯云函数写入。 */
@@ -3630,6 +3635,291 @@
     throw lastError || new Error("保存平简观察区失败");
   }
 
+  function emptyFlatObserveArchive() {
+    return {
+      updatedAt: 0,
+      minGain: FLAT_OBSERVE_ARCHIVE_MIN_GAIN,
+      maxSessions: FLAT_OBSERVE_ARCHIVE_MAX_SESSIONS,
+      sessions: [],
+    };
+  }
+
+  function normalizeFlatObserveArchiveEntry(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const symbol = nailSymbolKey(raw.symbol);
+    if (!symbol) return null;
+    const samples = (Array.isArray(raw.samples) ? raw.samples : [])
+      .map(normalizeFlatObserveSample)
+      .filter(Boolean)
+      .sort((a, b) => a.at - b.at)
+      .slice(-FLAT_OBSERVE_SAMPLES_MAX);
+    if (!samples.length) return null;
+    const gains = samples.map((s) => Number(s.gain)).filter(Number.isFinite);
+    if (!gains.length) return null;
+    let peakI = 0;
+    for (let i = 1; i < gains.length; i += 1) {
+      if (gains[i] > gains[peakI]) peakI = i;
+    }
+    const firstGain = gains[0];
+    const lastGain = gains[gains.length - 1];
+    const maxGain = gains[peakI];
+    const earlyN = Math.min(4, gains.length);
+    const earlyGains = gains.slice(0, earlyN);
+    let earlyHigherHighs = 0;
+    let prev = -Infinity;
+    for (let i = 0; i < earlyN; i += 1) {
+      if (gains[i] > prev) {
+        earlyHigherHighs += 1;
+        prev = gains[i];
+      } else break;
+    }
+    const t0 = samples[0].at;
+    let minutesTo15 = null;
+    for (let i = 0; i < gains.length; i += 1) {
+      if (gains[i] >= 0.15) {
+        minutesTo15 = Math.round(((samples[i].at - t0) / 60000) * 10) / 10;
+        break;
+      }
+    }
+    const enterGain = Number(raw.enterGain);
+    const note = Number(raw.note);
+    return {
+      symbol,
+      enteredAt: Number(raw.enteredAt) || samples[0].at || 0,
+      enterGain: Number.isFinite(enterGain) ? enterGain : null,
+      note: Number.isFinite(note) && note > 0 ? note : null,
+      noteAt: Number(raw.noteAt) || 0,
+      sampleN: samples.length,
+      firstGain,
+      lastGain,
+      maxGain,
+      maxAt: samples[peakI].at,
+      minutesTo15,
+      earlyGains,
+      earlyHigherHighs,
+      retainFromPeak: maxGain > 0 ? lastGain / maxGain : 0,
+      samples,
+    };
+  }
+
+  function normalizeFlatObserveArchiveSession(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const sessionAt = Number(raw.sessionAt) || 0;
+    if (!(sessionAt > 0)) return null;
+    const entries = (Array.isArray(raw.entries) ? raw.entries : [])
+      .map(normalizeFlatObserveArchiveEntry)
+      .filter(Boolean)
+      .sort((a, b) => b.maxGain - a.maxGain)
+      .slice(0, FLAT_OBSERVE_ARCHIVE_MAX_ENTRIES);
+    return {
+      sessionAt,
+      closedAt: Number(raw.closedAt) || 0,
+      source: String(raw.source || "flat-simplify"),
+      entryCount: Number(raw.entryCount) || 0,
+      kept: entries.length,
+      entries,
+    };
+  }
+
+  function normalizeFlatObserveArchive(raw) {
+    const empty = emptyFlatObserveArchive();
+    if (!raw || typeof raw !== "object") return empty;
+    const minGain = Number(raw.minGain);
+    const maxSessions = Number(raw.maxSessions);
+    const sessions = (Array.isArray(raw.sessions) ? raw.sessions : [])
+      .map(normalizeFlatObserveArchiveSession)
+      .filter(Boolean)
+      .sort((a, b) => b.sessionAt - a.sessionAt)
+      .slice(
+        0,
+        Number.isFinite(maxSessions) && maxSessions > 0
+          ? Math.floor(maxSessions)
+          : FLAT_OBSERVE_ARCHIVE_MAX_SESSIONS,
+      );
+    return {
+      updatedAt: Number(raw.updatedAt) || 0,
+      minGain:
+        Number.isFinite(minGain) && minGain > 0 ? minGain : empty.minGain,
+      maxSessions:
+        Number.isFinite(maxSessions) && maxSessions > 0
+          ? Math.floor(maxSessions)
+          : empty.maxSessions,
+      sessions,
+    };
+  }
+
+  /**
+   * 从一轮观察区状态抽出签幅较好的币（默认 max/last ≥ 15%）+ 曲线特征字段。
+   */
+  function buildFlatObserveArchiveSession(observeState, options) {
+    const opts = options || {};
+    const state = normalizeFlatObserve(observeState);
+    const minGain =
+      Number.isFinite(Number(opts.minGain)) && Number(opts.minGain) > 0
+        ? Number(opts.minGain)
+        : FLAT_OBSERVE_ARCHIVE_MIN_GAIN;
+    if (!(state.sessionAt > 0)) return null;
+    const entries = [];
+    Object.keys(state.entries || {}).forEach((key) => {
+      const row = state.entries[key];
+      if (!row) return;
+      const packed = normalizeFlatObserveArchiveEntry(row);
+      if (!packed) return;
+      if (!(packed.maxGain >= minGain || packed.lastGain >= minGain)) return;
+      entries.push(packed);
+    });
+    entries.sort((a, b) => b.maxGain - a.maxGain);
+    const kept = entries.slice(0, FLAT_OBSERVE_ARCHIVE_MAX_ENTRIES);
+    if (!kept.length) {
+      return {
+        sessionAt: state.sessionAt,
+        closedAt: Number(opts.closedAt) || Date.now(),
+        source: String(opts.source || "flat-simplify"),
+        entryCount: Object.keys(state.entries || {}).length,
+        kept: 0,
+        entries: [],
+      };
+    }
+    return {
+      sessionAt: state.sessionAt,
+      closedAt: Number(opts.closedAt) || Date.now(),
+      source: String(opts.source || "flat-simplify"),
+      entryCount: Object.keys(state.entries || {}).length,
+      kept: kept.length,
+      entries: kept,
+    };
+  }
+
+  async function loadFlatObserveArchiveRaw(options) {
+    const repo = (options && options.repo) || DEFAULT_REPO;
+    const path = (options && options.path) || FLAT_OBSERVE_ARCHIVE_PATH;
+    try {
+      const current = await fetchJsonFile({
+        repo,
+        path,
+        token: options && options.token,
+      });
+      if (current.data) {
+        return {
+          state: normalizeFlatObserveArchive(current.data),
+          sha: current.sha || null,
+          source: "api",
+        };
+      }
+    } catch (error) {
+      console.warn("loadFlatObserveArchive via API failed, trying raw", error);
+    }
+    try {
+      const commitSha = await getMainCommitSha({
+        repo,
+        token: options && options.token,
+      });
+      const response = await fetchRawJsonByCommit({
+        repo,
+        path,
+        commitSha,
+      });
+      if (response.ok) {
+        return {
+          state: normalizeFlatObserveArchive(await response.json()),
+          sha: null,
+          source: "raw-commit",
+        };
+      }
+    } catch (error) {
+      console.warn("loadFlatObserveArchive via commit-raw failed", error);
+    }
+    return { state: emptyFlatObserveArchive(), sha: null, source: "empty" };
+  }
+
+  async function patchFlatObserveArchive(options) {
+    const repo = (options && options.repo) || DEFAULT_REPO;
+    const path = (options && options.path) || FLAT_OBSERVE_ARCHIVE_PATH;
+    const maxAttempts = (options && options.maxAttempts) || 3;
+    let lastError = null;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        const current = await fetchJsonFile({
+          repo,
+          path,
+          token: options && options.token,
+        });
+        const base = normalizeFlatObserveArchive(
+          current.data || emptyFlatObserveArchive(),
+        );
+        let next = base;
+        if (typeof options.mutate === "function") {
+          const result = options.mutate({
+            ...base,
+            sessions: Array.isArray(base.sessions) ? [...base.sessions] : [],
+          });
+          if (result && result.skipWrite) {
+            return {
+              state: normalizeFlatObserveArchive(result.state || base),
+              skipped: true,
+            };
+          }
+          next = normalizeFlatObserveArchive(
+            result && result.state ? result.state : result || base,
+          );
+        }
+        const nextData = {
+          ...next,
+          updatedAt: Date.now(),
+        };
+        await writeJsonFile({
+          repo,
+          path,
+          token: options && options.token,
+          data: nextData,
+          sha: current.sha,
+          message: options.message || "Update flat observe archive",
+        });
+        return { state: normalizeFlatObserveArchive(nextData), skipped: false };
+      } catch (error) {
+        lastError = error;
+        if (error.code !== "conflict") throw error;
+      }
+    }
+    throw lastError || new Error("保存平简观察归档失败");
+  }
+
+  /** 追加一轮会话；同 sessionAt 覆盖；保留最近 maxSessions 轮。 */
+  async function appendFlatObserveArchiveSession(session, options) {
+    const packed = normalizeFlatObserveArchiveSession(session);
+    if (!packed) {
+      return { state: emptyFlatObserveArchive(), skipped: true, kept: 0 };
+    }
+    const result = await patchFlatObserveArchive({
+      ...(options || {}),
+      message:
+        (options && options.message) ||
+        `Flat observe archive session ${packed.sessionAt}`,
+      mutate: (state) => {
+        const maxSessions =
+          Number(state.maxSessions) > 0
+            ? Number(state.maxSessions)
+            : FLAT_OBSERVE_ARCHIVE_MAX_SESSIONS;
+        const rest = (state.sessions || []).filter(
+          (row) => Number(row.sessionAt) !== packed.sessionAt,
+        );
+        const sessions = [packed, ...rest]
+          .sort((a, b) => b.sessionAt - a.sessionAt)
+          .slice(0, maxSessions);
+        return {
+          ...state,
+          minGain:
+            Number(state.minGain) > 0
+              ? Number(state.minGain)
+              : FLAT_OBSERVE_ARCHIVE_MIN_GAIN,
+          maxSessions,
+          sessions,
+        };
+      },
+    });
+    return { ...result, kept: packed.kept };
+  }
+
   function emptyFlatTrade() {
     return {
       quoteUsdt: 30,
@@ -6059,6 +6349,16 @@
     normalizeFlatObserve,
     loadFlatObserveRaw,
     patchFlatObserve,
+    FLAT_OBSERVE_ARCHIVE_PATH,
+    FLAT_OBSERVE_ARCHIVE_MIN_GAIN,
+    FLAT_OBSERVE_ARCHIVE_MAX_SESSIONS,
+    FLAT_OBSERVE_ARCHIVE_MAX_ENTRIES,
+    emptyFlatObserveArchive,
+    normalizeFlatObserveArchive,
+    buildFlatObserveArchiveSession,
+    loadFlatObserveArchiveRaw,
+    patchFlatObserveArchive,
+    appendFlatObserveArchiveSession,
     FLAT_TRADE_PATH,
     emptyFlatTrade,
     normalizeFlatTrade,

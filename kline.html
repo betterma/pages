@@ -2354,6 +2354,87 @@
         height: 16px;
         display: block;
       }
+      .nail-insight-btn {
+        display: none;
+        position: relative;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border: none;
+        border-radius: 8px;
+        background: var(--fill);
+        color: var(--secondary);
+        cursor: pointer;
+        flex: 0 0 auto;
+      }
+      body[data-flat-observe="1"] .nail-insight-btn {
+        display: inline-flex;
+      }
+      .nail-insight-btn:hover,
+      .nail-insight-btn[aria-pressed="true"] {
+        color: var(--label);
+        background: color-mix(in srgb, var(--fill) 70%, #c4a35a 22%);
+      }
+      .nail-insight-btn[aria-pressed="true"] {
+        color: #8a6a28;
+      }
+      .nail-insight-btn svg {
+        width: 15px;
+        height: 15px;
+        display: block;
+      }
+      .nail-insight-btn .nail-insight-badge {
+        position: absolute;
+        top: -3px;
+        right: -3px;
+        min-width: 14px;
+        height: 14px;
+        padding: 0 3px;
+        border-radius: 999px;
+        background: #2f8f6e;
+        color: #fff;
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 14px;
+        text-align: center;
+        pointer-events: none;
+      }
+      .nail-insight-btn .nail-insight-badge:empty,
+      .nail-insight-btn .nail-insight-badge[hidden] {
+        display: none;
+      }
+      .nail-flat-insight-bar {
+        margin: 0 10px 8px;
+        padding: 10px 12px;
+        border-radius: 12px;
+        border: 0.5px solid color-mix(in srgb, #c4a35a 35%, var(--separator));
+        background: color-mix(in srgb, #ffe9b8 28%, var(--elevated, var(--grouped)));
+        color: var(--label);
+        font-size: 12px;
+        line-height: 1.45;
+      }
+      .nail-flat-insight-bar[hidden] {
+        display: none !important;
+      }
+      .nail-flat-insight-bar strong {
+        display: block;
+        font-size: 13px;
+        margin-bottom: 4px;
+      }
+      .nail-flat-insight-bar ul {
+        margin: 0 0 6px;
+        padding-left: 1.1em;
+      }
+      .nail-flat-insight-bar li {
+        margin: 1px 0;
+        color: var(--secondary);
+      }
+      .nail-flat-insight-bar .nail-flat-insight-meta {
+        color: #8a6a28;
+        font-weight: 600;
+      }
       .nail-settings-popover {
         position: absolute;
         top: calc(100% - 2px);
@@ -10911,6 +10992,20 @@
                   <path d="M12 3.5v2.2M12 18.3v2.2M4.9 6.4l1.6 1.6M17.5 16l1.6 1.6M3.5 12h2.2M18.3 12h2.2M4.9 17.6l1.6-1.6M17.5 8l1.6-1.6" />
                 </svg>
               </button>
+              <button
+                type="button"
+                class="nail-insight-btn"
+                id="nailFlatInsightBtn"
+                title="弱规则：潜力筛选（约 15 分钟自动识别）"
+                aria-label="弱规则潜力筛选"
+                aria-pressed="false"
+                hidden
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M7 4h10a1 1 0 0 1 1 1v15l-6-3.2L6 20V5a1 1 0 0 1 1-1Z" />
+                </svg>
+                <span class="nail-insight-badge" id="nailFlatInsightBadge" hidden></span>
+              </button>
               <div
                 class="nail-digest-lights"
                 id="nailDigestLights"
@@ -11410,33 +11505,6 @@
                 </button>
               </div>
             </div>
-            <div class="nail-rising-row nail-sort-row">
-              <span title="仅本机：自动盯分栏用卡片还是雷达式列表">自动盯样式</span>
-              <div
-                class="mode-switch pin-sort-switch"
-                id="nailAutoPinViewSwitch"
-                role="group"
-                aria-label="自动盯样式"
-                title="卡片：现状大方块；列表：币名 / K线 / 24h（类似雷达）"
-              >
-                <button type="button" data-autopin-view="card">卡片</button>
-                <button type="button" data-autopin-view="list" class="is-active">列表</button>
-              </div>
-            </div>
-            <div class="nail-rising-row nail-sort-row">
-              <span title="仅本机：置顶分栏用卡片还是雷达式列表">置顶样式</span>
-              <div class="mode-switch pin-sort-switch" id="nailPinViewSwitch" role="group" aria-label="置顶样式" title="卡片：现状大方块；列表：币名 / K线 / 24h">
-                <button type="button" data-pin-view="card">卡片</button>
-                <button type="button" data-pin-view="list" class="is-active">列表</button>
-              </div>
-            </div>
-            <div class="nail-rising-row nail-sort-row">
-              <span title="仅本机：通知分栏用卡片还是雷达式列表">通知样式</span>
-              <div class="mode-switch pin-sort-switch" id="nailNoticeViewSwitch" role="group" aria-label="通知样式" title="卡片：现状大方块；列表：币名 / K线 / 24h">
-                <button type="button" data-notice-view="card">卡片</button>
-                <button type="button" data-notice-view="list" class="is-active">列表</button>
-              </div>
-            </div>
             <div class="nail-auto-refresh-block">
               <div class="nail-rising-row">
                 <div class="nail-auto-refresh-label">
@@ -11481,21 +11549,6 @@
                 title="开启后每 8 秒刷新钉子页「持有」段现价与未实现盈亏"
                 aria-label="持有区定时刷新"
               ></button>
-            </div>
-            <div class="nail-rising-row nail-sort-row">
-              <span title="仅钉子页：正常为现状；护眼去掉涨跌红绿与买卖红绿，K 线涨实心跌空心">换肤</span>
-              <div
-                class="mode-switch pin-sort-switch"
-                id="nailSkinSwitch"
-                role="group"
-                aria-label="钉子换肤"
-                title="正常：现状红绿；护眼：仅钉子页去行情色，K 线涨实心跌空心"
-              >
-                <button type="button" data-nail-skin="normal" class="is-active">
-                  正常
-                </button>
-                <button type="button" data-nail-skin="calm">护眼</button>
-              </div>
             </div>
             <div class="nail-rising-row">
               <div class="nail-auto-refresh-label">
@@ -11729,6 +11782,21 @@
             <button type="button" id="nailFormCancel">取消</button>
           </div>
         </form>
+        <div
+          class="nail-flat-insight-bar"
+          id="nailFlatInsightBar"
+          hidden
+        >
+          <strong>弱规则 · 潜力筛选</strong>
+          <ul>
+            <li>看好：约 1 小时缓抬连高；或急撤后站回进池价；或 1–3 小时延迟抬升</li>
+            <li>警惕：进池就很高，或急撤后继续阴跌 / 峰值回吐狠</li>
+            <li>仅供观察，不是买卖信号</li>
+          </ul>
+          <div class="nail-flat-insight-meta" id="nailFlatInsightBarMeta">
+            潜力筛选中
+          </div>
+        </div>
         <div
           class="nail-body pull-refresh-scroll"
           id="nailList"
@@ -12729,6 +12797,9 @@
         OVERLOOK_PATH: KLINE_PATHS.OVERLOOK_PATH || "watch-overlook.json",
         FLAT_OBSERVE_PATH:
           KLINE_PATHS.FLAT_OBSERVE_PATH || "watch-flat-observe.json",
+        FLAT_OBSERVE_ARCHIVE_PATH:
+          KLINE_PATHS.FLAT_OBSERVE_ARCHIVE_PATH ||
+          "watch-flat-observe-archive.json",
         FLAT_TRADE_PATH:
           KLINE_PATHS.FLAT_TRADE_PATH || "watch-flat-trade.json",
         NAIL_DAILY_RESET_PATH:
@@ -12905,41 +12976,24 @@
       let nailHeldRefreshBusy = false;
       /** 当前 8s 环进度起点；重绘时用负 delay 续上。 */
       let nailHeldCycleStartedAt = 0;
-      /** 钉子页换肤：normal 现状 / calm 护眼（去红绿，K 线实心/空心）。仅钉子页生效。 */
+      /** 钉子页换肤 / 分栏样式：固定值（设置项已下线）。 */
       const NAIL_SKIN_KEY = "kline-nail-skin-v1";
-      let nailSkinMode = "normal";
-      try {
-        const savedSkin = localStorage.getItem(NAIL_SKIN_KEY);
-        if (savedSkin === "calm" || savedSkin === "normal") {
-          nailSkinMode = savedSkin;
-        }
-      } catch (_) {
-        nailSkinMode = "normal";
-      }
-      /** 自动盯分栏展示：card 卡片 / list 雷达式列表（默认）；仅本机。 */
+      const nailSkinMode = "normal";
       const NAIL_AUTOPIN_VIEW_KEY = "kline-nail-autopin-view-v1";
-      let nailAutoPinViewMode = "list";
-      try {
-        const savedView = localStorage.getItem(NAIL_AUTOPIN_VIEW_KEY);
-        if (savedView === "list" || savedView === "card") {
-          nailAutoPinViewMode = savedView;
-        }
-      } catch (_) {
-        nailAutoPinViewMode = "list";
-      }
-      /** 置顶 / 通知分栏展示：card 卡片 / list 列表（默认）；仅本机。 */
+      const nailAutoPinViewMode = "list";
       const NAIL_PIN_VIEW_KEY = "kline-nail-pin-view-v1";
       const NAIL_NOTICE_VIEW_KEY = "kline-nail-notice-view-v1";
-      function readNailViewMode(key) {
-        try {
-          const saved = localStorage.getItem(key);
-          return saved === "list" || saved === "card" ? saved : "list";
-        } catch (_) {
-          return "list";
-        }
+      const nailPinViewMode = "list";
+      const nailNoticeViewMode = "list";
+      try {
+        // 清掉旧本机偏好，避免以后误读
+        localStorage.removeItem(NAIL_SKIN_KEY);
+        localStorage.removeItem(NAIL_AUTOPIN_VIEW_KEY);
+        localStorage.removeItem(NAIL_PIN_VIEW_KEY);
+        localStorage.removeItem(NAIL_NOTICE_VIEW_KEY);
+      } catch (_) {
+        /* ignore */
       }
-      let nailPinViewMode = readNailViewMode(NAIL_PIN_VIEW_KEY);
-      let nailNoticeViewMode = readNailViewMode(NAIL_NOTICE_VIEW_KEY);
       /** 置顶分栏是否显示「持有」分段（含盈亏）；仅本机。默认开。 */
       const NAIL_SHOW_HELD_KEY = "kline-nail-show-held-v1";
       let nailShowHeldSection = true;
@@ -13090,12 +13144,330 @@
         } catch (_) {
           /* ignore */
         }
-        if (!nailFlatObserveMode) flatObserveStickyShown.clear();
+        if (!nailFlatObserveMode) {
+          flatObserveStickyShown.clear();
+          nailFlatInsightFilterOn = false;
+          stopFlatObserveInsightTimer();
+        }
         syncNailFlatObserveModeUi();
+        syncNailFlatInsightUi();
+        if (nailFlatObserveMode) {
+          refreshFlatObserveInsights();
+          startFlatObserveInsightTimer();
+        }
         if (typeof renderNailDrawer === "function") renderNailDrawer();
         else if (typeof paintNailKlines === "function") {
           void paintNailKlines();
         }
+      }
+
+      /** 弱规则识别：potential / trap / thin / neutral；15m 定时 + 筛选主列表。 */
+      const FLAT_OBSERVE_INSIGHT_MS = 15 * 60 * 1000;
+      let nailFlatInsightFilterOn = false;
+      let flatObserveInsightBySymbol = Object.create(null);
+      let flatObserveInsightAt = 0;
+      let flatObserveInsightTimer = null;
+
+      function flatObserveInsightOf(symbol) {
+        const key = String(symbol || "")
+          .trim()
+          .toUpperCase();
+        return key ? flatObserveInsightBySymbol[key] || null : null;
+      }
+
+      function scoreFlatObserveInsight(symbol) {
+        const key = String(symbol || "")
+          .trim()
+          .toUpperCase();
+        if (!key) return null;
+        const entry =
+          flatObserveState &&
+          flatObserveState.entries &&
+          flatObserveState.entries[key];
+        if (!entry) return null;
+        const samples =
+          typeof flatObserveDisplaySamples === "function"
+            ? flatObserveDisplaySamples(entry, key)
+            : Array.isArray(entry.samples)
+              ? entry.samples
+              : [];
+        const gains = samples
+          .map((s) => Number(s && s.gain))
+          .filter((g) => Number.isFinite(g));
+        const enterRaw = Number(entry.enterGain);
+        const enter = Number.isFinite(enterRaw) ? enterRaw : gains[0];
+        if (gains.length < 3) {
+          return {
+            symbol: key,
+            tag: "thin",
+            reasons: ["采样不足（需≥3个15m点）"],
+            enterGain: Number.isFinite(enter) ? enter : null,
+            lastGain: gains.length ? gains[gains.length - 1] : null,
+            maxGain: gains.length ? Math.max(...gains) : null,
+          };
+        }
+        const earlyN = Math.min(4, gains.length);
+        const early = gains.slice(0, earlyN);
+        let earlyHH = 0;
+        let prev = -Infinity;
+        for (let i = 0; i < early.length; i += 1) {
+          if (early[i] > prev) {
+            earlyHH += 1;
+            prev = early[i];
+          } else break;
+        }
+        const earlyMax = Math.max(...early);
+        const earlyMin = Math.min(...early);
+        const earlyEnd = early[early.length - 1];
+        const earlyPull =
+          earlyMax > 0 ? Math.max(0, (earlyMax - earlyEnd) / earlyMax) : 0;
+        const maxGain = Math.max(...gains);
+        const lastGain = gains[gains.length - 1];
+        const retain = maxGain > 0 ? lastGain / maxGain : 0;
+        // 延迟窗：约第5–12个15m点（进池后 ~1–3小时）
+        const delayEnd = Math.min(12, gains.length);
+        const delaySlice =
+          gains.length > earlyN ? gains.slice(earlyN, delayEnd) : [];
+        const delayMax = delaySlice.length ? Math.max(...delaySlice) : -Infinity;
+        const delayLast = delaySlice.length
+          ? delaySlice[delaySlice.length - 1]
+          : null;
+        let delayHH = 0;
+        if (delaySlice.length) {
+          let p = earlyEnd;
+          for (let i = 0; i < delaySlice.length; i += 1) {
+            if (delaySlice[i] > p) {
+              delayHH += 1;
+              p = delaySlice[i];
+            } else if (delaySlice[i] < p * 0.98) {
+              break;
+            }
+          }
+        }
+        // PORTAL：急撤后是否回到进池水位 / 初段高点附近
+        const sharpDump = earlyPull >= 0.5 && earlyMax >= 0.1;
+        let dumpRepaired = false;
+        let dumpRepairing = false;
+        if (sharpDump && Number.isFinite(enter)) {
+          if (lastGain >= enter * 0.98 || lastGain >= earlyMax * 0.9) {
+            dumpRepaired = true;
+          } else if (
+            lastGain > earlyEnd &&
+            lastGain >= Math.max(enter * 0.55, earlyMin)
+          ) {
+            dumpRepairing = true;
+          }
+        }
+        // INIT/APE：初段偏弱，但延迟窗抬升并站回进池价
+        const earlyWeak =
+          earlyHH <= 1 ||
+          (earlyEnd < early[0] && earlyEnd <= earlyMax * 0.85);
+        const delayedLift =
+          delaySlice.length >= 2 &&
+          Number.isFinite(enter) &&
+          enter < 0.15 &&
+          earlyWeak &&
+          delayMax > earlyMax &&
+          Number.isFinite(delayLast) &&
+          delayLast >= enter &&
+          (delayHH >= 2 || delayMax >= enter * 1.05);
+
+        const reasons = [];
+        let trapScore = 0;
+        let potScore = 0;
+        if (Number.isFinite(enter) && enter >= 0.2) {
+          trapScore += 3;
+          reasons.push(`进池偏高 ${(enter * 100).toFixed(1)}%`);
+        } else if (Number.isFinite(enter) && enter >= 0.15) {
+          trapScore += 1;
+          reasons.push(`进池偏冲 ${(enter * 100).toFixed(1)}%`);
+        }
+        if (sharpDump) {
+          if (dumpRepaired) {
+            potScore += 2;
+            reasons.push("急撤已修复");
+          } else if (dumpRepairing) {
+            trapScore += 1;
+            reasons.push(`急撤修复中 ${(earlyPull * 100).toFixed(0)}%`);
+          } else {
+            trapScore += 2;
+            reasons.push(`初段急撤 ${(earlyPull * 100).toFixed(0)}%`);
+          }
+        }
+        if (maxGain >= 0.15 && retain < 0.35 && !dumpRepaired) {
+          trapScore += 2;
+          reasons.push(`峰值回吐狠 retain=${retain.toFixed(2)}`);
+        }
+        if (
+          earlyHH >= 3 &&
+          earlyPull <= 0.15 &&
+          !(Number.isFinite(enter) && enter >= 0.15)
+        ) {
+          potScore += 3;
+          reasons.push(`前${earlyN}点连高×${earlyHH}`);
+        } else if (
+          earlyHH >= 2 &&
+          earlyPull <= 0.12 &&
+          Number.isFinite(enter) &&
+          enter < 0.12 &&
+          lastGain >= enter
+        ) {
+          potScore += 2;
+          reasons.push(`缓抬连高×${earlyHH}`);
+        }
+        if (delayedLift) {
+          potScore += 2;
+          reasons.push(
+            `延迟抬升(${earlyN + 1}-${delayEnd}点)高=${(delayMax * 100).toFixed(1)}%`,
+          );
+        }
+        if (potScore >= 2 && (earlyPull <= 0.1 || dumpRepaired || delayedLift)) {
+          potScore += 1;
+        }
+        let tag = "neutral";
+        if (trapScore >= 3 && trapScore >= potScore) tag = "trap";
+        else if (potScore >= 2 && potScore > trapScore) tag = "potential";
+        else if (trapScore >= 2 && potScore <= 1) tag = "trap";
+        else if (!reasons.length) reasons.push("信号不强");
+        return {
+          symbol: key,
+          tag,
+          reasons: reasons.slice(0, 3),
+          enterGain: Number.isFinite(enter) ? enter : null,
+          lastGain,
+          maxGain,
+          earlyHH,
+          earlyPull,
+          retain,
+          dumpRepaired,
+          delayedLift,
+        };
+      }
+
+      function refreshFlatObserveInsights() {
+        const next = Object.create(null);
+        let potentialN = 0;
+        let trapN = 0;
+        if (nailFlatObserveMode && flatObserveHasSession()) {
+          flatObserveEntrySymbols().forEach((key) => {
+            const row = scoreFlatObserveInsight(key);
+            if (!row) return;
+            next[key] = row;
+            if (row.tag === "potential") potentialN += 1;
+            else if (row.tag === "trap") trapN += 1;
+          });
+        }
+        flatObserveInsightBySymbol = next;
+        flatObserveInsightAt = Date.now();
+        syncNailFlatInsightUi();
+        return { potentialN, trapN, total: Object.keys(next).length };
+      }
+
+      function syncNailFlatInsightUi() {
+        const btn = document.getElementById("nailFlatInsightBtn");
+        const badge = document.getElementById("nailFlatInsightBadge");
+        const bar = document.getElementById("nailFlatInsightBar");
+        const barMeta = document.getElementById("nailFlatInsightBarMeta");
+        const showBtn = !!nailFlatObserveMode;
+        if (btn) {
+          btn.hidden = !showBtn;
+          btn.setAttribute(
+            "aria-pressed",
+            nailFlatInsightFilterOn ? "true" : "false",
+          );
+          btn.title = nailFlatInsightFilterOn
+            ? "退出潜力筛选（弱规则）"
+            : "弱规则：潜力筛选（约 15 分钟自动识别）";
+        }
+        let potentialN = 0;
+        Object.keys(flatObserveInsightBySymbol || {}).forEach((key) => {
+          if (flatObserveInsightBySymbol[key].tag === "potential") {
+            potentialN += 1;
+          }
+        });
+        if (badge) {
+          if (showBtn && potentialN > 0) {
+            badge.hidden = false;
+            badge.textContent = String(potentialN);
+          } else {
+            badge.hidden = true;
+            badge.textContent = "";
+          }
+        }
+        const showBar = showBtn && nailFlatInsightFilterOn;
+        if (bar) bar.hidden = !showBar;
+        if (barMeta) {
+          const when = flatObserveInsightAt
+            ? new Date(flatObserveInsightAt).toLocaleTimeString("zh-CN", {
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: false,
+              })
+            : "--";
+          barMeta.textContent = `仅显示偏潜力 ${potentialN} 只 · 识别 ${when} · 再点书签退出`;
+        }
+        try {
+          document.body.setAttribute(
+            "data-flat-insight",
+            showBar ? "1" : "0",
+          );
+        } catch (_) {
+          /* ignore */
+        }
+      }
+
+      function setNailFlatInsightFilterOn(on) {
+        const next = !!on && !!nailFlatObserveMode;
+        if (next === nailFlatInsightFilterOn) {
+          syncNailFlatInsightUi();
+          return;
+        }
+        nailFlatInsightFilterOn = next;
+        if (next) refreshFlatObserveInsights();
+        else syncNailFlatInsightUi();
+        if (typeof renderNailDrawer === "function") renderNailDrawer();
+        else syncNailFlatInsightUi();
+      }
+
+      function stopFlatObserveInsightTimer() {
+        if (flatObserveInsightTimer) {
+          window.clearInterval(flatObserveInsightTimer);
+          flatObserveInsightTimer = null;
+        }
+      }
+
+      function startFlatObserveInsightTimer() {
+        stopFlatObserveInsightTimer();
+        if (!nailFlatObserveMode) return;
+        flatObserveInsightTimer = window.setInterval(() => {
+          if (!nailFlatObserveMode || document.visibilityState === "hidden") {
+            return;
+          }
+          const before = Object.keys(flatObserveInsightBySymbol || {})
+            .filter(
+              (k) =>
+                flatObserveInsightBySymbol[k] &&
+                flatObserveInsightBySymbol[k].tag === "potential",
+            )
+            .sort()
+            .join(",");
+          refreshFlatObserveInsights();
+          const after = Object.keys(flatObserveInsightBySymbol || {})
+            .filter(
+              (k) =>
+                flatObserveInsightBySymbol[k] &&
+                flatObserveInsightBySymbol[k].tag === "potential",
+            )
+            .sort()
+            .join(",");
+          if (
+            nailFlatInsightFilterOn &&
+            before !== after &&
+            typeof renderNailDrawer === "function"
+          ) {
+            renderNailDrawer();
+          }
+        }, FLAT_OBSERVE_INSIGHT_MS);
       }
       function flatObserveEnterGain() {
         const g = Number(
@@ -13283,34 +13655,11 @@
         }
       }
 
-      function setNailViewMode(which, mode) {
-        const next = mode === "list" ? "list" : "card";
-        if (which === "pin") {
-          if (next === nailPinViewMode) return;
-          nailPinViewMode = next;
-          try { localStorage.setItem(NAIL_PIN_VIEW_KEY, next); } catch (_) {}
-          renderNailDrawer();
-        } else {
-          if (next === nailNoticeViewMode) return;
-          nailNoticeViewMode = next;
-          try { localStorage.setItem(NAIL_NOTICE_VIEW_KEY, next); } catch (_) {}
-          renderNailNoticeList();
-          // 新 canvas 需重画（通知图按需绘制，不像置顶有自动 paint）
-          if (nailNoticeMode === "open" && typeof paintNailNoticeCharts === "function") {
-            requestAnimationFrame(() => { void paintNailNoticeCharts({ force: true }); });
-          }
-        }
-        syncNailViewSwitchUi();
+      function setNailViewMode() {
+        /* 置顶/通知样式已固定 list */
       }
       function syncNailViewSwitchUi() {
-        const pinHost = document.getElementById("nailPinViewSwitch");
-        if (pinHost) pinHost.querySelectorAll("[data-pin-view]").forEach((b) => {
-          b.classList.toggle("is-active", b.getAttribute("data-pin-view") === nailPinViewMode);
-        });
-        const noticeHost = document.getElementById("nailNoticeViewSwitch");
-        if (noticeHost) noticeHost.querySelectorAll("[data-notice-view]").forEach((b) => {
-          b.classList.toggle("is-active", b.getAttribute("data-notice-view") === nailNoticeViewMode);
-        });
+        /* 设置项已移除 */
       }
       const NAIL_AUTO_REFRESH_TOP_MS = 5000;
       const NAIL_AUTO_REFRESH_ALL_MS = 15000;
@@ -16847,31 +17196,11 @@
       }
 
       function syncNailAutoPinViewUi() {
-        const host = document.getElementById("nailAutoPinViewSwitch");
-        if (!host) return;
-        host.querySelectorAll("button[data-autopin-view]").forEach((btn) => {
-          const mode = btn.getAttribute("data-autopin-view");
-          btn.classList.toggle("is-active", mode === nailAutoPinViewMode);
-        });
+        /* 自动盯样式已固定 list */
       }
 
-      function setNailAutoPinViewMode(mode) {
-        const next = mode === "list" ? "list" : "card";
-        if (next === nailAutoPinViewMode) {
-          syncNailAutoPinViewUi();
-          return;
-        }
-        nailAutoPinViewMode = next;
-        try {
-          localStorage.setItem(NAIL_AUTOPIN_VIEW_KEY, nailAutoPinViewMode);
-        } catch (_) {
-          /* ignore */
-        }
-        syncNailAutoPinViewUi();
-        if (nailSegment === "autopin") {
-          renderNailAutoPinList();
-          void paintNailAutoPinCharts();
-        }
+      function setNailAutoPinViewMode() {
+        /* 自动盯样式已固定 list */
       }
 
       /** 设置里「当前窗口上涨」：置顶 / 通知 / 自动盯共用；持有币始终放行。 */
@@ -36431,6 +36760,7 @@
             const afterLayout = flatObserveLayoutSignature();
             const layoutChanged =
               !!opts.force || beforeLayout !== afterLayout;
+            refreshFlatObserveInsights();
             if (layoutChanged) {
               const sections = nailDrawerSectionParts(nailDrawerVisibleItems());
               if (
@@ -38061,6 +38391,10 @@
         // 观察曲线文案/末点跟现价走；无变化则跳过重画
         if (nailFlatObserveMode && typeof paintFlatObserveGainCharts === "function") {
           paintFlatObserveGainCharts();
+          // 只更新角标/弱规则标签，不因现价抖整表重筛
+          if (typeof refreshFlatObserveInsights === "function") {
+            refreshFlatObserveInsights();
+          }
         }
       }
 
@@ -38412,7 +38746,53 @@
             `Flat simplify nail notes x${toUpdate.length}`,
             { loadingText: `一键平简 ${toUpdate.length}…` },
           );
-          // 新一轮平简：清空观察区，从本刻起重新进池/采样
+          // 新一轮平简：先归档上轮签幅较好曲线，再清空观察区
+          let archivedN = 0;
+          if (
+            typeof WatchFavorites.buildFlatObserveArchiveSession ===
+              "function" &&
+            typeof WatchFavorites.appendFlatObserveArchiveSession === "function"
+          ) {
+            try {
+              // 尽量用磁盘最新一轮，避免页面态漏采样点
+              let prevObserve = flatObserveState;
+              if (typeof WatchFavorites.loadFlatObserveRaw === "function") {
+                try {
+                  const packed = await WatchFavorites.loadFlatObserveRaw({
+                    repo: CONFIG.GITHUB_REPO,
+                    path: CONFIG.FLAT_OBSERVE_PATH,
+                  });
+                  if (packed && packed.state) prevObserve = packed.state;
+                } catch (loadErr) {
+                  console.warn("archive: load observe failed", loadErr);
+                }
+              }
+              const snap = WatchFavorites.buildFlatObserveArchiveSession(
+                prevObserve,
+                {
+                  closedAt: noteAt,
+                  source: "flat-simplify",
+                  minGain:
+                    WatchFavorites.FLAT_OBSERVE_ARCHIVE_MIN_GAIN || 0.15,
+                },
+              );
+              if (snap && Number(snap.sessionAt) > 0) {
+                const saved =
+                  await WatchFavorites.appendFlatObserveArchiveSession(snap, {
+                    repo: CONFIG.GITHUB_REPO,
+                    path: CONFIG.FLAT_OBSERVE_ARCHIVE_PATH,
+                    message: `Flat observe archive @${snap.sessionAt}`,
+                  });
+                archivedN = Number(
+                  (saved && saved.kept) != null
+                    ? saved.kept
+                    : snap.kept || 0,
+                );
+              }
+            } catch (archiveError) {
+              console.warn("flat observe archive failed", archiveError);
+            }
+          }
           if (typeof WatchFavorites.patchFlatObserve === "function") {
             try {
               const cleared = await WatchFavorites.patchFlatObserve({
@@ -38441,6 +38821,7 @@
           if (missing.length) parts.push(`新补钉 ${missing.length}`);
           if (noPrice > 0) parts.push(`无现价掠过 ${noPrice}`);
           parts.push("观察区已重置");
+          if (archivedN > 0) parts.push(`归档优质曲线 ${archivedN}`);
           showToast(parts.join(" · "));
           if (typeof renderNailDrawer === "function") renderNailDrawer();
           else if (isNailDrawerOpen()) void paintNailKlines();
@@ -39382,6 +39763,18 @@
               }
             }
           }
+          // 书签潜力筛选：只留弱规则打成 potential 的
+          if (nailFlatInsightFilterOn) {
+            for (let i = flatObserve.length - 1; i >= 0; i -= 1) {
+              const key = String(
+                (flatObserve[i] && flatObserve[i].symbol) || "",
+              ).toUpperCase();
+              const hit = flatObserveInsightOf(key);
+              if (!(hit && hit.tag === "potential")) {
+                flatObserve.splice(i, 1);
+              }
+            }
+          }
           flatObserve.sort((a, b) => {
             const ka = String((a && a.symbol) || "").toUpperCase();
             const kb = String((b && b.symbol) || "").toUpperCase();
@@ -39514,7 +39907,9 @@
             ? [
                 {
                   id: "flat-observe",
-                  label: `平简观察${observeCountBit}${sessionBit}`,
+                  label: nailFlatInsightFilterOn
+                    ? `潜力筛选${observeCountBit}`
+                    : `平简观察${observeCountBit}${sessionBit}`,
                   className: "is-flat-observe",
                   items: flatObserve,
                   count: observeSectionPoolN,
@@ -39889,6 +40284,7 @@
         syncNailRisingFilterUi();
         syncNailSortUi();
         syncNailFlatObserveModeUi();
+        syncNailFlatInsightUi();
         const allItems = (Array.isArray(nailItems) ? nailItems : []).filter(
           (item) => nailBstockVisible(item && item.symbol),
         );
@@ -39920,10 +40316,17 @@
               nailSymbolIsHeld(item && item.symbol),
             ).length;
             const session = flatObserveHasSession();
+            const potN = Object.keys(flatObserveInsightBySymbol || {}).filter(
+              (k) =>
+                flatObserveInsightBySymbol[k] &&
+                flatObserveInsightBySymbol[k].tag === "potential",
+            ).length;
             meta.textContent = session
-              ? nailFlatObserveShowHidden
-                ? `观察段 ${sectionPoolN}/${sectionPoolN} · 持有 ${heldCount} · 点眼睛可收起`
-                : `观察段 ${showN}/${sectionPoolN}（≥${thrPct}%）· 持有 ${heldCount} · 点眼睛看隐藏`
+              ? nailFlatInsightFilterOn
+                ? `潜力筛选 ${potN} 只 · 持有 ${heldCount} · 再点书签退出`
+                : nailFlatObserveShowHidden
+                  ? `观察段 ${sectionPoolN}/${sectionPoolN} · 持有 ${heldCount} · 点眼睛可收起`
+                  : `观察段 ${showN}/${sectionPoolN}（≥${thrPct}%）· 持有 ${heldCount} · 点眼睛看隐藏`
               : `观察未开局 · 持有 ${heldCount} · 先一键平简`;
           } else {
             const pinnedCount = items.filter((item) => !!item.pinned).length;
@@ -40889,57 +41292,15 @@
       }
 
       function syncNailSkinUi() {
-        const root = document.getElementById("nailSkinSwitch");
-        if (!root) return;
-        root.querySelectorAll("button[data-nail-skin]").forEach((btn) => {
-          const mode = btn.getAttribute("data-nail-skin");
-          btn.classList.toggle("is-active", mode === nailSkinMode);
-        });
+        /* 换肤已固定 normal */
       }
 
       function repaintNailCalmCanvases() {
-        if (!isNailDrawerOpen()) return;
-        void paintNailKlines();
-        if (typeof paintNailAutoPinCharts === "function") {
-          void paintNailAutoPinCharts();
-        }
-        if (typeof paintNailRadarKlines === "function") {
-          void paintNailRadarKlines();
-        }
-        if (typeof renderNailNoticeList === "function") {
-          // 通知列表重渲会再拉 K；仅在通知分栏时值得做。
-          if (nailSegment === "notice") renderNailNoticeList();
-        }
-        const review = document.getElementById("nailPinReview");
-        if (
-          review &&
-          !review.hidden &&
-          typeof paintNailPinReviewKline === "function" &&
-          Array.isArray(nailPinReviewQueue) &&
-          nailPinReviewQueue[nailPinReviewIndex]
-        ) {
-          void paintNailPinReviewKline(
-            nailPinReviewQueue[nailPinReviewIndex],
-          );
-        }
+        /* 护眼已下线；保留空函数以免旧调用报错 */
       }
 
-      function setNailSkinMode(mode) {
-        const next = mode === "calm" ? "calm" : "normal";
-        if (next === nailSkinMode) {
-          syncNailSkinUi();
-          applyNailSkinAttr();
-          return;
-        }
-        nailSkinMode = next;
-        try {
-          localStorage.setItem(NAIL_SKIN_KEY, nailSkinMode);
-        } catch (_) {
-          /* ignore */
-        }
+      function setNailSkinMode() {
         applyNailSkinAttr();
-        syncNailSkinUi();
-        repaintNailCalmCanvases();
       }
 
       async function refreshNailVisibleTickers(limit) {
@@ -44953,6 +45314,21 @@
         nailFlatObserveModeSwitch.addEventListener("click", () => {
           setNailFlatObserveMode(!nailFlatObserveMode);
         });
+      }
+      const nailFlatInsightBtn = document.getElementById("nailFlatInsightBtn");
+      if (nailFlatInsightBtn) {
+        nailFlatInsightBtn.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!nailFlatObserveMode) return;
+          setNailSettingsOpen(false);
+          setNailFlatInsightFilterOn(!nailFlatInsightFilterOn);
+        });
+      }
+      syncNailFlatInsightUi();
+      if (nailFlatObserveMode) {
+        refreshFlatObserveInsights();
+        startFlatObserveInsightTimer();
       }
       const nailPinnedOnlySwitch = document.getElementById(
         "nailPinnedOnlySwitch",
