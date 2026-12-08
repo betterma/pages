@@ -10996,7 +10996,7 @@
                 type="button"
                 class="nail-insight-btn"
                 id="nailFlatInsightBtn"
-                title="弱规则：潜力筛选（约 15 分钟自动识别）"
+                title="弱规则：潜力筛选（云函数定时识别，开页可现价补算）"
                 aria-label="弱规则潜力筛选"
                 aria-pressed="false"
                 hidden
@@ -11794,7 +11794,7 @@
             <li>仅供观察，不是买卖信号</li>
           </ul>
           <div class="nail-flat-insight-meta" id="nailFlatInsightBarMeta">
-            潜力筛选中
+            潜力筛选中 · 识别由云函数定时写入
           </div>
         </div>
         <div
@@ -13147,13 +13147,11 @@
         if (!nailFlatObserveMode) {
           flatObserveStickyShown.clear();
           nailFlatInsightFilterOn = false;
-          stopFlatObserveInsightTimer();
         }
         syncNailFlatObserveModeUi();
         syncNailFlatInsightUi();
         if (nailFlatObserveMode) {
           refreshFlatObserveInsights();
-          startFlatObserveInsightTimer();
         }
         if (typeof renderNailDrawer === "function") renderNailDrawer();
         else if (typeof paintNailKlines === "function") {
@@ -13161,12 +13159,11 @@
         }
       }
 
-      /** 弱规则识别：potential / trap / thin / neutral；15m 定时 + 筛选主列表。 */
-      const FLAT_OBSERVE_INSIGHT_MS = 15 * 60 * 1000;
+      /** 弱规则识别：potential / trap / thin / neutral。
+       * 主源=云 notify/flat-observe 写入的 insights；页面打开时再用现价本地补算角标。 */
       let nailFlatInsightFilterOn = false;
       let flatObserveInsightBySymbol = Object.create(null);
       let flatObserveInsightAt = 0;
-      let flatObserveInsightTimer = null;
 
       function flatObserveInsightOf(symbol) {
         const key = String(symbol || "")
@@ -13344,7 +13341,30 @@
         };
       }
 
+      function applyFlatObserveInsightsFromCloud() {
+        const pack =
+          flatObserveState && flatObserveState.insights
+            ? flatObserveState.insights
+            : null;
+        const by =
+          pack && pack.bySymbol && typeof pack.bySymbol === "object"
+            ? pack.bySymbol
+            : null;
+        if (!by || !Object.keys(by).length) return false;
+        const next = Object.create(null);
+        Object.keys(by).forEach((key) => {
+          const row = by[key];
+          if (!row || !row.tag) return;
+          next[String(key).toUpperCase()] = row;
+        });
+        flatObserveInsightBySymbol = next;
+        flatObserveInsightAt = Number(pack.scoredAt) || Date.now();
+        return true;
+      }
+
       function refreshFlatObserveInsights() {
+        // 先吃云端落盘（关页也会更新）；再本地按现价补算，角标更跟手
+        applyFlatObserveInsightsFromCloud();
         const next = Object.create(null);
         let potentialN = 0;
         let trapN = 0;
@@ -13357,10 +13377,16 @@
             else if (row.tag === "trap") trapN += 1;
           });
         }
-        flatObserveInsightBySymbol = next;
-        flatObserveInsightAt = Date.now();
+        if (Object.keys(next).length) {
+          flatObserveInsightBySymbol = next;
+          flatObserveInsightAt = Date.now();
+        }
         syncNailFlatInsightUi();
-        return { potentialN, trapN, total: Object.keys(next).length };
+        return {
+          potentialN,
+          trapN,
+          total: Object.keys(flatObserveInsightBySymbol || {}).length,
+        };
       }
 
       function syncNailFlatInsightUi() {
@@ -13377,7 +13403,7 @@
           );
           btn.title = nailFlatInsightFilterOn
             ? "退出潜力筛选（弱规则）"
-            : "弱规则：潜力筛选（约 15 分钟自动识别）";
+            : "弱规则：潜力筛选（云端定时识别）";
         }
         let potentialN = 0;
         Object.keys(flatObserveInsightBySymbol || {}).forEach((key) => {
@@ -13429,46 +13455,6 @@
         else syncNailFlatInsightUi();
       }
 
-      function stopFlatObserveInsightTimer() {
-        if (flatObserveInsightTimer) {
-          window.clearInterval(flatObserveInsightTimer);
-          flatObserveInsightTimer = null;
-        }
-      }
-
-      function startFlatObserveInsightTimer() {
-        stopFlatObserveInsightTimer();
-        if (!nailFlatObserveMode) return;
-        flatObserveInsightTimer = window.setInterval(() => {
-          if (!nailFlatObserveMode || document.visibilityState === "hidden") {
-            return;
-          }
-          const before = Object.keys(flatObserveInsightBySymbol || {})
-            .filter(
-              (k) =>
-                flatObserveInsightBySymbol[k] &&
-                flatObserveInsightBySymbol[k].tag === "potential",
-            )
-            .sort()
-            .join(",");
-          refreshFlatObserveInsights();
-          const after = Object.keys(flatObserveInsightBySymbol || {})
-            .filter(
-              (k) =>
-                flatObserveInsightBySymbol[k] &&
-                flatObserveInsightBySymbol[k].tag === "potential",
-            )
-            .sort()
-            .join(",");
-          if (
-            nailFlatInsightFilterOn &&
-            before !== after &&
-            typeof renderNailDrawer === "function"
-          ) {
-            renderNailDrawer();
-          }
-        }, FLAT_OBSERVE_INSIGHT_MS);
-      }
       function flatObserveEnterGain() {
         const g = Number(
           WatchFavorites && WatchFavorites.FLAT_OBSERVE_ENTER_GAIN,
@@ -36760,11 +36746,30 @@
             const afterLayout = flatObserveLayoutSignature();
             const layoutChanged =
               !!opts.force || beforeLayout !== afterLayout;
+            const beforePot = Object.keys(flatObserveInsightBySymbol || {})
+              .filter(
+                (k) =>
+                  flatObserveInsightBySymbol[k] &&
+                  flatObserveInsightBySymbol[k].tag === "potential",
+              )
+              .sort()
+              .join(",");
             refreshFlatObserveInsights();
-            if (layoutChanged) {
+            const afterPot = Object.keys(flatObserveInsightBySymbol || {})
+              .filter(
+                (k) =>
+                  flatObserveInsightBySymbol[k] &&
+                  flatObserveInsightBySymbol[k].tag === "potential",
+              )
+              .sort()
+              .join(",");
+            const insightFilterDirty =
+              nailFlatInsightFilterOn && beforePot !== afterPot;
+            if (layoutChanged || insightFilterDirty) {
               const sections = nailDrawerSectionParts(nailDrawerVisibleItems());
               if (
                 opts.force ||
+                insightFilterDirty ||
                 nailListMissingVisibleCards(sections)
               ) {
                 if (typeof renderNailDrawer === "function") renderNailDrawer();
@@ -38805,6 +38810,12 @@
                   lastSampleAt: noteAt,
                   updatedAt: noteAt,
                   entries: {},
+                  insights: {
+                    scoredAt: 0,
+                    potentialN: 0,
+                    trapN: 0,
+                    bySymbol: {},
+                  },
                 }),
               });
               flatObserveState =
@@ -45328,7 +45339,6 @@
       syncNailFlatInsightUi();
       if (nailFlatObserveMode) {
         refreshFlatObserveInsights();
-        startFlatObserveInsightTimer();
       }
       const nailPinnedOnlySwitch = document.getElementById(
         "nailPinnedOnlySwitch",

@@ -2049,6 +2049,9 @@ async function main(event, context) {
       if (flatObserve.sampled) {
         sent.push(`flat-observe:~${flatObserve.sampled}`);
       }
+      if (Number(flatObserve.potentialN) > 0) {
+        sent.push(`flat-observe:pot=${flatObserve.potentialN}`);
+      }
       if (!flatObserve.entered && !flatObserve.sampled) {
         sent.push(`flat-observe:${flatObserve.entryCount || 0}`);
       }

@@ -3473,12 +3473,87 @@
     throw lastError || new Error("保存破点高失败");
   }
 
+  function emptyFlatObserveInsights() {
+    return {
+      scoredAt: 0,
+      potentialN: 0,
+      trapN: 0,
+      bySymbol: {},
+    };
+  }
+
   function emptyFlatObserve() {
     return {
       sessionAt: 0,
       lastSampleAt: 0,
       updatedAt: 0,
       entries: {},
+      insights: emptyFlatObserveInsights(),
+    };
+  }
+
+  function normalizeFlatObserveInsightRow(raw, symbolHint) {
+    if (!raw || typeof raw !== "object") return null;
+    const symbol = nailSymbolKey(raw.symbol || symbolHint);
+    if (!symbol) return null;
+    const tag = String(raw.tag || "");
+    if (!["potential", "trap", "thin", "neutral"].includes(tag)) return null;
+    const reasons = Array.isArray(raw.reasons)
+      ? raw.reasons
+          .map((x) => String(x || "").trim())
+          .filter(Boolean)
+          .slice(0, 4)
+      : [];
+    return {
+      symbol,
+      tag,
+      reasons,
+      enterGain: Number.isFinite(Number(raw.enterGain))
+        ? Number(raw.enterGain)
+        : null,
+      lastGain: Number.isFinite(Number(raw.lastGain))
+        ? Number(raw.lastGain)
+        : null,
+      maxGain: Number.isFinite(Number(raw.maxGain))
+        ? Number(raw.maxGain)
+        : null,
+      earlyHH: Number.isFinite(Number(raw.earlyHH))
+        ? Number(raw.earlyHH)
+        : null,
+      earlyPull: Number.isFinite(Number(raw.earlyPull))
+        ? Number(raw.earlyPull)
+        : null,
+      retain: Number.isFinite(Number(raw.retain)) ? Number(raw.retain) : null,
+      dumpRepaired: raw.dumpRepaired === true,
+      delayedLift: raw.delayedLift === true,
+    };
+  }
+
+  function normalizeFlatObserveInsights(raw) {
+    const empty = emptyFlatObserveInsights();
+    if (!raw || typeof raw !== "object") return empty;
+    const bySymbol = {};
+    const src =
+      raw.bySymbol &&
+      typeof raw.bySymbol === "object" &&
+      !Array.isArray(raw.bySymbol)
+        ? raw.bySymbol
+        : {};
+    Object.keys(src).forEach((key) => {
+      const row = normalizeFlatObserveInsightRow(src[key], key);
+      if (row) bySymbol[row.symbol] = row;
+    });
+    let potentialN = 0;
+    let trapN = 0;
+    Object.keys(bySymbol).forEach((key) => {
+      if (bySymbol[key].tag === "potential") potentialN += 1;
+      else if (bySymbol[key].tag === "trap") trapN += 1;
+    });
+    return {
+      scoredAt: Number(raw.scoredAt) || 0,
+      potentialN,
+      trapN,
+      bySymbol,
     };
   }
 
@@ -3538,6 +3613,7 @@
       lastSampleAt: Number(raw.lastSampleAt) || 0,
       updatedAt: Number(raw.updatedAt) || 0,
       entries,
+      insights: normalizeFlatObserveInsights(raw.insights),
     };
   }
 

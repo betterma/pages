@@ -5,6 +5,7 @@
  * - 一键平简后 sessionAt>0 才开始
  * - 每轮（约 5m）扫置顶分栏钉子：便签涨幅 ≥4.5% 进池（粘性）
  * - 每 15m 给池内币记一个签幅点（连曲线）
+ * - 每轮按弱规则给池内币打 potential/trap/thin/neutral，写入 insights（页关也更新）
  */
 
 const { loadJson, saveJson, fetchBinancePrices } = require('./github-wecom');
@@ -25,12 +26,22 @@ const ENABLED = !/^(0|false|off|no)$/i.test(
   String(process.env.FLAT_OBSERVE_ENABLED || '1'),
 );
 
+function emptyInsights() {
+  return {
+    scoredAt: 0,
+    potentialN: 0,
+    trapN: 0,
+    bySymbol: {},
+  };
+}
+
 function emptyState() {
   return {
     sessionAt: 0,
     lastSampleAt: 0,
     updatedAt: 0,
     entries: {},
+    insights: emptyInsights(),
   };
 }
 
@@ -112,6 +123,57 @@ function normalizeState(raw) {
     lastSampleAt: Number(raw.lastSampleAt) || 0,
     updatedAt: Number(raw.updatedAt) || 0,
     entries,
+    insights: normalizeInsights(raw.insights),
+  };
+}
+
+function normalizeInsightRow(raw, symbolHint) {
+  if (!raw || typeof raw !== 'object') return null;
+  const symbol = normalizeSymbol(raw.symbol || symbolHint);
+  if (!symbol) return null;
+  const tag = String(raw.tag || '');
+  if (!['potential', 'trap', 'thin', 'neutral'].includes(tag)) return null;
+  const reasons = Array.isArray(raw.reasons)
+    ? raw.reasons.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 4)
+    : [];
+  return {
+    symbol,
+    tag,
+    reasons,
+    enterGain: Number.isFinite(Number(raw.enterGain)) ? Number(raw.enterGain) : null,
+    lastGain: Number.isFinite(Number(raw.lastGain)) ? Number(raw.lastGain) : null,
+    maxGain: Number.isFinite(Number(raw.maxGain)) ? Number(raw.maxGain) : null,
+    earlyHH: Number.isFinite(Number(raw.earlyHH)) ? Number(raw.earlyHH) : null,
+    earlyPull: Number.isFinite(Number(raw.earlyPull)) ? Number(raw.earlyPull) : null,
+    retain: Number.isFinite(Number(raw.retain)) ? Number(raw.retain) : null,
+    dumpRepaired: raw.dumpRepaired === true,
+    delayedLift: raw.delayedLift === true,
+  };
+}
+
+function normalizeInsights(raw) {
+  const empty = emptyInsights();
+  if (!raw || typeof raw !== 'object') return empty;
+  const bySymbol = {};
+  const src =
+    raw.bySymbol && typeof raw.bySymbol === 'object' && !Array.isArray(raw.bySymbol)
+      ? raw.bySymbol
+      : {};
+  Object.keys(src).forEach((key) => {
+    const row = normalizeInsightRow(src[key], key);
+    if (row) bySymbol[row.symbol] = row;
+  });
+  let potentialN = 0;
+  let trapN = 0;
+  Object.keys(bySymbol).forEach((key) => {
+    if (bySymbol[key].tag === 'potential') potentialN += 1;
+    else if (bySymbol[key].tag === 'trap') trapN += 1;
+  });
+  return {
+    scoredAt: Number(raw.scoredAt) || 0,
+    potentialN,
+    trapN,
+    bySymbol,
   };
 }
 
@@ -120,6 +182,217 @@ function noteGain(spot, note) {
   const n = Number(note);
   if (!(s > 0) || !(n > 0)) return null;
   return s / n - 1;
+}
+
+/** 与页面弱规则对齐：急撤可修复 + 延迟抬升。liveGain 为现价签幅（不落盘）。 */
+function scoreEntryInsight(entry, liveGain) {
+  if (!entry || !entry.symbol) return null;
+  const samples = (Array.isArray(entry.samples) ? entry.samples : [])
+    .map(normalizeSample)
+    .filter(Boolean)
+    .sort((a, b) => a.at - b.at);
+  const gains = samples
+    .map((s) => Number(s.gain))
+    .filter((g) => Number.isFinite(g));
+  if (Number.isFinite(liveGain)) {
+    const last = gains[gains.length - 1];
+    if (!(Number.isFinite(last) && Math.abs(liveGain - last) < 0.0005)) {
+      gains.push(liveGain);
+    }
+  }
+  const enterRaw = Number(entry.enterGain);
+  const enter = Number.isFinite(enterRaw) ? enterRaw : gains[0];
+  if (gains.length < 3) {
+    return {
+      symbol: entry.symbol,
+      tag: 'thin',
+      reasons: ['采样不足（需≥3个15m点）'],
+      enterGain: Number.isFinite(enter) ? enter : null,
+      lastGain: gains.length ? gains[gains.length - 1] : null,
+      maxGain: gains.length ? Math.max(...gains) : null,
+      earlyHH: null,
+      earlyPull: null,
+      retain: null,
+      dumpRepaired: false,
+      delayedLift: false,
+    };
+  }
+  const earlyN = Math.min(4, gains.length);
+  const early = gains.slice(0, earlyN);
+  let earlyHH = 0;
+  let prev = -Infinity;
+  for (let i = 0; i < early.length; i += 1) {
+    if (early[i] > prev) {
+      earlyHH += 1;
+      prev = early[i];
+    } else break;
+  }
+  const earlyMax = Math.max(...early);
+  const earlyMin = Math.min(...early);
+  const earlyEnd = early[early.length - 1];
+  const earlyPull =
+    earlyMax > 0 ? Math.max(0, (earlyMax - earlyEnd) / earlyMax) : 0;
+  const maxGain = Math.max(...gains);
+  const lastGain = gains[gains.length - 1];
+  const retain = maxGain > 0 ? lastGain / maxGain : 0;
+  const delayEnd = Math.min(12, gains.length);
+  const delaySlice =
+    gains.length > earlyN ? gains.slice(earlyN, delayEnd) : [];
+  const delayMax = delaySlice.length ? Math.max(...delaySlice) : -Infinity;
+  const delayLast = delaySlice.length
+    ? delaySlice[delaySlice.length - 1]
+    : null;
+  let delayHH = 0;
+  if (delaySlice.length) {
+    let p = earlyEnd;
+    for (let i = 0; i < delaySlice.length; i += 1) {
+      if (delaySlice[i] > p) {
+        delayHH += 1;
+        p = delaySlice[i];
+      } else if (delaySlice[i] < p * 0.98) {
+        break;
+      }
+    }
+  }
+  const sharpDump = earlyPull >= 0.5 && earlyMax >= 0.1;
+  let dumpRepaired = false;
+  let dumpRepairing = false;
+  if (sharpDump && Number.isFinite(enter)) {
+    if (lastGain >= enter * 0.98 || lastGain >= earlyMax * 0.9) {
+      dumpRepaired = true;
+    } else if (
+      lastGain > earlyEnd &&
+      lastGain >= Math.max(enter * 0.55, earlyMin)
+    ) {
+      dumpRepairing = true;
+    }
+  }
+  const earlyWeak =
+    earlyHH <= 1 ||
+    (earlyEnd < early[0] && earlyEnd <= earlyMax * 0.85);
+  const delayedLift =
+    delaySlice.length >= 2 &&
+    Number.isFinite(enter) &&
+    enter < 0.15 &&
+    earlyWeak &&
+    delayMax > earlyMax &&
+    Number.isFinite(delayLast) &&
+    delayLast >= enter &&
+    (delayHH >= 2 || delayMax >= enter * 1.05);
+
+  const reasons = [];
+  let trapScore = 0;
+  let potScore = 0;
+  if (Number.isFinite(enter) && enter >= 0.2) {
+    trapScore += 3;
+    reasons.push(`进池偏高 ${(enter * 100).toFixed(1)}%`);
+  } else if (Number.isFinite(enter) && enter >= 0.15) {
+    trapScore += 1;
+    reasons.push(`进池偏冲 ${(enter * 100).toFixed(1)}%`);
+  }
+  if (sharpDump) {
+    if (dumpRepaired) {
+      potScore += 2;
+      reasons.push('急撤已修复');
+    } else if (dumpRepairing) {
+      trapScore += 1;
+      reasons.push(`急撤修复中 ${(earlyPull * 100).toFixed(0)}%`);
+    } else {
+      trapScore += 2;
+      reasons.push(`初段急撤 ${(earlyPull * 100).toFixed(0)}%`);
+    }
+  }
+  if (maxGain >= 0.15 && retain < 0.35 && !dumpRepaired) {
+    trapScore += 2;
+    reasons.push(`峰值回吐狠 retain=${retain.toFixed(2)}`);
+  }
+  if (
+    earlyHH >= 3 &&
+    earlyPull <= 0.15 &&
+    !(Number.isFinite(enter) && enter >= 0.15)
+  ) {
+    potScore += 3;
+    reasons.push(`前${earlyN}点连高×${earlyHH}`);
+  } else if (
+    earlyHH >= 2 &&
+    earlyPull <= 0.12 &&
+    Number.isFinite(enter) &&
+    enter < 0.12 &&
+    lastGain >= enter
+  ) {
+    potScore += 2;
+    reasons.push(`缓抬连高×${earlyHH}`);
+  }
+  if (delayedLift) {
+    potScore += 2;
+    reasons.push(
+      `延迟抬升(${earlyN + 1}-${delayEnd}点)高=${(delayMax * 100).toFixed(1)}%`,
+    );
+  }
+  if (potScore >= 2 && (earlyPull <= 0.1 || dumpRepaired || delayedLift)) {
+    potScore += 1;
+  }
+  let tag = 'neutral';
+  if (trapScore >= 3 && trapScore >= potScore) tag = 'trap';
+  else if (potScore >= 2 && potScore > trapScore) tag = 'potential';
+  else if (trapScore >= 2 && potScore <= 1) tag = 'trap';
+  else if (!reasons.length) reasons.push('信号不强');
+  return {
+    symbol: entry.symbol,
+    tag,
+    reasons: reasons.slice(0, 3),
+    enterGain: Number.isFinite(enter) ? enter : null,
+    lastGain,
+    maxGain,
+    earlyHH,
+    earlyPull,
+    retain,
+    dumpRepaired,
+    delayedLift,
+  };
+}
+
+function buildInsights(entries, prices, nailBySymbol) {
+  const bySymbol = {};
+  let potentialN = 0;
+  let trapN = 0;
+  Object.keys(entries || {}).forEach((symbol) => {
+    const row = entries[symbol];
+    if (!row) return;
+    const nail = nailBySymbol && nailBySymbol.get(symbol);
+    const note =
+      parseNotePrice(nail && nail.note) ||
+      (row.note > 0 ? row.note : null);
+    const spot = Number(prices && prices[symbol]);
+    const liveGain = noteGain(spot, note);
+    const scored = scoreEntryInsight(row, liveGain);
+    if (!scored) return;
+    bySymbol[symbol] = scored;
+    if (scored.tag === 'potential') potentialN += 1;
+    else if (scored.tag === 'trap') trapN += 1;
+  });
+  return {
+    scoredAt: Date.now(),
+    potentialN,
+    trapN,
+    bySymbol,
+  };
+}
+
+function insightsSignature(pack) {
+  const rows = [];
+  const by = (pack && pack.bySymbol) || {};
+  Object.keys(by)
+    .sort()
+    .forEach((key) => {
+      const row = by[key];
+      rows.push(
+        `${key}:${row.tag}:${(row.reasons || []).join('|')}:${
+          Number.isFinite(row.lastGain) ? row.lastGain.toFixed(4) : ''
+        }`,
+      );
+    });
+  return rows.join(';');
 }
 
 /**
@@ -267,6 +540,15 @@ async function runFlatObserve(options) {
   }
 
   result.entryCount = Object.keys(entries).length;
+
+  // 弱规则识别：每轮用现价末点打分（页关也写 JSON）
+  const insights = buildInsights(entries, prices, nailBySymbol);
+  result.potentialN = insights.potentialN;
+  result.trapN = insights.trapN;
+  const insightsChanged =
+    insightsSignature(insights) !== insightsSignature(state.insights);
+  if (insightsChanged) dirty = true;
+
   if (!dirty) {
     result.skipped = true;
     result.reason = 'no-change';
@@ -278,6 +560,7 @@ async function runFlatObserve(options) {
     lastSampleAt,
     updatedAt: Date.now(),
     entries,
+    insights,
   };
   let lastError = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -300,7 +583,7 @@ async function runFlatObserve(options) {
         FLAT_OBSERVE_PATH,
         next,
         latest.sha,
-        `Flat observe +${result.entered} ~${result.sampled}`,
+        `Flat observe +${result.entered} ~${result.sampled} pot=${insights.potentialN}`,
       );
       lastError = null;
       break;
@@ -324,5 +607,8 @@ module.exports = {
   SAMPLE_MS,
   emptyState,
   normalizeState,
+  normalizeInsights,
+  scoreEntryInsight,
+  buildInsights,
   runFlatObserve,
 };
