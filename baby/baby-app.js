@@ -94,6 +94,76 @@
     $("ageLine").innerHTML = `<span class="status-dot"></span>第 ${days} 天 · ${precise} · ${src}`;
   }
 
+  function pickEveningSummary() {
+    const evening = state.data && state.data.evening;
+    const summaries =
+      evening && evening.summaries && typeof evening.summaries === "object"
+        ? evening.summaries
+        : {};
+    const today = BabyStore.shanghaiDate();
+    if (summaries[today]) return summaries[today];
+    const keys = Object.keys(summaries).sort();
+    if (!keys.length) return null;
+    return summaries[keys[keys.length - 1]];
+  }
+
+  function formatPushTime(ms) {
+    if (!ms) return "";
+    return new Intl.DateTimeFormat("zh-CN", {
+      timeZone: "Asia/Shanghai",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(ms));
+  }
+
+  function renderEveningCard() {
+    const card = $("eveningCard");
+    const textEl = $("eveningText");
+    const metaEl = $("eveningMeta");
+    if (!card || !textEl || !metaEl || !state.data) return;
+
+    const birth = state.data.profile.birthDate;
+    const today = BabyStore.shanghaiDate();
+    const days = BabyStore.ageDaysOn(birth, today);
+    const ageText = BabyStore.ageLabelShort(days);
+    const cele = BabyStore.celebrationFlags(birth, today);
+    const item = pickEveningSummary();
+
+    textEl.textContent = ageText;
+
+    const bits = [];
+    if (days != null) bits.push(`第 ${days} 天`);
+    bits.push(today);
+    if (cele.labels.length) bits.push(cele.labels.join(" · "));
+    if (item) {
+      const isToday = item.date === today;
+      if (item.pushedAt) {
+        bits.push(
+          isToday
+            ? `已推送 ${formatPushTime(item.pushedAt)}`
+            : `${item.date} 已推送`,
+        );
+      } else if (item.pushError) {
+        bits.push(`推送失败：${item.pushError}`);
+      } else {
+        bits.push("今晚 22:00 后推送到企业微信");
+      }
+    } else {
+      bits.push("今晚 22:00 后推送到企业微信");
+    }
+    metaEl.textContent = bits.join(" · ");
+
+    card.classList.toggle("is-celebrate", !!cele.any);
+    card.setAttribute(
+      "aria-label",
+      cele.any
+        ? `晚间总结：${ageText}，今日${cele.labels.join("、")}`
+        : `晚间总结：${ageText}`,
+    );
+  }
+
   function getMonth(monthAge) {
     return state.data.months.find((m) => m.monthAge === monthAge) || null;
   }
@@ -469,6 +539,7 @@
     showPanel("overview");
     window.location.hash = "";
     renderAgeLine();
+    renderEveningCard();
     renderMonthCards();
     drawChart();
   }

@@ -43,7 +43,39 @@
       profile: { name: "葫芦宝", birthDate: "", sex: "male" },
       measurements: [],
       months: [],
+      evening: {
+        summaries: {},
+        lastSummaryDate: null,
+        lastRunAt: null,
+      },
       updatedAt: null,
+    };
+  }
+
+  function normalizeEvening(raw) {
+    const base = emptyData().evening;
+    if (!raw || typeof raw !== "object") return base;
+    const summaries =
+      raw.summaries && typeof raw.summaries === "object" ? raw.summaries : {};
+    const cleaned = {};
+    Object.keys(summaries).forEach((key) => {
+      const item = summaries[key];
+      if (!item || typeof item !== "object") return;
+      cleaned[key] = {
+        date: String(item.date || key),
+        ageLabel: item.ageLabel != null ? String(item.ageLabel) : "",
+        ageDays: Number.isFinite(Number(item.ageDays)) ? Number(item.ageDays) : null,
+        content: item.content != null ? String(item.content) : "",
+        narrative: item.narrative != null ? String(item.narrative) : "",
+        pushedAt: item.pushedAt || null,
+        pushError: item.pushError != null ? String(item.pushError) : null,
+        createdAt: item.createdAt || null,
+      };
+    });
+    return {
+      summaries: cleaned,
+      lastSummaryDate: raw.lastSummaryDate || null,
+      lastRunAt: raw.lastRunAt || null,
     };
   }
 
@@ -135,10 +167,86 @@
           .filter(Boolean)
           .sort((a, b) => a.monthAge - b.monthAge)
       : [];
+    base.evening = normalizeEvening(raw.evening);
     base.updatedAt = Number.isFinite(Number(raw.updatedAt))
       ? Number(raw.updatedAt)
       : null;
     return base;
+  }
+
+  function shanghaiDate(ms) {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date(ms || Date.now()));
+  }
+
+  /** Lunar month-day key via ICU Chinese calendar, e.g. "5-12". */
+  function lunarMd(isoDate) {
+    const raw = String(isoDate || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return "";
+    try {
+      const d = new Date(`${raw}T12:00:00+08:00`);
+      const parts = new Intl.DateTimeFormat("en-u-ca-chinese", {
+        timeZone: "Asia/Shanghai",
+        month: "numeric",
+        day: "numeric",
+      }).formatToParts(d);
+      const map = {};
+      parts.forEach((p) => {
+        if (p.type !== "literal") map[p.type] = p.value;
+      });
+      if (!map.month || !map.day) return "";
+      return `${Number(map.month)}-${Number(map.day)}`;
+    } catch (error) {
+      return "";
+    }
+  }
+
+  function ageLabelShort(days) {
+    if (days == null) return "月龄未知";
+    if (days < 0) return "未出生";
+    if (days === 0) return "出生当天";
+    const months = Math.floor(days / 30);
+    const rem = days % 30;
+    if (months <= 0) return `${days}天`;
+    if (rem === 0) return `${months}月整`;
+    return `${months}月${rem}天`;
+  }
+
+  /** Celebrate: full month / solar birthday / lunar birthday. */
+  function celebrationFlags(birthDate, onDate) {
+    const on = onDate || shanghaiDate();
+    const days = ageDaysOn(birthDate, on);
+    const flags = {
+      fullMonth: false,
+      solarBirthday: false,
+      lunarBirthday: false,
+      any: false,
+      labels: [],
+    };
+    if (days == null || days < 0) return flags;
+    if (days > 0 && days % 30 === 0) {
+      flags.fullMonth = true;
+      flags.labels.push("整月");
+    }
+    const birth = String(birthDate || "").trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(birth)) {
+      if (birth.slice(5) === on.slice(5)) {
+        flags.solarBirthday = true;
+        flags.labels.push(days === 0 ? "出生日" : "阳历生日");
+      }
+      const birthLunar = lunarMd(birth);
+      const onLunar = lunarMd(on);
+      if (birthLunar && onLunar && birthLunar === onLunar) {
+        flags.lunarBirthday = true;
+        if (!flags.labels.includes("出生日")) flags.labels.push("农历生日");
+      }
+    }
+    flags.any = flags.fullMonth || flags.solarBirthday || flags.lunarBirthday;
+    return flags;
   }
 
   async function fetchJsonFile(options) {
@@ -431,5 +539,9 @@
     ageDaysOn,
     dateFromAgeDays,
     syncMeasurementsFromMonth,
+    shanghaiDate,
+    lunarMd,
+    ageLabelShort,
+    celebrationFlags,
   };
 })(typeof globalThis !== "undefined" ? globalThis : window);

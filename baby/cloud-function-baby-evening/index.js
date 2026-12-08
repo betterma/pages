@@ -1,11 +1,11 @@
 'use strict';
 
 /**
- * 宝宝日记定时事件函数（仅定时触发，无 HTTP）
+ * 葫芦宝晚间年龄推送（仅定时触发，无 HTTP）
  * Handler: index.handler
  * 必须整包上传本目录全部 .js
  */
-const babyChat = require('./baby-chat');
+const babyEvening = require('./baby-evening');
 
 function resolveMain(mod) {
   if (!mod) return null;
@@ -17,7 +17,7 @@ function resolveMain(mod) {
 
 exports.handler = async (event, context) => {
   console.log(
-    'baby-chat invoke',
+    'baby-evening invoke',
     JSON.stringify({
       keys: event && typeof event === 'object' ? Object.keys(event) : [],
       requestId: context && context.requestId,
@@ -27,12 +27,14 @@ exports.handler = async (event, context) => {
           : null,
     }),
   );
-  const run = resolveMain(babyChat);
+  const run = resolveMain(babyEvening);
   if (typeof run !== 'function') {
     const keys =
-      babyChat && typeof babyChat === 'object' ? Object.keys(babyChat) : [];
+      babyEvening && typeof babyEvening === 'object'
+        ? Object.keys(babyEvening)
+        : [];
     throw new TypeError(
-      `baby-chat.main is not a function. 请整包上传 cloud-function-baby-chat。exports=[${keys.join(',')}]`,
+      `baby-evening.main is not a function. 请整包上传 cloud-function-baby-evening。exports=[${keys.join(',')}]`,
     );
   }
   return run(event, context);
