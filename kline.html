@@ -7039,9 +7039,10 @@
         box-shadow: 0 0 0 1px
           color-mix(in srgb, var(--accent, #2f8f6e) 35%, transparent);
       }
-      /* 观察区卡片当「尺子」：背景大数字按卡片宽度自适应，放大也不裁字。
-         只圈观察区卡片，别把整页所有卡片都变成 containment 上下文。 */
-      article.nail-kcard[data-nail-in-section="flat-observe"] {
+      /* 观察模式：观察段 / 持有段卡片当「尺子」——背景签幅大数字按卡片宽度自适应。
+         只圈这两类卡片，别把整页所有卡片都变成 containment 上下文。 */
+      article.nail-kcard[data-nail-in-section="flat-observe"],
+      body[data-flat-observe="1"] article.nail-kcard[data-nail-in-section="held"] {
         container-type: inline-size;
       }
       /* 平简观察区：整张卡片背后一层很淡的大「当前签幅」数字。
@@ -39933,19 +39934,21 @@
               `<canvas class="nail-kline" data-kline="${symbol}"></canvas>`,
               veil,
               `</div>`,
-              nailFlatObserveMode && inSection === "flat-observe"
+              nailFlatObserveMode &&
+              (inSection === "flat-observe" || inSection === "held")
                 ? `<div class="nail-flat-gain-wrap"><canvas class="nail-flat-gain" data-flat-gain="${symbol}"></canvas></div><p class="nail-flat-gain-meta" data-flat-gain-meta="${symbol}"></p>`
                 : "",
               pnlHtml,
               noteHtml,
               check,
-              nailFlatObserveMode && inSection === "flat-observe"
+              nailFlatObserveMode &&
+              (inSection === "flat-observe" || inSection === "held")
                 ? `<span class="nail-flat-gain-watermark" data-flat-gain-wm="${symbol}" aria-hidden="true"></span>`
                 : "",
               `</article>`,
             ].join("");
         };
-        // 列表模式：一行一币；观察段额外一行签幅曲线（不改设置里的列表/卡片偏好）。
+        // 列表模式：一行一币；观察模式下观察段/持有段额外一行签幅曲线。
         const listMode = nailPinViewMode === "list";
         const rowHtml = (item, sectionId) => {
           const exited = Number(item.exitedAt) > 0;
@@ -40021,7 +40024,8 @@
             ? `<td class="nail-prow-ops"></td>`
             : `<td class="nail-prow-ops"><button type="button" class="nail-zoom" data-kline-zoom="${symbol}" title="放大 K 线">${KLINE_ZOOM_ICON_SVG}</button><button type="button" class="nail-del" data-nail-del="${symbol}" title="${isGuest ? "收起临时查看" : alwaysOrphan ? "取消常看（钉子已不在）" : "删除钉子"}">${delLabel}</button></td>`;
           const flatGainRow =
-            nailFlatObserveMode && inSection === "flat-observe"
+            nailFlatObserveMode &&
+            (inSection === "flat-observe" || inSection === "held")
               ? `<tr class="nail-prow-flat-gain"><td class="nail-prow-flat-gain-wm"><span class="nail-flat-gain-watermark" data-flat-gain-wm="${symbol}" aria-hidden="true"></span></td><td colspan="3"><div class="nail-flat-gain-wrap"><canvas class="nail-flat-gain" data-flat-gain="${symbol}"></canvas></div><p class="nail-flat-gain-meta" data-flat-gain-meta="${symbol}"></p></td></tr>`
               : "";
           return [
