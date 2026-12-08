@@ -11789,7 +11789,7 @@
         >
           <strong>弱规则 · 潜力筛选</strong>
           <ul>
-            <li>看好：缓抬连高 / 急撤修复 / 延迟抬升，且现签幅仍站得住</li>
+            <li>看好：缓抬连高 / 急撤修复 / 延迟抬升 / 晚段抬头，且现签幅仍站得住</li>
             <li>失效：进池超约 6 小时且近窗未抬；或峰值回吐狠</li>
             <li>仅供观察，不是买卖信号</li>
           </ul>
@@ -13293,6 +13293,29 @@
         );
         const liveOk = Number.isFinite(lastGain) && lastGain >= liveFloor;
         const hardDump = maxGain >= 0.15 && retain < 0.35 && !dumpRepaired;
+        const INSIGHT_LATE_MS = 3.5 * 60 * 60 * 1000;
+        const lateEnough = ageMs >= INSIGHT_LATE_MS || gains.length > delayEnd;
+        const midEnd = Math.max(earlyN, gains.length - recent.length);
+        const midGains =
+          midEnd > earlyN ? gains.slice(earlyN, midEnd) : [];
+        const midMin = midGains.length ? Math.min(...midGains) : null;
+        const hadMidDip =
+          earlyWeak &&
+          ((Number.isFinite(midMin) &&
+            Number.isFinite(enter) &&
+            midMin < enter * 0.85) ||
+            (Number.isFinite(earlyEnd) &&
+              Number.isFinite(enter) &&
+              earlyEnd < enter * 0.85));
+        const lateLift =
+          lateEnough &&
+          hadMidDip &&
+          recentLift &&
+          Number.isFinite(enter) &&
+          enter < 0.15 &&
+          Number.isFinite(lastGain) &&
+          lastGain >= enter &&
+          lastGain > earlyMax;
 
         const reasons = [];
         let trapScore = 0;
@@ -13350,10 +13373,14 @@
         } else if (stale && !recentLift && !hardDump) {
           reasons.push("进池过久且近窗未抬");
         }
+        if (lateLift && !hardDump) {
+          potScore += 2;
+          reasons.push(`晚段抬头 现=${(lastGain * 100).toFixed(1)}%`);
+        }
         if (
           potScore >= 2 &&
           !hardDump &&
-          (earlyPull <= 0.1 || dumpRepaired || delayedLift)
+          (earlyPull <= 0.1 || dumpRepaired || delayedLift || lateLift)
         ) {
           potScore += 1;
         }
@@ -13384,6 +13411,7 @@
           retain,
           dumpRepaired,
           delayedLift,
+          lateLift,
         };
       }
 

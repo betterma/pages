@@ -3526,6 +3526,7 @@
       retain: Number.isFinite(Number(raw.retain)) ? Number(raw.retain) : null,
       dumpRepaired: raw.dumpRepaired === true,
       delayedLift: raw.delayedLift === true,
+      lateLift: raw.lateLift === true,
     };
   }
 

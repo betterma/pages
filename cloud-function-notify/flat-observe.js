@@ -148,6 +148,7 @@ function normalizeInsightRow(raw, symbolHint) {
     retain: Number.isFinite(Number(raw.retain)) ? Number(raw.retain) : null,
     dumpRepaired: raw.dumpRepaired === true,
     delayedLift: raw.delayedLift === true,
+    lateLift: raw.lateLift === true,
   };
 }
 
@@ -186,6 +187,8 @@ function noteGain(spot, note) {
 
 /** 进池超过此时长后，初段/延迟抬升失效，除非近窗仍在抬。 */
 const INSIGHT_STALE_MS = 6 * 60 * 60 * 1000;
+/** 晚段抬头：至少趴过此时长（或采样已过延迟窗）才认。 */
+const INSIGHT_LATE_MS = 3.5 * 60 * 60 * 1000;
 /** 现签幅至少维持在进池门槛附近，才允许标潜力。 */
 const INSIGHT_LIVE_FLOOR = ENTER_GAIN;
 
@@ -221,6 +224,7 @@ function scoreEntryInsight(entry, liveGain, nowMs) {
       retain: null,
       dumpRepaired: false,
       delayedLift: false,
+      lateLift: false,
     };
   }
   const earlyN = Math.min(4, gains.length);
@@ -310,6 +314,29 @@ function scoreEntryInsight(entry, liveGain, nowMs) {
   );
   const liveOk = Number.isFinite(lastGain) && lastGain >= liveFloor;
   const hardDump = maxGain >= 0.15 && retain < 0.35 && !dumpRepaired;
+  // INIT 类：趴过延迟窗后，近窗抬头并站回进池、越过初段高点
+  const lateEnough = ageMs >= INSIGHT_LATE_MS || gains.length > delayEnd;
+  const midEnd = Math.max(earlyN, gains.length - recent.length);
+  const midGains =
+    midEnd > earlyN ? gains.slice(earlyN, midEnd) : [];
+  const midMin = midGains.length ? Math.min(...midGains) : null;
+  const hadMidDip =
+    earlyWeak &&
+    ((Number.isFinite(midMin) &&
+      Number.isFinite(enter) &&
+      midMin < enter * 0.85) ||
+      (Number.isFinite(earlyEnd) &&
+        Number.isFinite(enter) &&
+        earlyEnd < enter * 0.85));
+  const lateLift =
+    lateEnough &&
+    hadMidDip &&
+    recentLift &&
+    Number.isFinite(enter) &&
+    enter < 0.15 &&
+    Number.isFinite(lastGain) &&
+    lastGain >= enter &&
+    lastGain > earlyMax;
 
   const reasons = [];
   let trapScore = 0;
@@ -368,10 +395,15 @@ function scoreEntryInsight(entry, liveGain, nowMs) {
   } else if (stale && !recentLift && !hardDump) {
     reasons.push('进池过久且近窗未抬');
   }
+  // 晚段抬头不依赖 earlySignalOk：本身要求 recentLift
+  if (lateLift && !hardDump) {
+    potScore += 2;
+    reasons.push(`晚段抬头 现=${(lastGain * 100).toFixed(1)}%`);
+  }
   if (
     potScore >= 2 &&
     !hardDump &&
-    (earlyPull <= 0.1 || dumpRepaired || delayedLift)
+    (earlyPull <= 0.1 || dumpRepaired || delayedLift || lateLift)
   ) {
     potScore += 1;
   }
@@ -404,6 +436,7 @@ function scoreEntryInsight(entry, liveGain, nowMs) {
     retain,
     dumpRepaired,
     delayedLift,
+    lateLift,
   };
 }
 
