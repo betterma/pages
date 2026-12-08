@@ -184,9 +184,15 @@ function noteGain(spot, note) {
   return s / n - 1;
 }
 
-/** 与页面弱规则对齐：急撤可修复 + 延迟抬升。liveGain 为现价签幅（不落盘）。 */
-function scoreEntryInsight(entry, liveGain) {
+/** 进池超过此时长后，初段/延迟抬升失效，除非近窗仍在抬。 */
+const INSIGHT_STALE_MS = 6 * 60 * 60 * 1000;
+/** 现签幅至少维持在进池门槛附近，才允许标潜力。 */
+const INSIGHT_LIVE_FLOOR = ENTER_GAIN;
+
+/** 与页面弱规则对齐：急撤可修复 + 延迟抬升 + 现况/时效收紧。 */
+function scoreEntryInsight(entry, liveGain, nowMs) {
   if (!entry || !entry.symbol) return null;
+  const now = Number(nowMs) || Date.now();
   const samples = (Array.isArray(entry.samples) ? entry.samples : [])
     .map(normalizeSample)
     .filter(Boolean)
@@ -280,6 +286,31 @@ function scoreEntryInsight(entry, liveGain) {
     delayLast >= enter &&
     (delayHH >= 2 || delayMax >= enter * 1.05);
 
+  const enteredAt = Number(entry.enteredAt) || 0;
+  const ageMs = enteredAt > 0 ? Math.max(0, now - enteredAt) : 0;
+  const stale = ageMs >= INSIGHT_STALE_MS;
+  const recent = gains.slice(-Math.min(4, gains.length));
+  let recentHH = 0;
+  let recentPrev = -Infinity;
+  for (let i = 0; i < recent.length; i += 1) {
+    if (recent[i] > recentPrev) {
+      recentHH += 1;
+      recentPrev = recent[i];
+    } else break;
+  }
+  const recentLift =
+    recentHH >= 3 ||
+    (recent.length >= 2 &&
+      recent[recent.length - 1] >
+        Math.max(...recent.slice(0, -1)) + 0.005);
+  const earlySignalOk = !stale || recentLift;
+  const liveFloor = Math.max(
+    INSIGHT_LIVE_FLOOR,
+    Number.isFinite(enter) ? enter * 0.95 : INSIGHT_LIVE_FLOOR,
+  );
+  const liveOk = Number.isFinite(lastGain) && lastGain >= liveFloor;
+  const hardDump = maxGain >= 0.15 && retain < 0.35 && !dumpRepaired;
+
   const reasons = [];
   let trapScore = 0;
   let potScore = 0;
@@ -292,8 +323,10 @@ function scoreEntryInsight(entry, liveGain) {
   }
   if (sharpDump) {
     if (dumpRepaired) {
-      potScore += 2;
-      reasons.push('急撤已修复');
+      if (earlySignalOk) {
+        potScore += 2;
+        reasons.push('急撤已修复');
+      }
     } else if (dumpRepairing) {
       trapScore += 1;
       reasons.push(`急撤修复中 ${(earlyPull * 100).toFixed(0)}%`);
@@ -302,41 +335,63 @@ function scoreEntryInsight(entry, liveGain) {
       reasons.push(`初段急撤 ${(earlyPull * 100).toFixed(0)}%`);
     }
   }
-  if (maxGain >= 0.15 && retain < 0.35 && !dumpRepaired) {
-    trapScore += 2;
+  if (hardDump) {
+    // 回吐优先：禁止再标潜力
+    trapScore = Math.max(trapScore, 3);
+    potScore = 0;
     reasons.push(`峰值回吐狠 retain=${retain.toFixed(2)}`);
   }
+  if (earlySignalOk && !hardDump) {
+    if (
+      earlyHH >= 3 &&
+      earlyPull <= 0.15 &&
+      !(Number.isFinite(enter) && enter >= 0.15)
+    ) {
+      potScore += 3;
+      reasons.push(`前${earlyN}点连高×${earlyHH}`);
+    } else if (
+      earlyHH >= 2 &&
+      earlyPull <= 0.12 &&
+      Number.isFinite(enter) &&
+      enter < 0.12 &&
+      lastGain >= enter
+    ) {
+      potScore += 2;
+      reasons.push(`缓抬连高×${earlyHH}`);
+    }
+    if (delayedLift) {
+      potScore += 2;
+      reasons.push(
+        `延迟抬升(${earlyN + 1}-${delayEnd}点)高=${(delayMax * 100).toFixed(1)}%`,
+      );
+    }
+  } else if (stale && !recentLift && !hardDump) {
+    reasons.push('进池过久且近窗未抬');
+  }
   if (
-    earlyHH >= 3 &&
-    earlyPull <= 0.15 &&
-    !(Number.isFinite(enter) && enter >= 0.15)
+    potScore >= 2 &&
+    !hardDump &&
+    (earlyPull <= 0.1 || dumpRepaired || delayedLift)
   ) {
-    potScore += 3;
-    reasons.push(`前${earlyN}点连高×${earlyHH}`);
-  } else if (
-    earlyHH >= 2 &&
-    earlyPull <= 0.12 &&
-    Number.isFinite(enter) &&
-    enter < 0.12 &&
-    lastGain >= enter
-  ) {
-    potScore += 2;
-    reasons.push(`缓抬连高×${earlyHH}`);
-  }
-  if (delayedLift) {
-    potScore += 2;
-    reasons.push(
-      `延迟抬升(${earlyN + 1}-${delayEnd}点)高=${(delayMax * 100).toFixed(1)}%`,
-    );
-  }
-  if (potScore >= 2 && (earlyPull <= 0.1 || dumpRepaired || delayedLift)) {
     potScore += 1;
   }
   let tag = 'neutral';
-  if (trapScore >= 3 && trapScore >= potScore) tag = 'trap';
+  if (hardDump || (trapScore >= 3 && trapScore >= potScore)) tag = 'trap';
   else if (potScore >= 2 && potScore > trapScore) tag = 'potential';
   else if (trapScore >= 2 && potScore <= 1) tag = 'trap';
   else if (!reasons.length) reasons.push('信号不强');
+
+  if (tag === 'potential' && !liveOk) {
+    tag = 'neutral';
+    reasons.unshift(
+      `现签幅弱 ${(lastGain * 100).toFixed(1)}%(<${(liveFloor * 100).toFixed(1)}%)`,
+    );
+  }
+  if (tag === 'potential' && stale && !recentLift) {
+    tag = 'neutral';
+    reasons.unshift('进池过久且近窗未抬');
+  }
+
   return {
     symbol: entry.symbol,
     tag,
@@ -365,7 +420,7 @@ function buildInsights(entries, prices, nailBySymbol) {
       (row.note > 0 ? row.note : null);
     const spot = Number(prices && prices[symbol]);
     const liveGain = noteGain(spot, note);
-    const scored = scoreEntryInsight(row, liveGain);
+    const scored = scoreEntryInsight(row, liveGain, Date.now());
     if (!scored) return;
     bySymbol[symbol] = scored;
     if (scored.tag === 'potential') potentialN += 1;
