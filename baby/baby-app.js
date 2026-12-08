@@ -409,16 +409,21 @@
           : "待开启";
       const daySpan = `${m * 30 + 1}-${(m + 1) * 30}天`;
       const dateSpan = monthDateRange(m);
+      const isCurrent = m === currentMonth;
       const subHint = rec
         ? daySpan
-        : m === currentMonth
+        : isCurrent
           ? "等你来写小结"
           : "还没开始呢";
       cards.push(`
-        <button type="button" class="month-card" data-month="${m}">
-          <span class="sticker">${sticker}</span>
+        <button type="button" class="month-card${isCurrent ? " is-current" : ""}" data-month="${m}"${isCurrent ? ' aria-current="true"' : ""}>
+          <div class="month-card-top">
+            <span class="sticker">${sticker}</span>
+            ${isCurrent ? '<span class="now-tag">当前</span>' : ""}
+          </div>
           <div class="label">${m} 月龄</div>
-          <div class="sub">${dateSpan ? `${dateSpan}<br>${subHint}` : subHint}</div>
+          ${dateSpan ? `<div class="date-range">${dateSpan}</div>` : ""}
+          <div class="sub">${subHint}</div>
           <div class="stats">
             ${
               rec
