@@ -19,6 +19,7 @@ const {
   isPlaceholderSymbol,
   isRateLimitError,
   isQuotaExhaustedError,
+  isAuthError,
 } = require('./okx-client');
 const {
   FAVORITES_PATH,
@@ -48,6 +49,20 @@ const BAR_LIMITS = {
   '1D': 90,
   '3D': 60,
   '1W': 52,
+};
+
+/**
+ * 体积超限时每个周期至少要保住的根数。
+ * 旧逻辑是「先砍 15m，再整周期丢 2H / 1W」，导致切到 2 小时或 1 周时整页空白；
+ * 现在改为先把各周期等比缩短到 MIN_BARS 附近，实在放不下才丢周期并记录 droppedBars。
+ */
+const MIN_BARS = {
+  '15m': 24,
+  '2H': 16,
+  '4H': 24,
+  '1D': 20,
+  '3D': 8,
+  '1W': 8,
 };
 
 const BAR_GAP_MS = Math.max(
@@ -224,13 +239,46 @@ function compactTokenRow(row) {
   };
 }
 
+function candleTimeOf(candle) {
+  if (Array.isArray(candle)) return Number(candle[0]) || 0;
+  if (candle && typeof candle === 'object') return Number(candle.time) || 0;
+  return 0;
+}
+
+/**
+ * 缓存里最后一根 K 线的时间 = 真正的行情时间。
+ * 注意 updatedAt 只是「函数写入时间」，两者必须分开，否则页面会把 5 天前的行情说成「19 分钟前」。
+ */
+function latestCandleTime(tokens) {
+  let max = 0;
+  const now = Date.now();
+  Object.values(tokens || {}).forEach((row) => {
+    const byBar = row && row.candlesByBar;
+    if (!byBar || typeof byBar !== 'object') return;
+    Object.values(byBar).forEach((list) => {
+      if (!Array.isArray(list) || !list.length) return;
+      const time = candleTimeOf(list[list.length - 1]);
+      if (Number.isFinite(time) && time > max && time <= now + 60 * 1000) {
+        max = time;
+      }
+    });
+  });
+  return max;
+}
+
 function buildSlimPayload(raw) {
   const tokens = {};
   Object.keys((raw && raw.tokens) || {}).forEach((key) => {
-    tokens[key] = compactTokenRow(raw.tokens[key]);
+    const row = compactTokenRow(raw.tokens[key]);
+    // 3D 完全可由 1D 现算（页面 candlesForToken 里有 synthesize3DFromDaily），
+    // 存下来纯属重复占位，直接不写，省约 10~15% 体积。
+    if (row.candlesByBar) delete row.candlesByBar['3D'];
+    tokens[key] = row;
   });
   return {
     updatedAt: Number(raw && raw.updatedAt) || Date.now(),
+    fetchedAt: Number(raw && raw.fetchedAt) || Date.now(),
+    dataAt: latestCandleTime(tokens),
     source: 'github-slim',
     bars: Array.isArray(raw && raw.bars) ? raw.bars.slice() : OUTPUT_BARS.slice(),
     barLimits:
@@ -245,6 +293,13 @@ function buildSlimPayload(raw) {
     tokens,
     quotaExhausted: raw && raw.quotaExhausted ? true : undefined,
     quotaAt: raw && raw.quotaAt ? Number(raw.quotaAt) : undefined,
+    authFailed: raw && raw.authFailed ? true : undefined,
+    authError: raw && raw.authError ? String(raw.authError).slice(0, 240) : undefined,
+    authAt: raw && raw.authAt ? Number(raw.authAt) : undefined,
+    droppedBars:
+      raw && Array.isArray(raw.droppedBars) && raw.droppedBars.length
+        ? raw.droppedBars.slice()
+        : undefined,
   };
 }
 
@@ -290,62 +345,64 @@ function ensureSynthesized3D(byBar) {
   return bars;
 }
 
-/** 超限：先狠砍 15m，再砍 2H，尽量保住 1D/1W/3D。 */
+/**
+ * 超限处理：先把各周期等比缩短（不低于 MIN_BARS），尽量保住 15m/2H/4H/1D/3D/1W 全周期；
+ * 实在放不下才按 2H → 1W 顺序丢周期，并写入 droppedBars 让页面能提示。
+ */
 function shrinkSlimPayload(payload) {
   const next = JSON.parse(JSON.stringify(payload));
+  const bytesOf = (value) => Buffer.byteLength(JSON.stringify(value), 'utf8');
   let guard = 0;
-  while (
-    Buffer.byteLength(JSON.stringify(next), 'utf8') > GH_MAX_BYTES &&
-    guard < 10
-  ) {
+  while (bytesOf(next) > GH_MAX_BYTES && guard < 60) {
     guard += 1;
     let trimmed = false;
     Object.values(next.tokens || {}).forEach((row) => {
-      const list = row.candlesByBar && row.candlesByBar['15m'];
-      if (Array.isArray(list) && list.length > 36) {
-        row.candlesByBar['15m'] = list.slice(-Math.ceil(list.length * 0.7));
-        trimmed = true;
-      }
+      const byBar = (row && row.candlesByBar) || {};
+      Object.keys(byBar).forEach((bar) => {
+        const list = byBar[bar];
+        if (!Array.isArray(list) || !list.length) return;
+        const floor = MIN_BARS[bar] || 8;
+        if (list.length <= floor) return;
+        const keep = Math.max(floor, Math.floor(list.length * 0.85));
+        if (keep < list.length) {
+          byBar[bar] = list.slice(-keep);
+          trimmed = true;
+        }
+      });
     });
-    if (trimmed) {
-      console.warn('candles slim trimmed 15m length');
-      continue;
-    }
-    break;
+    if (!trimmed) break;
   }
-  // 仍超：丢掉 2H（页面还有 15m/4H），再必要时丢 1W；3D 可由 1D 重建
-  const dropOrder = ['2H', '1W'];
-  for (const bar of dropOrder) {
-    const bytes = Buffer.byteLength(JSON.stringify(next), 'utf8');
-    if (bytes <= GH_MAX_BYTES) break;
+  if (guard >= 60) console.warn('candles slim trim guard hit');
+
+  const droppedBars = [];
+  ['2H', '1W'].forEach((bar) => {
+    if (bytesOf(next) <= GH_MAX_BYTES) return;
     let touched = false;
     Object.values(next.tokens || {}).forEach((row) => {
-      if (row.candlesByBar && row.candlesByBar[bar]) {
+      if (row && row.candlesByBar && row.candlesByBar[bar]) {
         delete row.candlesByBar[bar];
         touched = true;
       }
     });
     if (touched) {
       next.bars = (next.bars || []).filter((item) => item !== bar);
+      droppedBars.push(bar);
       console.warn(`candles slim dropped bar ${bar} to fit GitHub limit`);
     }
-  }
-  Object.values(next.tokens || {}).forEach((row) => {
-    if (row && row.candlesByBar) {
-      row.candlesByBar = ensureSynthesized3D(row.candlesByBar);
-    }
   });
-  if (!(next.bars || []).includes('3D') && (next.bars || []).includes('1D')) {
-    next.bars = [...next.bars, '3D'];
-  }
-  const bytes = Buffer.byteLength(JSON.stringify(next), 'utf8');
+
+  Object.values(next.tokens || {}).forEach((row) => {
+    if (row && row.candlesByBar) delete row.candlesByBar['3D'];
+  });
+  const bytes = bytesOf(next);
   if (bytes > GH_MAX_BYTES) {
     throw new Error(
       `okx candles-cache still too large: ${(bytes / 1024).toFixed(1)}KB ` +
         `(limit ~${(GH_MAX_BYTES / 1024).toFixed(0)}KB)`,
     );
   }
-  next.slim = { bytes, maxBytes: GH_MAX_BYTES };
+  next.droppedBars = droppedBars.length ? droppedBars : undefined;
+  next.slim = { bytes, maxBytes: GH_MAX_BYTES, droppedBars };
   return next;
 }
 
@@ -366,6 +423,8 @@ async function saveCandlesCache(rawPayload, message) {
         path: CANDLES_PATH,
         bytes: slim.slim && slim.slim.bytes,
         bars: slim.bars,
+        droppedBars: slim.droppedBars,
+        dataAt: slim.dataAt,
       };
     } catch (error) {
       lastError = error;
@@ -375,6 +434,39 @@ async function saveCandlesCache(rawPayload, message) {
     }
   }
   throw lastError || new Error('candles-cache write failed');
+}
+
+/** 出错时保留上一轮 GitHub 缓存，只更新状态标记（updatedAt 是写入时间，dataAt 才是行情时间）。 */
+async function keepPreviousCache(previous, options) {
+  const opts = options || {};
+  const errorText = String(
+    (opts.error && opts.error.message) || opts.error || '',
+  ).slice(0, 240);
+  const isAuth = opts.reason === 'auth-failed';
+  const kept = {
+    ...previous,
+    updatedAt: Date.now(),
+    authFailed: isAuth ? true : undefined,
+    authError: isAuth ? errorText : undefined,
+    authAt: isAuth ? Date.now() : undefined,
+    quotaExhausted: opts.reason === 'quota-exhausted' ? true : undefined,
+    quotaAt: opts.reason === 'quota-exhausted' ? Date.now() : undefined,
+  };
+  const written = await saveCandlesCache(kept, opts.message);
+  return {
+    storage: 'github-slim',
+    path: written.path,
+    bytes: written.bytes,
+    skipped: true,
+    reason: opts.reason,
+    authFailed: isAuth,
+    authError: isAuth ? errorText.slice(0, 120) : undefined,
+    tokenCount: Number(opts.tokenCount) || previous.tokenCount || 0,
+    okCount: previous.okCount || 0,
+    failCount: previous.failCount || 0,
+    updatedAt: kept.updatedAt,
+    dataAt: Number(kept.dataAt) || null,
+  };
 }
 
 async function fetchBarsForToken(token, previous) {
@@ -400,7 +492,7 @@ async function fetchBarsForToken(token, previous) {
       byBar[bar] = row.candles;
       if (row.candles && row.candles.length) okBars += 1;
     } catch (error) {
-      if (isQuotaExhaustedError(error)) throw error;
+      if (isQuotaExhaustedError(error) || isAuthError(error)) throw error;
       const prev =
         Array.isArray(prevBars[bar]) && prevBars[bar].length
           ? prevBars[bar]
@@ -476,6 +568,17 @@ async function syncCandlesCache() {
     console.log(`okx-candles basic-info hit=${metaMap.size}`);
   } catch (error) {
     console.warn(`basic-info failed: ${error.message}`);
+    if (isAuthError(error) && previous && previous.tokens) {
+      console.warn(
+        'OKX auth failed (401/50125) on basic-info; keep previous cache, skip this round',
+      );
+      return await keepPreviousCache(previous, {
+        reason: 'auth-failed',
+        error,
+        message: 'Keep OKX candles (auth failed, basic-info)',
+        tokenCount: tokens.length,
+      });
+    }
     if (isQuotaExhaustedError(error) && previous && previous.tokens) {
       console.warn(
         'OKX quota exhausted on basic-info; keep previous GitHub cache',
@@ -509,6 +612,17 @@ async function syncCandlesCache() {
     console.log(`okx-candles price-info hit=${priceMap.size}`);
   } catch (error) {
     console.warn(`price-info failed: ${error.message}`);
+    if (isAuthError(error) && previous && previous.tokens) {
+      console.warn(
+        'OKX auth failed (401/50125) on price-info; keep previous cache, skip this round',
+      );
+      return await keepPreviousCache(previous, {
+        reason: 'auth-failed',
+        error,
+        message: 'Keep OKX candles (auth failed, price-info)',
+        tokenCount: tokens.length,
+      });
+    }
     if (isQuotaExhaustedError(error) && previous && previous.tokens) {
       console.warn(
         'OKX quota exhausted on price-info; keep previous GitHub cache',
@@ -541,10 +655,12 @@ async function syncCandlesCache() {
   let failCount = 0;
   let renamed = 0;
   let quotaExhausted = false;
+  let authFailed = false;
+  let authError = '';
   const nextFavorites = [];
 
   for (let index = 0; index < tokens.length; index += 1) {
-    if (quotaExhausted) break;
+    if (quotaExhausted || authFailed) break;
     const token = tokens[index];
     const key = `${token.chainIndex}:${token.tokenContractAddress}`;
     const meta = metaMap.get(key);
@@ -621,6 +737,28 @@ async function syncCandlesCache() {
         console.warn(`OKX quota exhausted at ${key}; stop remaining calls`);
         break;
       }
+      if (isAuthError(error)) {
+        authFailed = true;
+        authError = String(error.message || error).slice(0, 240);
+        console.warn(
+          `OKX auth failed (401/50125) at ${key}; stop remaining calls`,
+        );
+        const prevRow = hydrateTokenRow(
+          previousTokens[key] && typeof previousTokens[key] === 'object'
+            ? previousTokens[key]
+            : {},
+        );
+        if (prevRow && prevRow.candlesByBar) {
+          // 有旧缓存就继续展示，只标注权限失效，不计入失败数
+          results[key] = {
+            ...prevRow,
+            ok: true,
+            errors: { ...(prevRow.errors || {}), auth: authError },
+          };
+          if (prevRow.ok !== false) okCount += 1;
+        }
+        break;
+      }
       failCount += 1;
       const prevRow = hydrateTokenRow(
         previousTokens[key] && typeof previousTokens[key] === 'object'
@@ -651,30 +789,23 @@ async function syncCandlesCache() {
   }
 
   const pulledCount = Object.keys(results).length;
-  if (quotaExhausted && pulledCount === 0 && previous && previous.tokens) {
-    const kept = {
-      ...previous,
-      quotaExhausted: true,
-      quotaAt: Date.now(),
-    };
-    const written = await saveCandlesCache(
-      kept,
-      'Keep OKX candles (quota exhausted)',
-    );
-    return {
-      storage: 'github-slim',
-      path: written.path,
-      bytes: written.bytes,
-      skipped: true,
-      reason: 'quota-exhausted',
+  if (
+    (quotaExhausted || authFailed) &&
+    pulledCount === 0 &&
+    previous &&
+    previous.tokens
+  ) {
+    return await keepPreviousCache(previous, {
+      reason: authFailed ? 'auth-failed' : 'quota-exhausted',
+      error: authError,
+      message: authFailed
+        ? 'Keep OKX candles (auth failed)'
+        : 'Keep OKX candles (quota exhausted)',
       tokenCount: tokens.length,
-      okCount: previous.okCount || 0,
-      failCount: previous.failCount || 0,
-      updatedAt: previous.updatedAt,
-    };
+    });
   }
 
-  if (quotaExhausted) {
+  if (quotaExhausted || authFailed) {
     tokens.forEach((token) => {
       const key = `${token.chainIndex}:${token.tokenContractAddress}`;
       if (results[key] || !previousTokens[key]) return;
@@ -683,14 +814,9 @@ async function syncCandlesCache() {
     });
   }
 
-  Object.values(results).forEach((row) => {
-    if (row && row.candlesByBar) {
-      row.candlesByBar = ensureSynthesized3D(row.candlesByBar);
-    }
-  });
-
   const payload = {
     updatedAt: Date.now(),
+    fetchedAt: Date.now(),
     bars: OUTPUT_BARS.slice(),
     barLimits: Object.fromEntries(
       OUTPUT_BARS.map((bar) => [bar, limitForBar(bar)]),
@@ -701,6 +827,9 @@ async function syncCandlesCache() {
     tokens: results,
     quotaExhausted: quotaExhausted || undefined,
     quotaAt: quotaExhausted ? Date.now() : undefined,
+    authFailed: authFailed || undefined,
+    authError: authFailed ? authError : undefined,
+    authAt: authFailed ? Date.now() : undefined,
   };
 
   const written = await saveCandlesCache(payload);
@@ -734,7 +863,11 @@ async function syncCandlesCache() {
     renamed,
     favoritesUpdated,
     quotaExhausted: Boolean(quotaExhausted),
+    authFailed: Boolean(authFailed),
+    authError: authFailed ? authError : undefined,
     updatedAt: payload.updatedAt,
+    dataAt: latestCandleTime(results),
+    droppedBars: written.droppedBars,
     previousSha: candlesSha,
   };
 }
@@ -793,3 +926,11 @@ exports.handler = async (event, context) => {
 };
 
 exports.syncCandlesCache = syncCandlesCache;
+
+// 仅用于本地自测（体积裁剪 / 行情时间），云函数不会用到。
+exports.__test__ = {
+  buildSlimPayload,
+  shrinkSlimPayload,
+  latestCandleTime,
+  ensureSynthesized3D,
+};

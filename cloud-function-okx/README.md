@@ -22,7 +22,7 @@
 | `GITHUB_TOKEN` | 读写 `okx/favorites.json`、`okx/candles-cache.json`（必填） |
 | `GITHUB_REPO` | 默认 `betterma/pages` |
 | `OKX_CANDLES_PATH` | 可选，默认 `okx/candles-cache.json` |
-| `GH_MAX_BYTES` | 可选，默认 900KB；超限自动丢长周期 / 截短 15m |
+| `GH_MAX_BYTES` | 可选，默认 900KB；超限先把各周期等比缩短（不低于 MIN_BARS），放不下才丢 2H→1W 并写 `droppedBars` |
 | `OKX_CANDLE_BARS` | 可选，默认 `15m,2H,4H,1D,3D,1W` |
 | `OKX_LIMIT_15m` 等 | 可选，覆盖各周期根数上限 |
 
@@ -31,6 +31,25 @@
 ## 缓存格式
 
 每根 K 线存为紧凑数组：`[time, open, high, low, close, volume]`（页面读入时展开为对象）。不再写重复的 `candles` 字段。
+
+顶层状态字段（页面靠它们判断是否过期 / 失效）：
+
+| 字段 | 含义 |
+|------|------|
+| `updatedAt` / `fetchedAt` | **函数写入时间**，只代表这一轮什么时候跑的 |
+| `dataAt` | **最后一根 K 线的真实时间**，页面拿它算「行情多久没更新」 |
+| `authFailed` / `authError` / `authAt` | OKX Key 或地区无权限（401 / code 50125）。命中后本轮立刻停手，只保留旧缓存 |
+| `quotaExhausted` / `quotaAt` | 月免费额度用尽（HTTP 402 x402） |
+| `droppedBars` | 体积超限被迫丢掉的周期（正常应为空） |
+| `slim.bytes` / `slim.maxBytes` | 本轮写入体积 / 上限 |
+
+3D 周期**不再落盘**：页面用 `1D` 现算（`synthesize3DFromDaily`），省 10~15% 体积。
+
+## 错误分类
+
+- `429` / `code 50011`：限流，退避重试
+- `402` / `x402`：月额度用尽，立刻停拉，保留旧缓存
+- `401` / `code 50125`（no access to current services）：Key 或地区无权限，**不重试**，立刻停手并写 `authFailed`，页面顶部会直接显示「OKX Key 失效(50125)」
 
 ## 说明
 

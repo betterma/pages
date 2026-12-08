@@ -308,6 +308,21 @@
         background: #ffedd5;
         border: 1px solid #fdba74;
       }
+      .stale-badge {
+        display: inline-block;
+        margin-left: 4px;
+        padding: 0 4px;
+        border-radius: 3px;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        line-height: 1.35;
+        vertical-align: middle;
+        color: #7c2d12;
+        background: #fee2e2;
+        border: 1px solid #fca5a5;
+        cursor: help;
+      }
       .remove-card-btn {
         border: 0;
         background: transparent;
@@ -839,6 +854,9 @@
         DEFAULT_BAR: "4H",
       };
 
+      /** 行情超过 2 小时没更新就按「已过期」处理（不再假装是实时）。 */
+      const STALE_MS = 2 * 60 * 60 * 1000;
+
       let items = [];
       let candleCache = new Map();
       const CHAIN_TABS = ["501", "4663"];
@@ -944,6 +962,25 @@
         if (value >= 1e6) return `$${(value / 1e6).toFixed(2)}M`;
         if (value >= 1e3) return `$${(value / 1e3).toFixed(1)}K`;
         return `$${Math.round(value)}`;
+      }
+
+      function formatAge(minutes) {
+        if (!Number.isFinite(minutes) || minutes < 0) return "未知";
+        if (minutes < 60) return `${Math.round(minutes)} 分钟`;
+        if (minutes < 48 * 60) return `${(minutes / 60).toFixed(1)} 小时`;
+        return `${(minutes / 1440).toFixed(1)} 天`;
+      }
+
+      function formatTime(ts) {
+        if (!Number.isFinite(ts) || ts <= 0) return "--";
+        const d = new Date(ts);
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+
+      function lastCandleTime(candles) {
+        if (!Array.isArray(candles) || !candles.length) return 0;
+        return Number(candles[candles.length - 1].time) || 0;
       }
 
       function safeLogoUrl(url) {
@@ -1486,9 +1523,13 @@
           map,
           source,
           updatedAt: Number(data.updatedAt) || null,
+          dataAt: Number(data.dataAt) || null,
           okCount: Number(data.okCount) || 0,
           failCount: Number(data.failCount) || 0,
           quotaExhausted: Boolean(data.quotaExhausted),
+          authFailed: Boolean(data.authFailed),
+          authError: data.authError || "",
+          droppedBars: Array.isArray(data.droppedBars) ? data.droppedBars : [],
         };
       }
 
@@ -1604,6 +1645,11 @@
         const newBadge = isNew
           ? `<span class="new-badge" title="流水线新加入，约 7 天后自动消失">NEW</span>`
           : "";
+        const cardLastAt = lastCandleTime(candlesForToken(cacheRow));
+        const staleBadge =
+          cardLastAt > 0 && Date.now() - cardLastAt > STALE_MS
+            ? `<span class="stale-badge" title="最后一根 K 线 ${formatTime(cardLastAt)}，已停更">停更</span>`
+            : "";
         const score = OkxFavorites.normalizeDextScore(item.dextScore);
         const hasScore = score != null;
         const scoreClass =
@@ -1621,7 +1667,7 @@
           `<div class="kline-card${focused}${newClass}" data-key="${packed.key}" data-chain="${item.chainIndex}" data-address="${item.tokenContractAddress}">`,
           `<div class="kline-card-head">`,
           `<div class="kline-card-title">`,
-          `<span class="symbol-left">${logoHtml}<button type="button" class="symbol-copy" data-copy="${item.tokenContractAddress}" title="点击复制合约">${label}${newBadge}<span class="chain-tag">${chain}</span></button></span>`,
+          `<span class="symbol-left">${logoHtml}<button type="button" class="symbol-copy" data-copy="${item.tokenContractAddress}" title="点击复制合约">${label}${newBadge}${staleBadge}<span class="chain-tag">${chain}</span></button></span>`,
           `<button type="button" class="remove-card-btn" title="移出自选" aria-label="移出自选">⊖</button>`,
           `</div>`,
           `<div class="kline-card-meta">`,
@@ -1748,24 +1794,29 @@
               (row && row.errors && row.errors[activeBar]) ||
               (row && row.error) ||
               "";
+            const authErr = (row && row.errors && row.errors.auth) || "";
             const rateLimited = /429|Too Many Requests|50011/i.test(rawErr);
             if (status) {
-              status.textContent = rateLimited
-                ? "接口限流"
-                : row && row.error
-                  ? "加载失败"
-                  : rawErr
-                    ? "周期无数据"
-                    : "--";
+              status.textContent = authErr
+                ? "Key 失效"
+                : rateLimited
+                  ? "接口限流"
+                  : row && row.error
+                    ? "加载失败"
+                    : rawErr
+                      ? "周期无数据"
+                      : "--";
               status.className = "price-down";
             }
             if (canvas) {
               canvas.replaceWith(
                 Object.assign(document.createElement("div"), {
                   className: "empty",
-                  textContent: rateLimited
-                    ? "OKX 限流，等下一轮定时"
-                    : rawErr || `无 ${barMeta(activeBar).label} K线`,
+                  textContent: authErr
+                    ? "OKX Key 失效，行情停更"
+                    : rateLimited
+                      ? "OKX 限流，等下一轮定时"
+                      : rawErr || `无 ${barMeta(activeBar).label} K线`,
                 }),
               );
             }
@@ -1843,34 +1894,54 @@
           const cache = await loadCandlesCache(klineAbort.signal);
           candleCache = cache.map;
           await renderAll();
-          const ageMin = cache.updatedAt
-            ? Math.max(0, Math.round((Date.now() - cache.updatedAt) / 60000))
+          const now = Date.now();
+          const dataAt = cache.dataAt || null;
+          const dataAgeMin = dataAt
+            ? Math.max(0, Math.round((now - dataAt) / 60000))
             : null;
+          const fetchAgeMin = cache.updatedAt
+            ? Math.max(0, Math.round((now - cache.updatedAt) / 60000))
+            : null;
+          const stale = Boolean(dataAt) && now - dataAt > STALE_MS;
           const missing = items.filter((item) => {
             const row = candleCache.get(tokenId(item));
             const candles = candlesForToken(row);
             return !candles.length;
           }).length;
-          const ageText =
-            ageMin == null ? "缓存时间未知" : `缓存约 ${ageMin} 分钟前`;
           const barLabel = barMeta(activeBar).label;
-          const quotaText = cache.quotaExhausted
-            ? " · OKX 月额度用尽，K 线暂用旧缓存"
-            : "";
-          const sourceText =
-            cache.source === "github-raw"
-              ? " · raw"
-              : cache.source === "local"
-                ? ageMin != null && ageMin >= 90
-                  ? " · 站点文件(可能过期，GitHub 暂不可达)"
-                  : " · 站点文件"
-                : "";
-          setStatus(
-            true,
+          const parts = [];
+          if (stale) {
+            parts.push(
+              `⚠ 行情停在 ${formatTime(dataAt)}（约 ${formatAge(dataAgeMin)}前）`,
+            );
+          } else {
+            parts.push(
+              dataAgeMin == null
+                ? "行情时间未知"
+                : `行情约 ${formatAge(dataAgeMin)}前`,
+            );
+          }
+          parts.push(barLabel);
+          parts.push(
             missing
-              ? `${ageText} · ${barLabel} · ${items.length - missing} 有K线 / ${missing} 待刷新${quotaText}${sourceText}`
-              : `${ageText} · ${barLabel} · ${items.length} 个自选${quotaText}${sourceText}`,
+              ? `${items.length - missing} 有K线 / ${missing} 待刷新`
+              : `${items.length} 个自选`,
           );
+          if (fetchAgeMin != null) parts.push(`拉取 ${formatAge(fetchAgeMin)}前`);
+          if (cache.authFailed) parts.push("OKX Key 失效(50125)");
+          if (cache.quotaExhausted) parts.push("月额度用尽");
+          if (cache.droppedBars.length) {
+            parts.push(`${cache.droppedBars.join("/")} 周期已裁剪`);
+          }
+          if (cache.source === "github-raw") parts.push("raw");
+          if (cache.source === "local") {
+            parts.push(
+              fetchAgeMin != null && fetchAgeMin >= 90
+                ? "站点文件(可能过期，GitHub 暂不可达)"
+                : "站点文件",
+            );
+          }
+          setStatus(!stale && !cache.authFailed, parts.join(" · "));
           if (!cache.updatedAt && !cache.map.size) {
             setStatus(
               false,

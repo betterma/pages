@@ -152,6 +152,19 @@ function isQuotaExhaustedError(error) {
   );
 }
 
+/**
+ * Key / 地区无权限：HTTP 401 或 code 50125（no access to current services）。
+ * 这类错误重试没有意义，必须立刻停下并把原因暴露到前端。
+ */
+function isAuthError(error) {
+  const text = String((error && error.message) || error || '');
+  return (
+    text.includes('HTTP 401') ||
+    text.includes('50125') ||
+    /no access to current services/i.test(text)
+  );
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -166,6 +179,7 @@ async function withRetry(fn, options = {}) {
     } catch (error) {
       lastError = error;
       if (isQuotaExhaustedError(error)) throw error;
+      if (isAuthError(error)) throw error;
       if (!isRateLimitError(error) || attempt === retries) throw error;
       console.warn(
         `OKX 429, retry ${attempt + 1}/${retries} after ${delay}ms`,
@@ -413,4 +427,5 @@ module.exports = {
   isPlaceholderSymbol,
   isRateLimitError,
   isQuotaExhaustedError,
+  isAuthError,
 };
