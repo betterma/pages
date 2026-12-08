@@ -3,6 +3,8 @@
 
   const DEFAULT_REPO = "betterma/pages";
   const DATA_PATH = "baby/baby-data.json";
+  /** 原 babyChat 云函数仍写这份 JSON；晚间摘要以此为准，无需改云函数。 */
+  const EVENING_CHAT_PATH = "babyChat/baby-chat-data.json";
   function getGithubToken() {
     const vault =
       (typeof globalThis !== "undefined" && globalThis.GithubTokenVault) ||
@@ -77,6 +79,127 @@
       lastSummaryDate: raw.lastSummaryDate || null,
       lastRunAt: raw.lastRunAt || null,
     };
+  }
+
+  /** Map cloud-function-baby-chat JSON → evening + config for the handbook UI. */
+  function payloadFromChatData(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const state = raw.state && typeof raw.state === "object" ? raw.state : {};
+    const cfg = raw.config && typeof raw.config === "object" ? raw.config : {};
+    const evening = normalizeEvening({
+      summaries: raw.summaries,
+      lastSummaryDate: state.lastSummaryDate || null,
+      lastRunAt: state.lastRunAt || null,
+    });
+    return {
+      evening,
+      config: {
+        name: cfg.name ? String(cfg.name) : "",
+        birthDate: cfg.birthDate ? String(cfg.birthDate) : "",
+      },
+    };
+  }
+
+  async function loadChatPayloadRaw(options) {
+    const opts = options || {};
+    const repo = opts.repo || DEFAULT_REPO;
+    const path = opts.path || EVENING_CHAT_PATH;
+
+    try {
+      const current = await fetchJsonFile({
+        repo,
+        path,
+        token: opts.token,
+      });
+      if (current.data) return payloadFromChatData(current.data);
+    } catch (error) {
+      console.warn("loadChatPayload via API failed, trying raw", error);
+    }
+
+    try {
+      const commitSha = await getMainCommitSha({
+        repo,
+        token: opts.token,
+      });
+      const url = `https://raw.githubusercontent.com/${repo}/${commitSha}/${path}?t=${Date.now()}`;
+      const response = await fetch(url, { cache: "no-store" });
+      if (response.ok) {
+        return payloadFromChatData(await response.json());
+      }
+    } catch (error) {
+      console.warn("loadChatPayload via commit-raw failed", error);
+    }
+
+    return null;
+  }
+
+  async function attachEveningFromChat(data, options) {
+    const chat = await loadChatPayloadRaw(options);
+    if (!chat) return data;
+    if (
+      chat.evening &&
+      (Object.keys(chat.evening.summaries).length || chat.evening.lastSummaryDate)
+    ) {
+      data.evening = chat.evening;
+    }
+    if (!data.profile.birthDate && chat.config.birthDate) {
+      data.profile.birthDate = chat.config.birthDate;
+    }
+    if (
+      (!data.profile.name || data.profile.name === "葫芦宝") &&
+      chat.config.name
+    ) {
+      data.profile.name = chat.config.name;
+    }
+    return data;
+  }
+
+  /** Keep cloud-function-baby-chat birth/name in sync when handbook profile is saved. */
+  async function syncChatConfig(profile, options) {
+    const opts = options || {};
+    const repo = opts.repo || DEFAULT_REPO;
+    const path = opts.path || EVENING_CHAT_PATH;
+    const name = profile && profile.name ? String(profile.name) : "";
+    const birthDate =
+      profile && profile.birthDate ? String(profile.birthDate) : "";
+    if (!name && !birthDate) return;
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const current = await fetchJsonFile({
+          repo,
+          path,
+          token: opts.token,
+        });
+        const raw =
+          current.data && typeof current.data === "object"
+            ? JSON.parse(JSON.stringify(current.data))
+            : {
+                config: {},
+                queue: [],
+                entries: [],
+                summaries: {},
+                state: {},
+              };
+        if (!raw.config || typeof raw.config !== "object") raw.config = {};
+        if (name) raw.config.name = name;
+        if (birthDate) raw.config.birthDate = birthDate;
+        raw.updatedAt = Date.now();
+        await writeJsonFile({
+          repo,
+          path,
+          token: opts.token,
+          data: raw,
+          sha: current.sha,
+          message: opts.message || "baby-chat: sync profile for evening push",
+        });
+        return;
+      } catch (error) {
+        if (error && error.code === "conflict") continue;
+        console.warn("syncChatConfig failed", error);
+        return;
+      }
+    }
   }
 
   function normalizeMeasurement(item) {
@@ -375,8 +498,9 @@
         token: opts.token,
       });
       if (current.data) {
+        const data = await attachEveningFromChat(normalizeData(current.data), opts);
         return {
-          data: normalizeData(current.data),
+          data,
           sha: current.sha,
           source: "api",
         };
@@ -396,9 +520,12 @@
         cache: "no-store",
       });
       if (response.ok) {
-        const data = await response.json();
+        const data = await attachEveningFromChat(
+          normalizeData(await response.json()),
+          opts,
+        );
         return {
-          data: normalizeData(data),
+          data,
           sha: null,
           source: "raw",
         };
@@ -413,9 +540,12 @@
         cache: "no-store",
       });
       if (local.ok) {
-        const data = await local.json();
+        const data = await attachEveningFromChat(
+          normalizeData(await local.json()),
+          opts,
+        );
         return {
-          data: normalizeData(data),
+          data,
           sha: null,
           source: "local",
         };
@@ -424,7 +554,8 @@
       console.warn("loadBabyData local fallback failed", error);
     }
 
-    return { data: emptyData(), sha: null, source: "empty" };
+    const empty = await attachEveningFromChat(emptyData(), opts);
+    return { data: empty, sha: null, source: "empty" };
   }
 
   async function patchBabyData(options) {
@@ -453,7 +584,7 @@
           sha: current.sha,
           message: opts.message || `Update ${path}`,
         });
-        return { data: next };
+        return { data: await attachEveningFromChat(next, opts) };
       } catch (error) {
         lastError = error;
         if (error.code !== "conflict") throw error;
@@ -532,8 +663,10 @@
 
   global.BabyStore = {
     DATA_PATH,
+    EVENING_CHAT_PATH,
     loadBabyDataRaw,
     patchBabyData,
+    syncChatConfig,
     normalizeData,
     emptyData,
     ageDaysOn,

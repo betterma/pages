@@ -610,6 +610,12 @@
           return data;
         },
       });
+      // 原云函数读 baby-chat-data.json 的 birthday；保存档案时顺带对齐，无需改云。
+      try {
+        await BabyStore.syncChatConfig({ name, birthDate });
+      } catch (error) {
+        console.warn("syncChatConfig", error);
+      }
       state.data = result.data;
       state.source = "api";
       toast("档案已保存");
