@@ -41374,6 +41374,15 @@
           if (g < minG) minG = g;
           if (g > maxG) maxG = g;
         });
+        // 量程纳入进池水位，保证 4.5% 横线始终落在可视区内
+        const markGain =
+          typeof flatObserveEnterGain === "function"
+            ? flatObserveEnterGain()
+            : 0.045;
+        if (Number.isFinite(markGain)) {
+          if (markGain < minG) minG = markGain;
+          if (markGain > maxG) maxG = markGain;
+        }
         if (maxG - minG < 0.01) {
           maxG += 0.02;
           minG -= 0.02;
@@ -41401,6 +41410,34 @@
           ctx.moveTo(padX, zeroY);
           ctx.lineTo(w - padX, zeroY);
           ctx.stroke();
+        }
+        // 进池水位 4.5%：浅横线 + 小标注
+        if (
+          Number.isFinite(markGain) &&
+          markGain >= minG &&
+          markGain <= maxG
+        ) {
+          const markY = yAt(markGain);
+          ctx.save();
+          ctx.strokeStyle = "rgba(180, 120, 60, 0.38)";
+          ctx.lineWidth = Math.max(1, dpr * 0.85);
+          ctx.setLineDash([3.5 * dpr, 3 * dpr]);
+          ctx.beginPath();
+          ctx.moveTo(padX, markY);
+          ctx.lineTo(w - padX, markY);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const markPct = (markGain * 100).toFixed(
+            Math.abs(markGain * 100 - 4.5) < 0.05 ? 1 : 2,
+          );
+          const label = `${markPct}`;
+          ctx.font = `${Math.max(9, 10 * dpr)}px ui-sans-serif, system-ui, sans-serif`;
+          ctx.fillStyle = "rgba(140, 95, 45, 0.55)";
+          ctx.textAlign = "right";
+          ctx.textBaseline = "bottom";
+          const labelY = Math.max(markY - 1.5 * dpr, 9 * dpr);
+          ctx.fillText(label, w - padX, labelY);
+          ctx.restore();
         }
         ctx.strokeStyle = "#0b6e4f";
         ctx.lineWidth = Math.max(1.2, dpr * 1.2);
