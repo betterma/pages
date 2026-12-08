@@ -41,6 +41,31 @@
     return Math.floor(days / 30);
   }
 
+  /** e.g. 162 天 →「5 月龄第 12 天」 */
+  function formatPreciseAge(days) {
+    if (days == null) return "";
+    if (days < 0) return "未出生";
+    if (days === 0) return "出生当天";
+    const months = Math.floor(days / 30);
+    const rem = days % 30;
+    if (months <= 0) return `未满月 · 第 ${days} 天`;
+    if (rem === 0) return `${months} 月龄整`;
+    return `${months} 月龄第 ${rem} 天`;
+  }
+
+  /** Month N = day (N*30+1) … ((N+1)*30), same as ageLabel / measurements. */
+  function monthDateRange(monthAge) {
+    const birth = state.data.profile.birthDate;
+    if (!birth || !monthAge) return "";
+    const start = BabyStore.dateFromAgeDays(birth, monthAge * 30 + 1);
+    const end = BabyStore.dateFromAgeDays(birth, (monthAge + 1) * 30);
+    if (!start || !end) return "";
+    if (start.slice(0, 4) === end.slice(0, 4)) {
+      return `${start} ~ ${end.slice(5)}`;
+    }
+    return `${start} ~ ${end}`;
+  }
+
   function showPanel(name) {
     state.view = name;
     ["Overview", "Month", "Settings"].forEach((key) => {
@@ -59,14 +84,14 @@
         '<span class="status-dot warn"></span>请先在设置里填写生日';
       return;
     }
-    const months = monthAgeFromDays(days);
+    const precise = formatPreciseAge(days);
     const src =
       state.source === "api" || state.source === "raw"
         ? "已同步"
         : state.source === "local"
           ? "本地预览"
           : "未连接";
-    $("ageLine").innerHTML = `<span class="status-dot"></span>第 ${days} 天 · ${months} 月龄 · ${src}`;
+    $("ageLine").innerHTML = `<span class="status-dot"></span>第 ${days} 天 · ${precise} · ${src}`;
   }
 
   function getMonth(monthAge) {
@@ -312,11 +337,18 @@
         : m === currentMonth
           ? "正当时"
           : "待开启";
+      const daySpan = `${m * 30 + 1}-${(m + 1) * 30}天`;
+      const dateSpan = monthDateRange(m);
+      const subHint = rec
+        ? daySpan
+        : m === currentMonth
+          ? "等你来写小结"
+          : "还没开始呢";
       cards.push(`
         <button type="button" class="month-card" data-month="${m}">
           <span class="sticker">${sticker}</span>
           <div class="label">${m} 月龄</div>
-          <div class="sub">${rec ? rec.ageLabel : m === currentMonth ? "等你来写小结" : "还没开始呢"}</div>
+          <div class="sub">${dateSpan ? `${dateSpan}<br>${subHint}` : subHint}</div>
           <div class="stats">
             ${
               rec

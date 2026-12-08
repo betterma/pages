@@ -1,12 +1,11 @@
 'use strict';
 
 /**
- * 仅负责每晚总结 + 企业微信群机器人。
- * 语音/文字解析已改到网页即时完成。
+ * 每晚按生日推送年龄到企业微信，并写入 summaries。
+ * 网页只展示年龄与推送状态，不再录入日记。
  */
 const { getUserData, diagSources } = require('./runtime-env');
 const { loadJson, saveJson, sendWecomMarkdown } = require('./github');
-const { writeDailyNarrative } = require('./dashscope');
 
 const DATA_PATH =
   process.env.BABY_CHAT_DATA_PATH || 'babyChat/baby-chat-data.json';
@@ -143,53 +142,6 @@ async function saveWithRetry(path, mutator, message) {
   throw lastError || new Error('saveWithRetry failed');
 }
 
-function aggregateDay(entries, dateStr) {
-  const dayEntries = (entries || []).filter((e) => e && e.date === dateStr);
-  let mlTotal = 0;
-  let feedCount = 0;
-  let peeCount = 0;
-  let poopCount = 0;
-  let sleepMinutes = 0;
-  const notes = [];
-  const chats = [];
-  dayEntries.forEach((e) => {
-    if (!e.chatOnly) {
-      mlTotal += Number(e.mlTotal) || 0;
-      feedCount += Number(e.feedCount) || 0;
-      peeCount += Number(e.peeCount) || 0;
-      poopCount += Number(e.poopCount) || 0;
-      sleepMinutes += Number(e.sleepMinutes) || 0;
-      if (Array.isArray(e.events)) {
-        e.events.forEach((ev) => {
-          if (!ev) return;
-          const c = Number(ev.count);
-          const count = Number.isFinite(c) && c > 0 ? Math.round(c) : 1;
-          if (ev.type === 'pee' && !e.peeCount) peeCount += count;
-          if (ev.type === 'poop' && !e.poopCount) poopCount += count;
-          if (ev.type === 'feed' && !e.feedCount) {
-            feedCount += count;
-            const ml = Number(ev.ml);
-            if (Number.isFinite(ml) && ml > 0 && !e.mlTotal) mlTotal += Math.round(ml);
-          }
-        });
-      }
-    }
-    if (e.notes) notes.push(String(e.notes));
-    if (e.chatOnly && e.text) chats.push(String(e.text));
-    else if (!e.chatOnly && e.text) notes.push(String(e.text));
-  });
-  return {
-    dayEntries,
-    mlTotal,
-    feedCount,
-    peeCount,
-    poopCount,
-    sleepMinutes,
-    notes: notes.slice(0, 20),
-    chats: chats.slice(0, 10),
-  };
-}
-
 async function maybePushDailySummary(data, nowMs) {
   const summaryHour = Number(process.env.BABY_SUMMARY_HOUR || 22);
   const parts = shanghaiParts(nowMs);
@@ -203,70 +155,19 @@ async function maybePushDailySummary(data, nowMs) {
 
   const days = ageDaysOn(data.config.birthDate, parts.date);
   const label = ageLabel(days);
-  const milestones = [];
-  if (days === 0) milestones.push('今天是出生日');
-  if (days === 30) milestones.push('满月快乐');
-  if (days === 100) milestones.push('宝宝百天');
-  if (days > 0 && days % 365 === 0) {
-    milestones.push(`周岁纪念 · ${days / 365} 岁`);
-  }
-
-  const agg = aggregateDay(data.entries, parts.date);
-  const name = data.config.name || '宝宝';
-
-  let narrative = '';
-  try {
-    narrative = await writeDailyNarrative({
-      babyName: name,
-      date: parts.date,
-      ageLabel: label,
-      feedCount: agg.feedCount,
-      mlTotal: agg.mlTotal,
-      peeCount: agg.peeCount,
-      poopCount: agg.poopCount,
-      sleepMinutes: agg.sleepMinutes,
-      milestones,
-      notes: agg.notes,
-      chats: agg.chats,
-      entryCount: agg.dayEntries.length,
-    });
-  } catch (error) {
-    narrative = agg.dayEntries.length
-      ? `今天共记录 ${agg.dayEntries.length} 条。喂奶 ${agg.feedCount} 次${agg.mlTotal ? ` / ${agg.mlTotal}ml` : ''}，小便 ${agg.peeCount} 次，大便 ${agg.poopCount} 次。`
-      : '今天还没有记录。';
-    console.warn('narrative fallback', error && error.message);
-  }
-
-  const lines = [
-    `【${name} · ${label}】`,
-    `日期 ${parts.date}`,
-  ];
-  if (milestones.length) {
-    lines.push(`纪念：${milestones.join(' · ')}`);
-  }
-  lines.push(
-    `喂奶：${agg.feedCount} 次${agg.mlTotal ? ` · ${agg.mlTotal} ml` : ''}`,
-  );
-  lines.push(`小便：${agg.peeCount} 次`);
-  lines.push(`大便：${agg.poopCount} 次`);
-  if (agg.sleepMinutes) lines.push(`睡眠：约 ${agg.sleepMinutes} 分钟`);
-  lines.push('');
-  lines.push(narrative);
-
-  const title = `${name}今日小结 · ${label}`;
-  const content = lines.join('\n');
-  const markdown = [`### ${title}`, content].join('\n');
+  // WeCom 只推年龄，不再推喂养/叙述。
+  const markdown = label;
   const summary = {
     date: parts.date,
     ageLabel: label,
     ageDays: days,
-    feedCount: agg.feedCount,
-    mlTotal: agg.mlTotal,
-    peeCount: agg.peeCount,
-    poopCount: agg.poopCount,
-    sleepMinutes: agg.sleepMinutes,
-    milestones,
-    narrative,
+    feedCount: 0,
+    mlTotal: 0,
+    peeCount: 0,
+    poopCount: 0,
+    sleepMinutes: 0,
+    milestones: [],
+    narrative: label,
     content: markdown,
     pushedAt: null,
     pushError: null,
@@ -291,31 +192,20 @@ async function main(event, context) {
   const token = getUserData(context, 'GITHUB_TOKEN') || getUserData(context, 'GH_TOKEN');
   if (token) process.env.GITHUB_TOKEN = token;
 
-  const dash =
-    getUserData(context, 'DASHSCOPE_API_KEY') ||
-    getUserData(context, 'BAILIAN_API_KEY');
-  if (dash) process.env.DASHSCOPE_API_KEY = dash;
-
   const wecom =
     getUserData(context, 'WECOM_WEBHOOK_URL') ||
     getUserData(context, 'WECOM_WEBHOOK');
   if (wecom) process.env.WECOM_WEBHOOK_URL = wecom;
 
-  const llmModel = getUserData(context, 'BABY_LLM_MODEL');
-  if (llmModel) process.env.BABY_LLM_MODEL = llmModel;
   const summaryHour = getUserData(context, 'BABY_SUMMARY_HOUR');
   if (summaryHour) process.env.BABY_SUMMARY_HOUR = summaryHour;
-  const baseUrl = getUserData(context, 'DASHSCOPE_BASE_URL');
-  if (baseUrl) process.env.DASHSCOPE_BASE_URL = baseUrl;
 
   console.log(
     'baby-chat env',
     JSON.stringify(
       diagSources(context, [
         'GITHUB_TOKEN',
-        'DASHSCOPE_API_KEY',
         'WECOM_WEBHOOK_URL',
-        'BABY_LLM_MODEL',
         'BABY_SUMMARY_HOUR',
       ]),
     ),
@@ -329,11 +219,10 @@ async function main(event, context) {
   const result = { summary: null };
 
   // saveWithRetry：mutator 返回 null 则不写 GitHub。
-  // 跳过总结时禁止只为 lastRunAt 心跳提交，否则会每几分钟刷一次 Pages 部署。
+  // 跳过推送时禁止只为 lastRunAt 心跳提交，否则会每几分钟刷一次 Pages 部署。
   await saveWithRetry(
     DATA_PATH,
     async (data) => {
-      // 无 DashScope 时仍可写兜底文案并尝试推送
       const summaryResult = await maybePushDailySummary(data, nowMs);
       result.summary = summaryResult;
       if (summaryResult && summaryResult.skipped) {
@@ -342,7 +231,7 @@ async function main(event, context) {
       data.state.lastRunAt = nowMs;
       return data;
     },
-    'baby-chat: daily summary only',
+    'baby-chat: push age only',
   );
 
   console.log('baby-chat done', JSON.stringify(result));
