@@ -18184,6 +18184,19 @@
         };
       }
 
+      /** 持仓有余额但不在钉子名单 / 被 bStock 滤掉时，合成持有段卡片。 */
+      function makeNailHeldGuestItem(key) {
+        const sym = String(key || "").trim().toUpperCase();
+        return {
+          symbol: sym,
+          label: sym.replace(/USDT$/i, ""),
+          note: "",
+          pinned: false,
+          order: -1,
+          _heldGuest: true,
+        };
+      }
+
       async function patchSharedAlwaysWatchSet(symbols, at) {
         if (alwaysWatchSyncing) return;
         alwaysWatchSyncing = true;
@@ -39628,6 +39641,20 @@
           const hb = nailSymbolIsHeld(b && b.symbol) ? 0 : 1;
           return ha - hb;
         });
+        // 持有段补齐：余额已算「持有」但名单/过滤漏掉的币（含 bStock 关显示），与盈亏 lots 口径对齐。
+        if (nailShowHeldSection) {
+          const seenHeld = new Set(
+            items.map((item) => String((item && item.symbol) || "").toUpperCase()),
+          );
+          listNailHeldSymbolsNow().forEach((key) => {
+            if (!key || seenHeld.has(key)) return;
+            const fromNails = (Array.isArray(nailItems) ? nailItems : []).find(
+              (item) => String(item.symbol || "").toUpperCase() === key,
+            );
+            items.push(fromNails || makeNailHeldGuestItem(key));
+            seenHeld.add(key);
+          });
+        }
         // 跳转临时露出：被筛选挡住 / 访客卡强制进列表（不改开关）。
         const revealKey = nailJumpRevealKey();
         if (revealKey && nailBstockVisible(revealKey)) {
@@ -39797,15 +39824,18 @@
         let alwaysEligible = 0;
         for (const item of items || []) {
           const key = String((item && item.symbol) || "").toUpperCase();
+          // 持有币始终留在持有段：临时查看只收「非持有」的跳转币。
+          // 否则点盈亏跳 K 线会把该币挪出持有段，出现「持有少 1、盈亏仍显示 5」。
+          if (nailShowHeldSection && nailSymbolIsHeld(item && item.symbol)) {
+            held.push(item);
+            continue;
+          }
           if (revealKey && key === revealKey) {
             jump.push(item);
             continue;
           }
           // 关闭「持有」开关：不单独成段，按常看/置顶/其余归入，币仍可见。
-          // 持有优先于常看，避免同一币两段。
-          if (nailShowHeldSection && nailSymbolIsHeld(item && item.symbol)) {
-            held.push(item);
-          } else if (nailFlatObserveMode) {
+          if (nailFlatObserveMode) {
             // 观察模式：不设常看段；原置顶+其余(+常看) → 平简观察段
             if (zoneSet && zoneSet.has(key)) flatObserve.push(item);
           } else if (alwaysSet.has(key)) {

@@ -8,6 +8,8 @@
  * 置顶保护（A，部署即生效、无开关）：
  * - pinnedSource==='auto'：过期可整条退出（含离置顶）
  * - 无标记 / 非 auto：手置顶，跳过
+ * 持仓保护：仍在 watch-holdings 关注 / 仍有 lots 的币不清退
+ * （否则会出现盈亏「持仓中」有、钉子持有段没有，如 BEAMX）。
  * 常看名单在 watch-ui-read-state，本模块不碰；清钉后常看仍以观察卡保留。
  *
  * 回前 30 时会再自动盯 → 再进钉子。
@@ -19,6 +21,7 @@ const { normalizePinList } = require('./auto-pin');
 
 const NAILS_PATH = process.env.NAILS_PATH || 'watch-nails.json';
 const PINS_PATH = process.env.PINS_PATH || 'watch-pins.json';
+const HOLDINGS_PATH = process.env.HOLDINGS_PATH || 'watch-holdings.json';
 const INTERVAL = process.env.STALE_NAIL_INTERVAL || '4h';
 const LIMIT = Math.max(12, Number(process.env.STALE_NAIL_LIMIT || 18));
 const CONCURRENCY = Math.max(
@@ -184,6 +187,37 @@ async function pruneStaleAutoPinNails(options) {
     return result;
   }
 
+  // 持仓中的币：不清退自动盯钉子（持有段依赖钉子名单；盈亏 lots 仍在会少一张卡）。
+  const heldProtect = new Set();
+  try {
+    const holdingsFile = await loadJson(HOLDINGS_PATH);
+    const data =
+      holdingsFile && holdingsFile.data && typeof holdingsFile.data === 'object'
+        ? holdingsFile.data
+        : {};
+    (Array.isArray(data.symbols) ? data.symbols : []).forEach((raw) => {
+      const key = String(raw || '')
+        .trim()
+        .toUpperCase();
+      if (key && key !== 'USDT') heldProtect.add(key);
+    });
+    const lots =
+      data.entryLots && typeof data.entryLots === 'object' ? data.entryLots : {};
+    Object.keys(lots).forEach((raw) => {
+      const key = String(raw || '')
+        .trim()
+        .toUpperCase();
+      if (!key || key === 'USDT') return;
+      if (Array.isArray(lots[raw]) && lots[raw].length) heldProtect.add(key);
+    });
+  } catch (error) {
+    console.warn(
+      'prune-stale-auto-pin-nails holdings protect skipped',
+      error && error.message ? error.message : error,
+    );
+  }
+  result.heldProtected = heldProtect.size;
+
   const candidates = [];
   nails.forEach((nail) => {
     if (!nail) return;
@@ -192,11 +226,12 @@ async function pruneStaleAutoPinNails(options) {
       .trim()
       .toUpperCase();
     if (!key || !autoPinBySymbol.has(key)) return;
+    if (heldProtect.has(key)) return;
     candidates.push({ nail, pin: autoPinBySymbol.get(key), symbol: key });
   });
   if (!candidates.length) {
     result.skipped = true;
-    result.reason = 'no-candidates';
+    result.reason = heldProtect.size ? 'no-candidates-after-holdings' : 'no-candidates';
     result.pins = pins;
     return result;
   }
