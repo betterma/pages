@@ -13090,6 +13090,7 @@
         } catch (_) {
           /* ignore */
         }
+        if (!nailFlatObserveMode) flatObserveStickyShown.clear();
         syncNailFlatObserveModeUi();
         if (typeof renderNailDrawer === "function") renderNailDrawer();
         else if (typeof paintNailKlines === "function") {
@@ -13102,8 +13103,23 @@
         );
         return Number.isFinite(g) && g > 0 ? g : 0.045;
       }
+      /** 显示滞回：≥进池门槛才露；已露则跌破 (门槛−0.5%) 才藏，减少 4.5% 附近进出跳动。 */
+      const FLAT_OBSERVE_EXIT_GAP = 0.005;
+      function flatObserveExitGain() {
+        return Math.max(0, flatObserveEnterGain() - FLAT_OBSERVE_EXIT_GAP);
+      }
+      let flatObserveStickyShown = new Set();
+      function pruneFlatObserveSticky() {
+        const entries =
+          flatObserveState && flatObserveState.entries
+            ? flatObserveState.entries
+            : null;
+        for (const key of [...flatObserveStickyShown]) {
+          if (!(entries && entries[key])) flatObserveStickyShown.delete(key);
+        }
+      }
 
-      /** 池内粘性保留；页面默认只展示当前签幅 ≥ 进池门槛的。 */
+      /** 池内粘性保留；页面默认只展示当前签幅 ≥ 进池门槛的（带滞回）。 */
       function flatObserveShouldShow(symbol) {
         const key = String(symbol || "")
           .trim()
@@ -13113,9 +13129,29 @@
           flatObserveState && flatObserveState.entries
             ? flatObserveState.entries
             : null;
-        if (!(entries && entries[key])) return false;
+        if (!(entries && entries[key])) {
+          flatObserveStickyShown.delete(key);
+          return false;
+        }
         const gain = nailNoteGainPercent(key);
-        return Number.isFinite(gain) && gain >= flatObserveEnterGain();
+        if (!Number.isFinite(gain)) {
+          flatObserveStickyShown.delete(key);
+          return false;
+        }
+        const enter = flatObserveEnterGain();
+        const exit = flatObserveExitGain();
+        if (flatObserveStickyShown.has(key)) {
+          if (gain < exit) {
+            flatObserveStickyShown.delete(key);
+            return false;
+          }
+          return true;
+        }
+        if (gain >= enter) {
+          flatObserveStickyShown.add(key);
+          return true;
+        }
+        return false;
       }
 
       /** 小眼睛打开时：门槛以下也进列表（仍不踢出池）。bStock 仍跟全局开关，不算进观察段总数。仅本机。 */
@@ -36354,6 +36390,17 @@
         syncNailDigest();
       }
 
+      /** 整表重绘签名：局/池成员/可见集；采样点变化不算（只重画曲线）。 */
+      function flatObserveLayoutSignature() {
+        const session = flatObserveHasSession() ? "1" : "0";
+        const pool = flatObserveEntrySymbols().slice().sort().join(",");
+        const visible =
+          typeof flatObserveVisibleSignature === "function"
+            ? flatObserveVisibleSignature()
+            : "";
+        return `${session}|${pool}|${visible}`;
+      }
+
       let flatObserveLoading = false;
       async function refreshFlatObserveState(options) {
         const opts = options || {};
@@ -36366,6 +36413,7 @@
         }
         flatObserveLoading = true;
         try {
+          const beforeLayout = flatObserveLayoutSignature();
           const packed = await WatchFavorites.loadFlatObserveRaw({
             path:
               (WatchFavorites && WatchFavorites.FLAT_OBSERVE_PATH) ||
@@ -36377,10 +36425,24 @@
             (WatchFavorites.emptyFlatObserve
               ? WatchFavorites.emptyFlatObserve()
               : flatObserveState);
+          pruneFlatObserveSticky();
           await refreshFlatTradeState({ render: false });
           if (opts.render !== false && nailFlatObserveMode) {
-            if (typeof renderNailDrawer === "function") renderNailDrawer();
-            else if (typeof paintFlatObserveGainCharts === "function") {
+            const afterLayout = flatObserveLayoutSignature();
+            const layoutChanged =
+              !!opts.force || beforeLayout !== afterLayout;
+            if (layoutChanged) {
+              const sections = nailDrawerSectionParts(nailDrawerVisibleItems());
+              if (
+                opts.force ||
+                nailListMissingVisibleCards(sections)
+              ) {
+                if (typeof renderNailDrawer === "function") renderNailDrawer();
+              } else if (typeof applyNailListOrder === "function") {
+                applyNailListOrder({ force: true });
+              }
+            } else if (typeof paintFlatObserveGainCharts === "function") {
+              // 池没变：只刷签幅曲线/水印，避免 60s 轮询整表 innerHTML 跳动
               paintFlatObserveGainCharts();
             }
           }
@@ -37973,20 +38035,30 @@
         syncNailHeldPnlUi();
         // 24h / 便签涨幅都跟现价走，ticker 刷新后重排段内顺序。
         // 常看段固定跟 24h，与全局排序开关无关，有常看也要重排。
-        // 观察模式：签幅过门槛才显示，集合变化时整表重绘，否则只重排并摘掉跌破门槛的。
+        // 观察模式：集合变且缺卡才整表；否则只增量重排（顺序未变则跳过）。
         if (
           nailFlatObserveMode ||
           nailSortMode === "change24h" ||
           nailSortMode === "alertGreen" ||
           getAlwaysWatchSymbols().length
         ) {
-          if (nailFlatObserveMode && flatObserveVisibleSetChanged()) {
-            if (typeof renderNailDrawer === "function") renderNailDrawer();
+          if (nailFlatObserveMode) {
+            const setChanged = flatObserveVisibleSetChanged();
+            if (setChanged) {
+              const sections = nailDrawerSectionParts(nailDrawerVisibleItems());
+              if (nailListMissingVisibleCards(sections)) {
+                if (typeof renderNailDrawer === "function") renderNailDrawer();
+              } else {
+                applyNailListOrder({ force: true });
+              }
+            } else {
+              applyNailListOrder();
+            }
           } else {
             applyNailListOrder();
           }
         }
-        // 观察曲线文案/末点跟现价走，避免只显示 15m 前采样造成与签幅脱节
+        // 观察曲线文案/末点跟现价走；无变化则跳过重画
         if (nailFlatObserveMode && typeof paintFlatObserveGainCharts === "function") {
           paintFlatObserveGainCharts();
         }
@@ -39299,15 +39371,13 @@
             flatObserve.push(hit || makeFlatObserveGuestItem(key));
             taken.add(key);
           });
-          // 曲线池继续跑；默认只露签幅 ≥ 门槛（小眼睛可看隐藏）。
+          // 曲线池继续跑；默认只露签幅过门槛（滞回）；小眼睛可看隐藏。
           if (!nailFlatObserveShowHidden) {
-            const thr = flatObserveEnterGain();
             for (let i = flatObserve.length - 1; i >= 0; i -= 1) {
               const key = String(
                 (flatObserve[i] && flatObserve[i].symbol) || "",
               ).toUpperCase();
-              const gain = nailNoteGainPercent(key);
-              if (!(Number.isFinite(gain) && gain >= thr)) {
+              if (!flatObserveListAllows(key)) {
                 flatObserve.splice(i, 1);
               }
             }
@@ -39570,11 +39640,81 @@
         );
       }
 
-      function applyNailListOrder() {
+      let nailListOrderSig = "";
+      function nailListOrderSignature(sections) {
+        return (sections || [])
+          .map((section) => {
+            const keys = (section.items || [])
+              .map((item) =>
+                String((item && item.symbol) || "")
+                  .trim()
+                  .toUpperCase(),
+              )
+              .filter(Boolean)
+              .join(",");
+            const count = Number.isFinite(Number(section.count))
+              ? Number(section.count)
+              : (section.items || []).length;
+            return `${section.id}:${count}:${keys}`;
+          })
+          .join("|");
+      }
+
+      /** 可见段里是否有币缺少 DOM（新增才需要整表补画）。 */
+      function nailListMissingVisibleCards(sections) {
+        const listEl = document.getElementById("nailList");
+        if (!listEl) return true;
+        if (
+          !listEl.querySelector(".nail-prow-table") &&
+          !listEl.querySelector(".nail-grid")
+        ) {
+          return true;
+        }
+        for (const section of sections || []) {
+          for (const item of section.items || []) {
+            const key = String((item && item.symbol) || "")
+              .trim()
+              .toUpperCase();
+            if (!key) continue;
+            const esc = CSS.escape ? CSS.escape(key) : key;
+            if (!listEl.querySelector(`[data-nail-symbol="${esc}"]`)) {
+              return true;
+            }
+          }
+        }
+        return false;
+      }
+
+      /** 观察段标题轻量同步：只换顶栏（计数/排序/眼睛），保留下方 flat-trade 条。 */
+      function syncFlatObserveSectionChrome(host, section) {
+        if (!host || !section) return;
+        const top = host.querySelector(".nail-flat-trade-top");
+        if (!top) {
+          const countText = Number.isFinite(Number(section.count))
+            ? Number(section.count)
+            : section.items.length;
+          const countEl = host.querySelector(".nail-section-count");
+          if (countEl) countEl.textContent = String(countText);
+          return;
+        }
+        const wrap = document.createElement("div");
+        wrap.innerHTML = nailSectionLabelHtml(section);
+        const nextTop = wrap.querySelector(".nail-flat-trade-top");
+        if (nextTop) top.replaceWith(nextTop);
+      }
+
+      function applyNailListOrder(options) {
+        const opts = options || {};
         const flatTradeDraft = captureFlatTradeEdit();
         const visibleItems = nailDrawerVisibleItems();
         const sections = nailDrawerSectionParts(visibleItems);
         const showLabels = nailDrawerShowSectionLabels(sections);
+        const orderSig = nailListOrderSignature(sections);
+        if (!opts.force && orderSig === nailListOrderSig) {
+          restoreFlatTradeEdit(flatTradeDraft);
+          return false;
+        }
+        nailListOrderSig = orderSig;
         const visibleKeys = new Set(
           visibleItems.map((item) =>
             String((item && item.symbol) || "")
@@ -39594,7 +39734,17 @@
               secRow = secRow && secRow.closest("tr.nail-section-row");
               if (secRow) {
                 const cell = secRow.querySelector("td");
-                if (cell) cell.innerHTML = nailSectionLabelHtml(section);
+                if (section.id === "flat-observe") {
+                  const labelHost =
+                    (cell &&
+                      cell.querySelector(
+                        '[data-nail-section="flat-observe"]',
+                      )) ||
+                    secRow.querySelector('[data-nail-section="flat-observe"]');
+                  syncFlatObserveSectionChrome(labelHost, section);
+                } else if (cell) {
+                  cell.innerHTML = nailSectionLabelHtml(section);
+                }
                 table.appendChild(secRow);
               } else {
                 const wrap = document.createElement("tbody");
@@ -39648,22 +39798,31 @@
           if (thead) table.insertBefore(thead, table.firstChild);
           syncNailAlwaysSectionCollapseUi();
           restoreFlatTradeEdit(flatTradeDraft);
-          return;
+          return true;
         }
         const grid = document.querySelector("#nailList .nail-grid");
         if (!grid) {
           restoreFlatTradeEdit(flatTradeDraft);
-          return;
+          return false;
         }
-        grid
-          .querySelectorAll(".nail-section-label")
-          .forEach((el) => el.remove());
+        // 卡片模式：观察段标题尽量原地挪，避免毁掉交易条
+        const keepObserveLabel = grid.querySelector(
+          '.nail-section-label[data-nail-section="flat-observe"]',
+        );
+        grid.querySelectorAll(".nail-section-label").forEach((el) => {
+          if (el !== keepObserveLabel) el.remove();
+        });
         for (const section of sections) {
           if (showLabels) {
-            const wrap = document.createElement("div");
-            wrap.innerHTML = nailSectionLabelHtml(section);
-            const labelEl = wrap.firstElementChild;
-            if (labelEl) grid.appendChild(labelEl);
+            if (section.id === "flat-observe" && keepObserveLabel) {
+              syncFlatObserveSectionChrome(keepObserveLabel, section);
+              grid.appendChild(keepObserveLabel);
+            } else {
+              const wrap = document.createElement("div");
+              wrap.innerHTML = nailSectionLabelHtml(section);
+              const labelEl = wrap.firstElementChild;
+              if (labelEl) grid.appendChild(labelEl);
+            }
           }
           for (const item of section.items) {
             const key = String(item.symbol || "").toUpperCase();
@@ -39707,6 +39866,7 @@
             });
         }
         restoreFlatTradeEdit(flatTradeDraft);
+        return true;
       }
 
       function renderNailDrawer() {
@@ -40066,6 +40226,7 @@
             )
             .join("")}</div>`;
         }
+        nailListOrderSig = nailListOrderSignature(sections);
         restoreFlatTradeEdit(flatTradeDraft);
         bindNailDrag(listEl);
         bindNailFocusSelect(listEl);
@@ -40605,27 +40766,8 @@
           }
           if (nailFlatObserveMode && typeof refreshFlatObserveState === "function") {
             try {
-              const beforeKeys = flatObserveEntrySymbols()
-                .slice()
-                .sort()
-                .join(",");
-              await refreshFlatObserveState({ render: false });
-              if (
-                !nailHeldRefreshEnabled ||
-                !isNailDrawerOpen() ||
-                document.visibilityState === "hidden"
-              ) {
-                return;
-              }
-              const afterKeys = flatObserveEntrySymbols()
-                .slice()
-                .sort()
-                .join(",");
-              if (beforeKeys !== afterKeys) {
-                if (typeof renderNailDrawer === "function") renderNailDrawer();
-              } else if (typeof paintFlatObserveGainCharts === "function") {
-                paintFlatObserveGainCharts();
-              }
+              // 与 60s 轮询同一策略：布局签名变才整表重绘，否则只刷曲线
+              await refreshFlatObserveState({ render: true });
             } catch (observeError) {
               console.warn("观察区静默刷新失败", observeError);
             }
@@ -41287,7 +41429,23 @@
         return cloud.concat([live]);
       }
 
-      function paintFlatObserveGainCharts() {
+      function flatObservePaintSignature(entry, liveGain) {
+        const samples =
+          entry && Array.isArray(entry.samples) ? entry.samples : [];
+        const last = samples.length ? samples[samples.length - 1] : null;
+        const live = Number.isFinite(liveGain) ? liveGain.toFixed(5) : "na";
+        return [
+          samples.length,
+          last ? Number(last.at) || 0 : 0,
+          last && Number.isFinite(Number(last.gain))
+            ? Number(last.gain).toFixed(5)
+            : "na",
+          live,
+        ].join("|");
+      }
+
+      function paintFlatObserveGainCharts(options) {
+        const force = !!(options && options.force);
         const canvases = [
           ...document.querySelectorAll("#nailList canvas.nail-flat-gain"),
         ];
@@ -41300,15 +41458,27 @@
             flatObserveState &&
             flatObserveState.entries &&
             flatObserveState.entries[key];
+          const liveGain = nailNoteGainPercent(key);
+          const paintSig = flatObservePaintSignature(entry, liveGain);
+          const hovering =
+            canvas.__flatGainHit &&
+            Number.isFinite(canvas.__flatGainHit.hoverIndex) &&
+            canvas.__flatGainHit.hoverIndex >= 0;
+          // 无数据变化且未在悬停：跳过 canvas 重绘，减少 5s/8s 闪一下
+          if (!force && !hovering && canvas.__flatGainPaintSig === paintSig) {
+            return;
+          }
+          canvas.__flatGainPaintSig = paintSig;
           bindFlatObserveGainHover(canvas);
-          drawFlatObserveGainChart(canvas, entry, key, -1);
-          const tip =
-            canvas.parentElement &&
-            canvas.parentElement.querySelector(".nail-flat-gain-tip");
-          if (tip) tip.classList.remove("is-on");
+          drawFlatObserveGainChart(canvas, entry, key, hovering ? undefined : -1);
+          if (!hovering) {
+            const tip =
+              canvas.parentElement &&
+              canvas.parentElement.querySelector(".nail-flat-gain-tip");
+            if (tip) tip.classList.remove("is-on");
+          }
           const cloudN =
             entry && Array.isArray(entry.samples) ? entry.samples.length : 0;
-          const liveGain = nailNoteGainPercent(key);
           const lastCloud =
             entry && Array.isArray(entry.samples)
               ? entry.samples[entry.samples.length - 1]
