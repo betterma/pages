@@ -677,14 +677,12 @@
 
       <div class="interval-bar" id="intervalBar">
         <span class="label">周期</span>
-        <button type="button" class="interval-btn" data-bar="15m">15分</button>
-        <button type="button" class="interval-btn" data-bar="2H">2小时</button>
-        <button type="button" class="interval-btn active" data-bar="4H">
+        <button type="button" class="interval-btn" data-bar="4H">
           4小时
         </button>
         <button type="button" class="interval-btn" data-bar="1D">1天</button>
         <button type="button" class="interval-btn" data-bar="3D">3天</button>
-        <button type="button" class="interval-btn" data-bar="1W">1周</button>
+        <button type="button" class="interval-btn active" data-bar="1W">1周</button>
       </div>
 
       <div class="panel is-collapsed" id="addPanel">
@@ -844,21 +842,17 @@
         FAVORITES_PATH: "okx/favorites.json",
         CANDLES_PATH: "okx/candles-cache.json",
         BARS: [
-          { id: "15m", label: "15分", ms: 15 * 60 * 1000 },
-          { id: "2H", label: "2小时", ms: 2 * 60 * 60 * 1000 },
           { id: "4H", label: "4小时", ms: 4 * 60 * 60 * 1000 },
           { id: "1D", label: "1天", ms: 24 * 60 * 60 * 1000 },
           { id: "3D", label: "3天", ms: 3 * 24 * 60 * 60 * 1000 },
           { id: "1W", label: "1周", ms: 7 * 24 * 60 * 60 * 1000 },
         ],
-        DEFAULT_BAR: "4H",
+        DEFAULT_BAR: "1W",
       };
 
-      /** 短周期（15m/2H/4H）超过 2 小时没更新按停更；长周期阈值放宽，避免日线/周线被误标。 */
+      /** 短周期（4H）超过 2 小时没更新按停更；长周期阈值放宽，避免日线/周线被误标。 */
       const STALE_MS = 2 * 60 * 60 * 1000;
       const STALE_MS_BY_BAR = {
-        '15m': STALE_MS,
-        '2H': STALE_MS,
         '4H': STALE_MS,
         '1D': 28 * 60 * 60 * 1000,
         '3D': 28 * 60 * 60 * 1000,
@@ -2166,6 +2160,7 @@
 
       if (!CONFIG.BARS.some((item) => item.id === activeBar)) {
         activeBar = CONFIG.DEFAULT_BAR;
+        localStorage.setItem("okxKlineBar", activeBar);
       }
       syncAddPanel(localStorage.getItem("okxAddPanelOpen") === "1");
       syncIntervalButtons();
