@@ -854,8 +854,19 @@
         DEFAULT_BAR: "4H",
       };
 
-      /** 行情超过 2 小时没更新就按「已过期」处理（不再假装是实时）。 */
+      /** 短周期（15m/2H/4H）超过 2 小时没更新按停更；长周期阈值放宽，避免日线/周线被误标。 */
       const STALE_MS = 2 * 60 * 60 * 1000;
+      const STALE_MS_BY_BAR = {
+        '15m': STALE_MS,
+        '2H': STALE_MS,
+        '4H': STALE_MS,
+        '1D': 28 * 60 * 60 * 1000,
+        '3D': 28 * 60 * 60 * 1000,
+        '1W': 8 * 24 * 60 * 60 * 1000,
+      };
+      function staleMsForBar(barId) {
+        return STALE_MS_BY_BAR[barId] || STALE_MS;
+      }
 
       let items = [];
       let candleCache = new Map();
@@ -1647,7 +1658,8 @@
           : "";
         const cardLastAt = lastCandleTime(candlesForToken(cacheRow));
         const staleBadge =
-          cardLastAt > 0 && Date.now() - cardLastAt > STALE_MS
+          cardLastAt > 0 &&
+          Date.now() - cardLastAt > staleMsForBar(activeBar)
             ? `<span class="stale-badge" title="最后一根 K 线 ${formatTime(cardLastAt)}，已停更">停更</span>`
             : "";
         const score = OkxFavorites.normalizeDextScore(item.dextScore);
