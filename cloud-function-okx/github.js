@@ -6,6 +6,11 @@ const DEFAULT_REPO = process.env.GITHUB_REPO || 'betterma/pages';
 const FAVORITES_PATH = process.env.OKX_FAVORITES_PATH || 'okx/favorites.json';
 const CANDLES_PATH = process.env.OKX_CANDLES_PATH || 'okx/candles-cache.json';
 
+/** 按周期拆分的 K 线缓存文件：okx/candles-<bar>.json */
+function candlesBarPath(bar) {
+  return `okx/candles-${bar}.json`;
+}
+
 function getToken() {
   return process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '';
 }
@@ -130,6 +135,7 @@ async function saveJson(path, data, sha, message) {
 module.exports = {
   FAVORITES_PATH,
   CANDLES_PATH,
+  candlesBarPath,
   loadJson,
   saveJson,
 };

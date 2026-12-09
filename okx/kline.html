@@ -864,6 +864,9 @@
 
       let items = [];
       let candleCache = new Map();
+      /** 按周期缓存的 K 线：bar → Map<key, candle[]>；周期文件按需加载。 */
+      let barCache = new Map();
+      const loadedBars = new Set();
       const CHAIN_TABS = ["501", "4663"];
       let chainFilter = (() => {
         const saved = localStorage.getItem("okxChainTab");
@@ -1050,14 +1053,13 @@
       /** 现价优先用更短周期最新收盘，图表周期仍按 activeBar */
       function latestPrice(row) {
         if (!row) return null;
-        const prefer = ["15m", "2H", "4H", "1D", "3D", "1W"];
-        if (row.candlesByBar && typeof row.candlesByBar === "object") {
-          for (const bar of prefer) {
-            const candles = row.candlesByBar[bar];
-            if (!Array.isArray(candles) || !candles.length) continue;
-            const close = Number(candles[candles.length - 1].close);
-            if (Number.isFinite(close)) return close;
-          }
+        const key = rowKey(row);
+        const prefer = ["4H", "1D", "3D", "1W"];
+        for (const bar of prefer) {
+          const candles = (barCache.get(bar) || new Map()).get(key);
+          if (!Array.isArray(candles) || !candles.length) continue;
+          const close = Number(candles[candles.length - 1].close);
+          if (Number.isFinite(close)) return close;
         }
         const fallback = candlesForToken(row);
         if (fallback.length) {
@@ -1071,6 +1073,13 @@
         return OkxFavorites.tokenKey(
           item.chainIndex,
           item.tokenContractAddress,
+        );
+      }
+
+      function rowKey(row) {
+        return OkxFavorites.tokenKey(
+          row && row.chainIndex,
+          row && row.tokenContractAddress,
         );
       }
 
@@ -1250,18 +1259,14 @@
 
       function candlesForToken(row) {
         if (!row) return [];
-        const byBar = row.candlesByBar;
-        if (byBar && Array.isArray(byBar[activeBar]) && byBar[activeBar].length) {
-          return byBar[activeBar];
+        const key = rowKey(row);
+        if (activeBar === "3D") {
+          const daily = (barCache.get("1D") || new Map()).get(key);
+          if (daily && daily.length) return synthesize3DFromDaily(daily);
+          return [];
         }
-        if (
-          activeBar === "3D" &&
-          byBar &&
-          Array.isArray(byBar["1D"]) &&
-          byBar["1D"].length
-        ) {
-          return synthesize3DFromDaily(byBar["1D"]);
-        }
+        const list = (barCache.get(activeBar) || new Map()).get(key);
+        if (list && list.length) return list;
         // 旧缓存：只有单一 candles 数组，仅在 4H 时可用
         if (
           activeBar === "4H" &&
@@ -1515,14 +1520,119 @@
         );
       }
 
+      function parseBarFile(data) {
+        const map = new Map();
+        const tokens =
+          data && data.tokens && typeof data.tokens === "object"
+            ? data.tokens
+            : {};
+        Object.keys(tokens).forEach((key) => {
+          map.set(key, hydrateCandleList(tokens[key]));
+        });
+        return map;
+      }
+
+      /** 加载指定周期的拆分缓存文件；已加载过的周期直接走缓存。 */
+      async function ensureBarLoaded(bar, signal) {
+        if (!bar) return;
+        // 3D 由 1D 现算，确保日线已加载即可
+        if (bar === "3D") {
+          await ensureBarLoaded("1D", signal);
+          return;
+        }
+        if (loadedBars.has(bar)) return;
+        const path = `okx/candles-${bar}.json`;
+        const map = await loadBarFile(path, bar, signal);
+        if (!barCache.has(bar)) barCache.set(bar, new Map());
+        const barMap = barCache.get(bar);
+        map.forEach((list, key) => barMap.set(key, list));
+        loadedBars.add(bar);
+      }
+
+      async function loadBarFile(path, bar, signal) {
+        const loaders = [
+          async (sig) => {
+            const token = okxGithubToken();
+            if (!token) throw new Error("缺少 GitHub Token");
+            const url = `https://api.github.com/repos/${CONFIG.GITHUB_REPO}/contents/${path}?ref=main&t=${Date.now()}`;
+            const response = await fetch(url, {
+              signal: sig,
+              cache: "no-store",
+              headers: {
+                Accept: "application/vnd.github.raw+json",
+                Authorization: `Bearer ${token}`,
+                "X-GitHub-Api-Version": "2022-11-28",
+              },
+            });
+            if (!response.ok) throw new Error(`GitHub raw ${response.status}`);
+            return parseBarFile(await response.json());
+          },
+          async (sig) => {
+            const file = await OkxFavorites.fetchJsonFile({
+              repo: CONFIG.GITHUB_REPO,
+              path,
+            });
+            if (sig && sig.aborted) {
+              throw new DOMException("Aborted", "AbortError");
+            }
+            if (!file || !file.data) throw new Error("周期缓存为空");
+            return parseBarFile(file.data);
+          },
+          async (sig) => {
+            const token = okxGithubToken();
+            if (!token) throw new Error("缺少 GitHub Token");
+            const url = `https://raw.githubusercontent.com/${CONFIG.GITHUB_REPO}/main/${path}?t=${Date.now()}`;
+            const response = await fetch(url, {
+              signal: sig,
+              cache: "no-store",
+              headers: {
+                Accept: "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+            });
+            if (!response.ok) throw new Error(`raw.githubusercontent ${response.status}`);
+            return parseBarFile(await response.json());
+          },
+          async (sig) => {
+            const response = await fetch(`./candles-${bar}.json?t=${Date.now()}`, {
+              signal: sig,
+              cache: "no-store",
+            });
+            if (!response.ok) throw new Error(`站点周期缓存 ${response.status}`);
+            return parseBarFile(await response.json());
+          },
+        ];
+        let lastError = null;
+        for (const loader of loaders) {
+          try {
+            const map = await loader(signal);
+            if (map && map.size) return map;
+          } catch (error) {
+            if (error && error.name === "AbortError") throw error;
+            lastError = error;
+          }
+        }
+        throw lastError || new Error(`读不到 ${bar} 周期缓存`);
+      }
+
       function parseCandlesPayload(data, source) {
         const tokens =
           data && data.tokens && typeof data.tokens === "object"
             ? data.tokens
             : {};
         const map = new Map();
+        barCache = new Map();
+        loadedBars.clear();
         Object.keys(tokens).forEach((key) => {
-          map.set(key, hydrateTokenRow(tokens[key]));
+          const row = hydrateTokenRow(tokens[key]);
+          map.set(key, row);
+          // 兼容旧的合并缓存：行内 candlesByBar 直接回填到周期缓存
+          const byBar = row.candlesByBar || {};
+          Object.keys(byBar).forEach((bar) => {
+            if (!barCache.has(bar)) barCache.set(bar, new Map());
+            barCache.get(bar).set(key, byBar[bar]);
+            loadedBars.add(bar);
+          });
         });
         return {
           map,
@@ -1899,6 +2009,7 @@
           setStatus(true, `读取定时缓存（${items.length} 自选）…`);
           const cache = await loadCandlesCache(klineAbort.signal);
           candleCache = cache.map;
+          await ensureBarLoaded(activeBar, klineAbort.signal);
           await renderAll();
           const now = Date.now();
           const dataAt = cache.dataAt || null;
@@ -2108,9 +2219,16 @@
       document.getElementById("refreshBtn").addEventListener("click", loadAndRender);
 
       document.querySelectorAll(".interval-btn").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          activeBar = btn.dataset.bar;
+        btn.addEventListener("click", async () => {
+          const bar = btn.dataset.bar;
+          if (bar === activeBar) return;
+          activeBar = bar;
           localStorage.setItem("okxKlineBar", activeBar);
+          try {
+            await ensureBarLoaded(activeBar, klineAbort && klineAbort.signal);
+          } catch (error) {
+            console.warn("周期缓存加载失败", error);
+          }
           syncIntervalButtons();
           renderAll();
         });

@@ -24,12 +24,14 @@ const {
 const {
   FAVORITES_PATH,
   CANDLES_PATH,
+  candlesBarPath,
   loadJson,
   saveJson,
 } = require('./github');
 
 // OKX DEX /market/candles 不支持 3D；3D 由 1D 合成。1W 支持。
-const RAW_BARS = String(process.env.OKX_CANDLE_BARS || '15m,2H,4H,1D,1W')
+// 15m/2H 前端已停用，不再拉取存储，省接口额度与缓存体积。
+const RAW_BARS = String(process.env.OKX_CANDLE_BARS || '4H,1D,1W')
   .split(',')
   .map((item) => item.trim())
   .filter(Boolean);
@@ -43,26 +45,20 @@ const OUTPUT_BARS = (() => {
 })();
 
 const BAR_LIMITS = {
-  '15m': 192, // ~2 天
-  '2H': 84, // ~7 天
   '4H': 72, // ~12 天
   '1D': 90,
-  '3D': 60,
   '1W': 52,
 };
 
 /**
  * 体积超限时每个周期至少要保住的根数。
- * 旧逻辑是「先砍 15m，再整周期丢 2H / 1W」，导致切到 2 小时或 1 周时整页空白；
- * 现在改为先把各周期等比缩短到 MIN_BARS 附近，实在放不下才丢周期并记录 droppedBars。
+ * 缓存已按周期拆成独立文件（candles-<bar>.json），单文件各自裁剪，
+ * 不再需要整周期丢弃。
  */
 const MIN_BARS = {
-  '15m': 24,
-  '2H': 16,
   '4H': 24,
   '1D': 20,
-  '3D': 8,
-  '1W': 8,
+  '1W': 26,
 };
 
 const BAR_GAP_MS = Math.max(
@@ -345,95 +341,100 @@ function ensureSynthesized3D(byBar) {
   return bars;
 }
 
-/**
- * 超限处理：先把各周期等比缩短（不低于 MIN_BARS），尽量保住 15m/2H/4H/1D/3D/1W 全周期；
- * 实在放不下才按 2H → 1W 顺序丢周期，并写入 droppedBars 让页面能提示。
- */
-function shrinkSlimPayload(payload) {
-  const next = JSON.parse(JSON.stringify(payload));
+/** 元数据行剥离 K 线（索引文件只留符号/市值/头像等信息）。 */
+function stripCandles(tokens) {
+  const out = {};
+  Object.keys(tokens || {}).forEach((key) => {
+    const row = tokens[key] || {};
+    const { candlesByBar, ...rest } = row;
+    out[key] = rest;
+  });
+  return out;
+}
+
+/** 组装单个周期的拆分缓存文件：{ bar, updatedAt, tokens: { key: candle[] } } */
+function buildBarPayload(bar, combinedTokens) {
+  const tokens = {};
+  Object.keys(combinedTokens || {}).forEach((key) => {
+    const row = combinedTokens[key] || {};
+    const list =
+      row.candlesByBar && Array.isArray(row.candlesByBar[bar])
+        ? row.candlesByBar[bar]
+        : [];
+    tokens[key] = list;
+  });
+  return { bar, updatedAt: Date.now(), tokens };
+}
+
+/** 单周期文件各自裁剪：每轮等比缩短到 MIN_BARS 地板，不整周期丢弃。 */
+function shrinkBarPayload(bar, payload) {
   const bytesOf = (value) => Buffer.byteLength(JSON.stringify(value), 'utf8');
+  const floor = MIN_BARS[bar] || 8;
   let guard = 0;
-  while (bytesOf(next) > GH_MAX_BYTES && guard < 60) {
+  while (bytesOf(payload) > GH_MAX_BYTES && guard < 60) {
     guard += 1;
     let trimmed = false;
-    Object.values(next.tokens || {}).forEach((row) => {
-      const byBar = (row && row.candlesByBar) || {};
-      Object.keys(byBar).forEach((bar) => {
-        const list = byBar[bar];
-        if (!Array.isArray(list) || !list.length) return;
-        const floor = MIN_BARS[bar] || 8;
-        if (list.length <= floor) return;
-        const keep = Math.max(floor, Math.floor(list.length * 0.85));
-        if (keep < list.length) {
-          byBar[bar] = list.slice(-keep);
-          trimmed = true;
-        }
-      });
+    Object.entries(payload.tokens || {}).forEach(([key, list]) => {
+      if (!Array.isArray(list) || !list.length || list.length <= floor) return;
+      const keep = Math.max(floor, Math.floor(list.length * 0.85));
+      if (keep < list.length) {
+        payload.tokens[key] = list.slice(-keep);
+        trimmed = true;
+      }
     });
     if (!trimmed) break;
   }
-  if (guard >= 60) console.warn('candles slim trim guard hit');
-
-  const droppedBars = [];
-  ['2H', '1W'].forEach((bar) => {
-    if (bytesOf(next) <= GH_MAX_BYTES) return;
-    let touched = false;
-    Object.values(next.tokens || {}).forEach((row) => {
-      if (row && row.candlesByBar && row.candlesByBar[bar]) {
-        delete row.candlesByBar[bar];
-        touched = true;
-      }
-    });
-    if (touched) {
-      next.bars = (next.bars || []).filter((item) => item !== bar);
-      droppedBars.push(bar);
-      console.warn(`candles slim dropped bar ${bar} to fit GitHub limit`);
-    }
-  });
-
-  Object.values(next.tokens || {}).forEach((row) => {
-    if (row && row.candlesByBar) delete row.candlesByBar['3D'];
-  });
-  const bytes = bytesOf(next);
-  if (bytes > GH_MAX_BYTES) {
-    throw new Error(
-      `okx candles-cache still too large: ${(bytes / 1024).toFixed(1)}KB ` +
-        `(limit ~${(GH_MAX_BYTES / 1024).toFixed(0)}KB)`,
-    );
-  }
-  next.droppedBars = droppedBars.length ? droppedBars : undefined;
-  next.slim = { bytes, maxBytes: GH_MAX_BYTES, droppedBars };
-  return next;
+  return bytesOf(payload);
 }
 
-async function saveCandlesCache(rawPayload, message) {
-  let slim = shrinkSlimPayload(buildSlimPayload(rawPayload));
+/** 写 GitHub 文件，409 冲突重拉合并重试。 */
+async function writeJsonWithRetry(path, data, message) {
   let lastError = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const current = await loadJson(CANDLES_PATH);
-      await saveJson(
-        CANDLES_PATH,
-        slim,
-        current.sha,
-        message ||
-          `Update OKX candles-cache (${((slim.slim && slim.slim.bytes) / 1024).toFixed(0)}KB)`,
-      );
-      return {
-        path: CANDLES_PATH,
-        bytes: slim.slim && slim.slim.bytes,
-        bars: slim.bars,
-        droppedBars: slim.droppedBars,
-        dataAt: slim.dataAt,
-      };
+      const current = await loadJson(path);
+      await saveJson(path, data, current.sha, message);
+      return;
     } catch (error) {
       lastError = error;
       const text = error && error.message ? error.message : String(error);
       if (!/409|conflict|sha/i.test(text)) break;
-      console.warn(`candles-cache write conflict, retry ${attempt + 1}`);
+      console.warn(`write ${path} conflict, retry ${attempt + 1}`);
+      await sleep(400 + attempt * 400);
     }
   }
-  throw lastError || new Error('candles-cache write failed');
+  throw lastError || new Error(`write ${path} failed`);
+}
+
+async function saveCandlesCache(rawPayload, message) {
+  const combined = buildSlimPayload(rawPayload);
+  const meta = { ...combined, tokens: stripCandles(combined.tokens) };
+  const metaBytes = Buffer.byteLength(JSON.stringify(meta), 'utf8');
+  const msg =
+    message ||
+    `Update OKX candles-cache (${(metaBytes / 1024).toFixed(0)}KB)`;
+
+  await writeJsonWithRetry(CANDLES_PATH, meta, msg);
+
+  const barBytes = {};
+  for (const bar of BARS) {
+    const bp = buildBarPayload(bar, combined.tokens);
+    barBytes[bar] = shrinkBarPayload(bar, bp);
+    await writeJsonWithRetry(
+      candlesBarPath(bar),
+      bp,
+      `Update OKX candles ${bar}`,
+    );
+  }
+
+  return {
+    path: CANDLES_PATH,
+    bytes: metaBytes,
+    barBytes,
+    bars: OUTPUT_BARS.slice(),
+    droppedBars: [],
+    dataAt: combined.dataAt,
+  };
 }
 
 /** 出错时保留上一轮 GitHub 缓存，只更新状态标记（updatedAt 是写入时间，dataAt 才是行情时间）。 */
@@ -930,7 +931,9 @@ exports.syncCandlesCache = syncCandlesCache;
 // 仅用于本地自测（体积裁剪 / 行情时间），云函数不会用到。
 exports.__test__ = {
   buildSlimPayload,
-  shrinkSlimPayload,
+  stripCandles,
+  buildBarPayload,
+  shrinkBarPayload,
   latestCandleTime,
   ensureSynthesized3D,
 };
