@@ -307,13 +307,17 @@ function scoreEntryInsight(entry, liveGain, nowMs) {
     (recent.length >= 2 &&
       recent[recent.length - 1] >
         Math.max(...recent.slice(0, -1)) + 0.005);
-  const earlySignalOk = !stale || recentLift;
   const liveFloor = Math.max(
     INSIGHT_LIVE_FLOOR,
     Number.isFinite(enter) ? enter * 0.95 : INSIGHT_LIVE_FLOOR,
   );
   const liveOk = Number.isFinite(lastGain) && lastGain >= liveFloor;
-  const hardDump = maxGain >= 0.15 && retain < 0.35 && !dumpRepaired;
+  // 过期但仍守在成本线上方：视为持有中，不按信号失效处理
+  const staleHolding = stale && !recentLift && liveOk;
+  const earlySignalOk = !stale || recentLift || staleHolding;
+  // 硬回吐需同时满足：峰值够高、保留率低、未修复、且现价跌回成本线下方
+  const hardDump =
+    maxGain >= 0.15 && retain < 0.35 && !dumpRepaired && !liveOk;
   // INIT 类：趴过延迟窗后，近窗抬头并站回进池、越过初段高点
   const lateEnough = ageMs >= INSIGHT_LATE_MS || gains.length > delayEnd;
   const midEnd = Math.max(earlyN, gains.length - recent.length);
@@ -392,7 +396,7 @@ function scoreEntryInsight(entry, liveGain, nowMs) {
         `延迟抬升(${earlyN + 1}-${delayEnd}点)高=${(delayMax * 100).toFixed(1)}%`,
       );
     }
-  } else if (stale && !recentLift && !hardDump) {
+  } else if (stale && !recentLift && !liveOk && !hardDump) {
     reasons.push('进池过久且近窗未抬');
   }
   // 晚段抬头不依赖 earlySignalOk：本身要求 recentLift
@@ -419,9 +423,9 @@ function scoreEntryInsight(entry, liveGain, nowMs) {
       `现签幅弱 ${(lastGain * 100).toFixed(1)}%(<${(liveFloor * 100).toFixed(1)}%)`,
     );
   }
-  if (tag === 'potential' && stale && !recentLift) {
+  if (tag === 'potential' && stale && !recentLift && !liveOk) {
     tag = 'neutral';
-    reasons.unshift('进池过久且近窗未抬');
+    reasons.unshift('进池过久且近窗未抬，现价跌回成本线下方');
   }
 
   return {
