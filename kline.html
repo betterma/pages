@@ -38390,13 +38390,15 @@
         return Number.isFinite(price) && price > 0 ? formatPinPrice(price) : "";
       }
 
-      /** K 线下方信息分栏：左栏 盈亏 / 盯幅+基准价 / 便签，右栏 持有时间；签幅幅度在观察曲线下方显示。无值整行隐藏。卡片与列表共用。 */
+      /** K 线下方信息分栏：左栏 盈亏 / 盯幅+基准价 / 签幅+基准价 / 便签，右栏 持有时间；签幅幅度在分栏内展示，观察曲线下方只留采样进度。无值整行隐藏。卡片与列表共用。 */
       function nailInfoGridHtml(opts) {
         const {
           symbol,
           pnlInner,
           noteInner,
           pinItem,
+          notePct,
+          noteMark,
           ageText,
         } = opts || {};
         const left = [];
@@ -38408,6 +38410,11 @@
         if (pinItem) {
           left.push(
             `<div class="nail-info-row nail-info-pin">盯幅 <span class="nail-info-pct">${escapeHtml(formatPercent(pinChangePercent(pinItem)))}</span><span class="nail-info-ref">${escapeHtml(formatPinPrice(Number(pinItem.pinPrice)))}</span></div>`,
+          );
+        }
+        if (Number.isFinite(notePct)) {
+          left.push(
+            `<div class="nail-info-row nail-info-note-gain">签幅 <span class="nail-info-pct">${escapeHtml(formatPercent(notePct))}</span><span class="nail-info-ref">${noteMark ? escapeHtml(formatPinPrice(noteMark.price)) : ""}</span></div>`,
           );
         }
         if (noteInner) {
@@ -38482,19 +38489,38 @@
             const left = root.querySelector(".nail-info-left");
             if (!left) return;
             const pinItem = pinItemBySymbol(key);
+            const notePct = nailNoteGainDisplayPercent(key);
+            const noteMark = nailAlertMarkForSymbol(key);
 
             let pinEl = left.querySelector(".nail-info-pin");
             if (pinItem) {
               if (!pinEl) {
                 pinEl = document.createElement("div");
                 pinEl.className = "nail-info-row nail-info-pin";
-                const noteText = left.querySelector(".nail-info-note-text");
-                left.insertBefore(pinEl, noteText || null);
+                const noteRow = left.querySelector(".nail-info-note-gain");
+                left.insertBefore(pinEl, noteRow || null);
               }
               pinEl.innerHTML = `盯幅 <span class="nail-info-pct">${escapeHtml(formatPercent(pinChangePercent(pinItem)))}</span><span class="nail-info-ref">${escapeHtml(formatPinPrice(Number(pinItem.pinPrice)))}</span>`;
             } else if (pinEl) {
               pinEl.remove();
               pinEl = null;
+            }
+
+            let noteEl = left.querySelector(".nail-info-note-gain");
+            if (Number.isFinite(notePct)) {
+              if (!noteEl) {
+                noteEl = document.createElement("div");
+                noteEl.className = "nail-info-row nail-info-note-gain";
+                const noteText = left.querySelector(".nail-info-note-text");
+                left.insertBefore(noteEl, noteText || null);
+              }
+              const ref = noteMark
+                ? escapeHtml(formatPinPrice(noteMark.price))
+                : "";
+              noteEl.innerHTML = `签幅 <span class="nail-info-pct">${escapeHtml(formatPercent(notePct))}</span><span class="nail-info-ref">${ref}</span>`;
+            } else if (noteEl) {
+              noteEl.remove();
+              noteEl = null;
             }
           });
         // 列表模式：无上方价格行，只刷 24h 角标；现价走 K 线末柱 + 左上角标。
@@ -40638,6 +40664,8 @@
             const pnl = holdingsPnlOf(item.symbol);
             const pnlInner = nailCardPnlHtml(item.symbol, pnl ? pnl.usdt : null);
             const pinItem = pinItemBySymbol(key);
+            const notePct = nailNoteGainDisplayPercent(key);
+            const noteMark = nailAlertMarkForSymbol(key);
             const noteInner = note ? formatNailNoteHtml(note) : "";
             const cardHoldAge = nailHoldDurationText(
               item.symbol,
@@ -40648,6 +40676,8 @@
               pnlInner,
               noteInner,
               pinItem,
+              notePct,
+              noteMark,
               ageText: cardHoldAge,
             });
             const inFlatPool = flatObserveHasEntry(item.symbol);
@@ -40751,7 +40781,9 @@
               : `<span class="nail-pin-wrap"><button type="button" class="nail-pin${pinned ? " is-on" : ""}" data-nail-pin="${symbol}" aria-haspopup="${pinMenu ? "menu" : "false"}" aria-expanded="false" title="${pinned ? "置顶选项" : isAlways ? "常看选项" : isGuest ? "加入钉子并置顶" : "置顶"}">${pinned ? "顶" : "↑"}</button></span>`,
             `<button type="button" class="nail-name" data-nail-copy-name="${label}" data-copy="${label}" title="点击复制名称">${label}${nameTag}</button>`,
           ].join("");
-          // K 线下方信息分栏：左栏 盈亏/盯幅/便签，右栏 持有时间（卡片与列表共用同一结构）
+          // K 线下方信息分栏：左栏 盈亏/盯幅/签幅/便签，右栏 持有时间（卡片与列表共用同一结构）
+          const notePct = nailNoteGainDisplayPercent(key);
+          const noteMark = nailAlertMarkForSymbol(key);
           const rowHoldAge = nailHoldDurationText(
             item.symbol,
             Number(item.noteAt) || Number(item.pinnedAt) || Number(item.at) || 0,
@@ -40761,6 +40793,8 @@
             pnlInner,
             noteInner: noteText || "",
             pinItem,
+            notePct,
+            noteMark,
             ageText: rowHoldAge,
           });
           // 操作列始终占位，多选时留空单元格，避免 thead 4 列与 rowspan 错位。
@@ -42034,23 +42068,14 @@
           }
           const cloudN =
             entry && Array.isArray(entry.samples) ? entry.samples.length : 0;
-          const lastCloud =
-            entry && Array.isArray(entry.samples)
-              ? entry.samples[entry.samples.length - 1]
-              : null;
-          const gain = Number.isFinite(liveGain)
-            ? liveGain
-            : lastCloud
-              ? Number(lastCloud.gain)
-              : Number(entry && entry.enterGain);
-          const gainTxt = formatFlatObserveGainPct(gain);
           const meta = document.querySelector(
             `#nailList [data-flat-gain-meta="${key}"]`,
           );
           if (meta) {
+            // 签幅幅度在下方信息分栏展示，曲线下方只留采样进度，避免重复
             meta.textContent = cloudN
-              ? `签幅 ${gainTxt} · ${cloudN} 记点（约 15m）`
-              : `签幅 ${gainTxt} · 待采样`;
+              ? `${cloudN} 记点（约 15m）`
+              : "待采样";
           }
           // 背景浮层：当前签幅的淡数字（整数四舍五入，不占布局、统一淡色）
           const wm = document.querySelector(
