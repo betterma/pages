@@ -6508,6 +6508,7 @@
       }
       .nail-prow-info-pnl { font-variant-numeric: tabular-nums; }
       .nail-prow-info-note-gain { font-variant-numeric: tabular-nums; }
+      .nail-prow-info-age { font-variant-numeric: tabular-nums; opacity: 0.75; }
       .nail-prow-table .nail-check { vertical-align: middle; margin-right: 2px; }
       .nail-section-label {
         grid-column: 1 / -1;
@@ -7516,6 +7517,13 @@
         color: var(--secondary);
         white-space: pre-wrap;
         word-break: break-word;
+      }
+      .nail-hold-age {
+        margin: 2px 0 0;
+        font-size: 10.5px;
+        color: var(--secondary);
+        opacity: 0.75;
+        font-variant-numeric: tabular-nums;
       }
       .nail-note-editor {
         position: fixed;
@@ -13161,7 +13169,7 @@
 
       /** 弱规则识别：potential / trap / thin / neutral。
        * 主源=云 notify/flat-observe 写入的 insights；页面打开时再用现价本地补算角标。 */
-      let nailFlatInsightFilterOn = false;
+      let nailFlatInsightFilterOn = true;
       let flatObserveInsightBySymbol = Object.create(null);
       let flatObserveInsightAt = 0;
 
@@ -19817,6 +19825,34 @@
           nailHoldingsState.entryLots &&
           nailHoldingsState.entryLots[key];
         return Array.isArray(lots) ? lots : [];
+      }
+
+      /** 最新一次买入时间：取未平 lots 中最新的成交时间；无 lot 时回退到钉子便签时间。 */
+      function nailLatestBuyAt(symbol, fallbackAt) {
+        const lots = holdingsEntryLotsOf(symbol);
+        let latest = 0;
+        lots.forEach((lot) => {
+          const t = Number(lot && lot.at) || 0;
+          if (t > latest) latest = t;
+        });
+        if (latest > 0) return latest;
+        const fb = Number(fallbackAt) || 0;
+        return fb > 0 ? fb : 0;
+      }
+
+      /** 持有时长：不足一天 x时x分；超过一天 x天x时x分。 */
+      function formatNailHoldDuration(startMs, nowMs) {
+        const start = Number(startMs);
+        if (!Number.isFinite(start) || start <= 0) return "";
+        const now = Number(nowMs) || Date.now();
+        let ms = Math.max(0, now - start);
+        const day = Math.floor(ms / 86400000);
+        ms -= day * 86400000;
+        const hr = Math.floor(ms / 3600000);
+        ms -= hr * 3600000;
+        const min = Math.floor(ms / 60000);
+        if (day > 0) return `${day}天${hr}时${min}分`;
+        return `${hr}时${min}分`;
       }
 
       /**
@@ -40585,6 +40621,14 @@
             const noteHtml = note
               ? `<p class="nail-note" data-nail-note-display="${symbol}">${formatNailNoteHtml(note)}</p>`
               : "";
+            const cardBuyAt = nailLatestBuyAt(
+              item.symbol,
+              Number(item.noteAt) || Number(item.pinnedAt) || Number(item.at) || 0,
+            );
+            const cardHoldAge = formatNailHoldDuration(cardBuyAt);
+            const holdAgeHtml = cardHoldAge
+              ? `<p class="nail-hold-age" data-nail-hold-age="${symbol}">持有 ${cardHoldAge}</p>`
+              : "";
             const alwaysOrphan = isAlways && !hasNailForSymbol(key);
             const delLabel = isGuest
               ? "收起"
@@ -40625,6 +40669,7 @@
                 : "",
               pnlHtml,
               noteHtml,
+              holdAgeHtml,
               check,
               nailFlatObserveMode &&
               (inSection === "flat-observe" || inSection === "held")
@@ -40695,6 +40740,16 @@
             );
           }
           if (noteText) infoBits.push(`<span class="nail-prow-info-note">${noteText}</span>`);
+          const rowBuyAt = nailLatestBuyAt(
+            item.symbol,
+            Number(item.noteAt) || Number(item.pinnedAt) || Number(item.at) || 0,
+          );
+          const rowHoldAge = formatNailHoldDuration(rowBuyAt);
+          if (rowHoldAge) {
+            infoBits.push(
+              `<span class="nail-prow-info-age">持有 ${rowHoldAge}</span>`,
+            );
+          }
           const infoCell = infoBits.length
             ? `<span class="nail-prow-info" data-nail-pnl-slot="${symbol}" data-nail-note-display="${symbol}">${infoBits.join("")}</span>`
             : `<span class="nail-prow-info" data-nail-pnl-slot="${symbol}" data-nail-note-display="${symbol}"></span>`;
