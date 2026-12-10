@@ -19836,12 +19836,8 @@
           const t = Number(lot && lot.at) || 0;
           if (t > latest) latest = t;
         });
-        if (latest > 0) return formatNailHoldDuration(latest);
-        if (typeof nailSymbolIsHeld === "function" && nailSymbolIsHeld(symbol)) {
-          const fb = Number(fallbackAt) || 0;
-          return formatNailHoldDuration(fb);
-        }
-        return "";
+        // 只认真实买入 lot 的成交时间；无 lot 记录（灰尘余额/纯观察）不显示持有时长。
+        return latest > 0 ? formatNailHoldDuration(latest) : "";
       }
 
       /** 持有时长：不足一天 x时x分；超过一天 x天x时x分。 */
