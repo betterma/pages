@@ -19828,16 +19828,20 @@
       }
 
       /** 最新一次买入时间：取未平 lots 中最新的成交时间；无 lot 时回退到钉子便签时间。 */
-      function nailLatestBuyAt(symbol, fallbackAt) {
+      /** 持有时长文案：仅实际持仓（有 lot，或确有余额）才显示；纯观察/置顶钉子不显示。 */
+      function nailHoldDurationText(symbol, fallbackAt) {
         const lots = holdingsEntryLotsOf(symbol);
         let latest = 0;
         lots.forEach((lot) => {
           const t = Number(lot && lot.at) || 0;
           if (t > latest) latest = t;
         });
-        if (latest > 0) return latest;
-        const fb = Number(fallbackAt) || 0;
-        return fb > 0 ? fb : 0;
+        if (latest > 0) return formatNailHoldDuration(latest);
+        if (typeof nailSymbolIsHeld === "function" && nailSymbolIsHeld(symbol)) {
+          const fb = Number(fallbackAt) || 0;
+          return formatNailHoldDuration(fb);
+        }
+        return "";
       }
 
       /** 持有时长：不足一天 x时x分；超过一天 x天x时x分。 */
@@ -40621,11 +40625,10 @@
             const noteHtml = note
               ? `<p class="nail-note" data-nail-note-display="${symbol}">${formatNailNoteHtml(note)}</p>`
               : "";
-            const cardBuyAt = nailLatestBuyAt(
+            const cardHoldAge = nailHoldDurationText(
               item.symbol,
               Number(item.noteAt) || Number(item.pinnedAt) || Number(item.at) || 0,
             );
-            const cardHoldAge = formatNailHoldDuration(cardBuyAt);
             const holdAgeHtml = cardHoldAge
               ? `<p class="nail-hold-age" data-nail-hold-age="${symbol}">持有 ${cardHoldAge}</p>`
               : "";
@@ -40740,11 +40743,10 @@
             );
           }
           if (noteText) infoBits.push(`<span class="nail-prow-info-note">${noteText}</span>`);
-          const rowBuyAt = nailLatestBuyAt(
+          const rowHoldAge = nailHoldDurationText(
             item.symbol,
             Number(item.noteAt) || Number(item.pinnedAt) || Number(item.at) || 0,
           );
-          const rowHoldAge = formatNailHoldDuration(rowBuyAt);
           if (rowHoldAge) {
             infoBits.push(
               `<span class="nail-prow-info-age">持有 ${rowHoldAge}</span>`,
