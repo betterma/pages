@@ -13635,6 +13635,15 @@
           .filter(Boolean);
       }
 
+      function flatObserveHasEntry(symbol) {
+        const key = String(symbol || "").trim().toUpperCase();
+        return !!(
+          flatObserveState &&
+          flatObserveState.entries &&
+          flatObserveState.entries[key]
+        );
+      }
+
       let flatObserveVisibleSig = "";
       function flatObserveVisibleSignature() {
         return (
@@ -40628,6 +40637,7 @@
             const holdAgeHtml = cardHoldAge
               ? `<p class="nail-hold-age" data-nail-hold-age="${symbol}">持有 ${cardHoldAge}</p>`
               : "";
+            const inFlatPool = flatObserveHasEntry(item.symbol);
             const alwaysOrphan = isAlways && !hasNailForSymbol(key);
             const delLabel = isGuest
               ? "收起"
@@ -40663,7 +40673,8 @@
               veil,
               `</div>`,
               nailFlatObserveMode &&
-              (inSection === "flat-observe" || inSection === "held")
+              (inSection === "flat-observe" || inSection === "held") &&
+              inFlatPool
                 ? `<div class="nail-flat-gain-wrap"><canvas class="nail-flat-gain" data-flat-gain="${symbol}"></canvas></div><p class="nail-flat-gain-meta" data-flat-gain-meta="${symbol}"></p>`
                 : "",
               pnlHtml,
@@ -40671,7 +40682,8 @@
               holdAgeHtml,
               check,
               nailFlatObserveMode &&
-              (inSection === "flat-observe" || inSection === "held")
+              (inSection === "flat-observe" || inSection === "held") &&
+              inFlatPool
                 ? `<span class="nail-flat-gain-watermark" data-flat-gain-wm="${symbol}" aria-hidden="true"></span>`
                 : "",
               `</article>`,
@@ -40763,7 +40775,8 @@
             : `<td class="nail-prow-ops"><button type="button" class="nail-zoom" data-kline-zoom="${symbol}" title="放大 K 线">${KLINE_ZOOM_ICON_SVG}</button><button type="button" class="nail-del" data-nail-del="${symbol}" title="${isGuest ? "收起临时查看" : alwaysOrphan ? "取消常看（钉子已不在）" : "删除钉子"}">${delLabel}</button></td>`;
           const flatGainRow =
             nailFlatObserveMode &&
-            (inSection === "flat-observe" || inSection === "held")
+            (inSection === "flat-observe" || inSection === "held") &&
+            flatObserveHasEntry(item.symbol)
               ? `<tr class="nail-prow-flat-gain"><td class="nail-prow-flat-gain-wm"><span class="nail-flat-gain-watermark" data-flat-gain-wm="${symbol}" aria-hidden="true"></span></td><td colspan="3"><div class="nail-flat-gain-wrap"><canvas class="nail-flat-gain" data-flat-gain="${symbol}"></canvas></div><p class="nail-flat-gain-meta" data-flat-gain-meta="${symbol}"></p></td></tr>`
               : "";
           return [
