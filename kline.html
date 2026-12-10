@@ -41847,11 +41847,17 @@
           const tip = ensureFlatObserveGainTip(canvas.parentElement);
           if (!tip) return;
           const timeTxt = formatFlatObserveSampleTime(pt.at);
-          tip.textContent = pt.live
-            ? `${formatFlatObserveGainPct(pt.gain)} · 现价`
-            : timeTxt
-              ? `${formatFlatObserveGainPct(pt.gain)} · ${timeTxt}`
-              : formatFlatObserveGainPct(pt.gain);
+          const pctTxt = formatFlatObserveGainPct(pt.gain);
+          const priceNum = Number(pt.price);
+          const priceTxt =
+            Number.isFinite(priceNum) && priceNum > 0
+              ? `$${formatPinPrice(priceNum)}`
+              : null;
+          const parts = [pctTxt];
+          if (pt.live) parts.push("现价");
+          else if (timeTxt) parts.push(timeTxt);
+          if (priceTxt) parts.push(priceTxt);
+          tip.textContent = parts.join(" · ");
           const tipW = tip.offsetWidth || 48;
           const left = Math.min(
             Math.max(tipW / 2 + 2, pt.cssX),
@@ -42125,6 +42131,7 @@
           return {
             at: Number(s.at) || 0,
             gain: Number(s.gain),
+            price: Number(s.price),
             live: !!s.live,
             cssX: x / dpr,
             cssY: y / dpr,
