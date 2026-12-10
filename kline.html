@@ -6497,18 +6497,50 @@
         margin-left: 8px;
       }
       .nail-prow-sub td { padding-top: 0; padding-bottom: 5px; }
-      .nail-prow-info {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
+      .nail-info-grid {
+        display: grid;
+        grid-template-columns: 1fr auto;
         gap: 2px 10px;
+        margin: 4px 0 0;
         font-size: 10.5px;
         color: var(--secondary);
         line-height: 1.4;
       }
-      .nail-prow-info-pnl { font-variant-numeric: tabular-nums; }
-      .nail-prow-info-note-gain { font-variant-numeric: tabular-nums; }
-      .nail-prow-info-age { font-variant-numeric: tabular-nums; opacity: 0.75; }
+      .nail-info-left {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+      .nail-info-right {
+        text-align: right;
+        align-self: start;
+        opacity: 0.75;
+        font-variant-numeric: tabular-nums;
+      }
+      .nail-info-row {
+        display: flex;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: 2px 6px;
+      }
+      .nail-info-row .nail-info-pct {
+        font-weight: 650;
+        font-variant-numeric: tabular-nums;
+      }
+      .nail-info-row .nail-info-ref {
+        opacity: 0.7;
+        font-variant-numeric: tabular-nums;
+      }
+      .nail-info-pnl {
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+      .nail-info-note-text {
+        margin-top: 2px;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
       .nail-prow-table .nail-check { vertical-align: middle; margin-right: 2px; }
       .nail-section-label {
         grid-column: 1 / -1;
@@ -38354,14 +38386,51 @@
         return Number.isFinite(price) && price > 0 ? formatPinPrice(price) : "";
       }
 
+      /** K 线下方信息分栏：左栏 盈亏 / 盯幅+基准价 / 签幅+基准价 / 便签，右栏 持有时间；无值整行隐藏。卡片与列表共用。 */
+      function nailInfoGridHtml(opts) {
+        const {
+          symbol,
+          pnlInner,
+          noteInner,
+          pinItem,
+          notePct,
+          noteMark,
+          ageText,
+        } = opts || {};
+        const left = [];
+        if (pnlInner) {
+          left.push(
+            `<div class="nail-info-row nail-info-pnl" data-nail-pnl="${symbol}" title="浮=持仓浮动盈亏(随现价变动)、已落=该币卖出已实现盈亏">${pnlInner}</div>`,
+          );
+        }
+        if (pinItem) {
+          left.push(
+            `<div class="nail-info-row nail-info-pin">盯幅 <span class="nail-info-pct">${escapeHtml(formatPercent(pinChangePercent(pinItem)))}</span><span class="nail-info-ref">${escapeHtml(formatPinPrice(Number(pinItem.pinPrice)))}</span></div>`,
+          );
+        }
+        if (Number.isFinite(notePct)) {
+          left.push(
+            `<div class="nail-info-row nail-info-note-gain">签幅 <span class="nail-info-pct">${escapeHtml(formatPercent(notePct))}</span><span class="nail-info-ref">${noteMark ? escapeHtml(formatPinPrice(noteMark.price)) : ""}</span></div>`,
+          );
+        }
+        if (noteInner) {
+          left.push(
+            `<div class="nail-info-note-text" data-nail-note-display="${symbol}">${noteInner}</div>`,
+          );
+        }
+        const right = ageText
+          ? `<div class="nail-info-right"><span class="nail-info-age" data-nail-hold-age="${symbol}">持有 ${ageText}</span></div>`
+          : "";
+        if (!left.length && !right) return "";
+        return `<div class="nail-info-grid"><div class="nail-info-left">${left.join("")}</div>${right}</div>`;
+      }
+
       function nailPriceRowHtml(symbol) {
         const key = String(symbol || "")
           .trim()
           .toUpperCase();
         const price = Number(marketMap[key]?.price);
         const change = Number(marketMap[key]?.change24h);
-        const pinItem = pinItemBySymbol(key);
-        const notePct = nailNoteGainDisplayPercent(key);
         const cls =
           Number.isFinite(change) && change !== 0
             ? change > 0
@@ -38373,18 +38442,12 @@
           `<div class="nail-price${cls ? ` ${cls}` : ""}" data-nail-price="${escapeHtml(key)}">`,
           `<button type="button" class="nail-px" data-nail-copy-price="${escapeHtml(pxText)}" title="${pxText ? "点击复制现价" : "暂无现价"}"${pxText ? "" : " disabled"}>现价 ${escapeHtml(pxText || "--")}</button>`,
           `<span class="nail-chg">24h ${escapeHtml(Number.isFinite(change) ? formatPercent(change) : "--")}</span>`,
-          pinItem
-            ? `<span class="nail-pin-chg">盯幅 ${escapeHtml(formatPercent(pinChangePercent(pinItem)))}</span>`
-            : "",
-          Number.isFinite(notePct)
-            ? `<span class="nail-note-chg">签幅 ${escapeHtml(formatPercent(notePct))}</span>`
-            : "",
           `</div>`,
         ].join("");
       }
 
       function syncNailPriceRows() {
-        // 卡片模式：.nail-price[data-nail-price] 内现价/24h/盯幅/签幅
+        // 卡片上方价格行：只刷现价 / 24h（盯幅、签幅已挪到下方信息分栏）
         document
           .querySelectorAll("#nailList .nail-price[data-nail-price]")
           .forEach((el) => {
@@ -38394,10 +38457,8 @@
             if (!key) return;
             const price = Number(marketMap[key]?.price);
             const change = Number(marketMap[key]?.change24h);
-            const pinItem = pinItemBySymbol(key);
             const pxEl = el.querySelector(".nail-px");
             const chEl = el.querySelector(".nail-chg");
-            let pinChangeEl = el.querySelector(".nail-pin-chg");
             if (pxEl) {
               const pxText = nailPriceCopyText(price);
               pxEl.textContent = `现价 ${pxText || "--"}`;
@@ -38412,37 +38473,53 @@
             if (chEl) {
               chEl.textContent = `24h ${formatPercent(change)}`;
             }
-            if (pinItem) {
-              if (!pinChangeEl) {
-                pinChangeEl = document.createElement("span");
-                pinChangeEl.className = "nail-pin-chg";
-                const noteGainSlot = el.querySelector(".nail-note-chg");
-                if (noteGainSlot) el.insertBefore(pinChangeEl, noteGainSlot);
-                else el.appendChild(pinChangeEl);
-              }
-              pinChangeEl.textContent = `盯幅 ${formatPercent(pinChangePercent(pinItem))}`;
-            } else if (pinChangeEl) {
-              pinChangeEl.remove();
-              pinChangeEl = null;
-            }
-            let noteGainEl = el.querySelector(".nail-note-chg");
+          });
+        // 卡片 / 列表下方信息分栏：刷盯幅、签幅行（含各自基准价），按有无置顶 / 便签增删行
+        document
+          .querySelectorAll("#nailList [data-nail-symbol]")
+          .forEach((root) => {
+            const key = String(root.getAttribute("data-nail-symbol") || "")
+              .trim()
+              .toUpperCase();
+            if (!key) return;
+            const left = root.querySelector(".nail-info-left");
+            if (!left) return;
+            const pinItem = pinItemBySymbol(key);
             const notePct = nailNoteGainDisplayPercent(key);
-            if (Number.isFinite(notePct)) {
-              if (!noteGainEl) {
-                noteGainEl = document.createElement("span");
-                noteGainEl.className = "nail-note-chg";
-                if (pinChangeEl && pinChangeEl.nextSibling) {
-                  el.insertBefore(noteGainEl, pinChangeEl.nextSibling);
-                } else {
-                  el.appendChild(noteGainEl);
-                }
+            const noteMark = nailAlertMarkForSymbol(key);
+
+            let pinEl = left.querySelector(".nail-info-pin");
+            if (pinItem) {
+              if (!pinEl) {
+                pinEl = document.createElement("div");
+                pinEl.className = "nail-info-row nail-info-pin";
+                const noteRow = left.querySelector(".nail-info-note-gain");
+                left.insertBefore(pinEl, noteRow || null);
               }
-              noteGainEl.textContent = `签幅 ${formatPercent(notePct)}`;
-            } else if (noteGainEl) {
-              noteGainEl.remove();
+              pinEl.innerHTML = `盯幅 <span class="nail-info-pct">${escapeHtml(formatPercent(pinChangePercent(pinItem)))}</span><span class="nail-info-ref">${escapeHtml(formatPinPrice(Number(pinItem.pinPrice)))}</span>`;
+            } else if (pinEl) {
+              pinEl.remove();
+              pinEl = null;
+            }
+
+            let noteEl = left.querySelector(".nail-info-note-gain");
+            if (Number.isFinite(notePct)) {
+              if (!noteEl) {
+                noteEl = document.createElement("div");
+                noteEl.className = "nail-info-row nail-info-note-gain";
+                const noteText = left.querySelector(".nail-info-note-text");
+                left.insertBefore(noteEl, noteText || null);
+              }
+              const ref = noteMark
+                ? escapeHtml(formatPinPrice(noteMark.price))
+                : "";
+              noteEl.innerHTML = `签幅 <span class="nail-info-pct">${escapeHtml(formatPercent(notePct))}</span><span class="nail-info-ref">${ref}</span>`;
+            } else if (noteEl) {
+              noteEl.remove();
+              noteEl = null;
             }
           });
-        // 列表模式：无 .nail-price 锚点，刷 24h / 盯幅；现价走 K 线末柱 + 左上角标。
+        // 列表模式：无上方价格行，只刷 24h 角标；现价走 K 线末柱 + 左上角标。
         document
           .querySelectorAll("#nailList .nail-prow-tbody[data-nail-symbol]")
           .forEach((tbody) => {
@@ -38451,7 +38528,6 @@
               .toUpperCase();
             if (!key) return;
             const change = Number(marketMap[key]?.change24h);
-            const pinItem = pinItemBySymbol(key);
             const chEl = tbody.querySelector(".nail-prow-chg");
             if (chEl) {
               chEl.textContent = Number.isFinite(change)
@@ -38462,47 +38538,6 @@
                 "is-down",
                 Number.isFinite(change) && change < 0,
               );
-            }
-            const info = tbody.querySelector(".nail-prow-info");
-            let pinEl = tbody.querySelector(".nail-prow-info-pin");
-            if (pinItem) {
-              const pinText = `盯幅 ${formatPercent(pinChangePercent(pinItem))}`;
-              if (!pinEl && info) {
-                pinEl = document.createElement("span");
-                pinEl.className = "nail-prow-info-pin";
-                const pnlEl = info.querySelector(".nail-prow-info-pnl");
-                if (pnlEl && pnlEl.nextSibling) {
-                  info.insertBefore(pinEl, pnlEl.nextSibling);
-                } else if (pnlEl) {
-                  info.appendChild(pinEl);
-                } else {
-                  info.prepend(pinEl);
-                }
-              }
-              if (pinEl) pinEl.textContent = pinText;
-            } else if (pinEl) {
-              pinEl.remove();
-              pinEl = null;
-            }
-            let noteGainEl = tbody.querySelector(".nail-prow-info-note-gain");
-            const notePct = nailNoteGainDisplayPercent(key);
-            if (Number.isFinite(notePct) && info) {
-              if (!noteGainEl) {
-                noteGainEl = document.createElement("span");
-                noteGainEl.className = "nail-prow-info-note-gain";
-                if (pinEl && pinEl.nextSibling) {
-                  info.insertBefore(noteGainEl, pinEl.nextSibling);
-                } else if (pinEl) {
-                  info.appendChild(noteGainEl);
-                } else {
-                  const noteEl = info.querySelector(".nail-prow-info-note");
-                  if (noteEl) info.insertBefore(noteGainEl, noteEl);
-                  else info.appendChild(noteGainEl);
-                }
-              }
-              noteGainEl.textContent = `签幅 ${formatPercent(notePct)}`;
-            } else if (noteGainEl) {
-              noteGainEl.remove();
             }
           });
         refreshNailListLiveKlines();
@@ -38614,12 +38649,12 @@
             return;
           }
           if (!el) {
-            el = document.createElement("span");
-            el.className = "nail-prow-info-pnl";
+            el = document.createElement("div");
+            el.className = "nail-info-row nail-info-pnl";
             el.setAttribute("data-nail-pnl", key);
             el.title = "浮=持仓浮动盈亏(随现价变动)、已落=该币卖出已实现盈亏";
-            const info = root.querySelector(".nail-prow-info");
-            if (info) info.prepend(el);
+            const left = root.querySelector(".nail-info-left");
+            if (left) left.prepend(el);
             else card.appendChild(el);
           }
           el.innerHTML = pnlInner;
@@ -40624,19 +40659,23 @@
               : "";
             const pnl = holdingsPnlOf(item.symbol);
             const pnlInner = nailCardPnlHtml(item.symbol, pnl ? pnl.usdt : null);
-            const pnlHtml = pnlInner
-              ? `<p class="nail-pnl" data-nail-pnl="${symbol}" title="浮=持仓浮动盈亏(随现价变动)、已落=该币卖出已实现盈亏">${pnlInner}</p>`
-              : "";
-            const noteHtml = note
-              ? `<p class="nail-note" data-nail-note-display="${symbol}">${formatNailNoteHtml(note)}</p>`
-              : "";
+            const pinItem = pinItemBySymbol(key);
+            const notePct = nailNoteGainDisplayPercent(key);
+            const noteMark = nailAlertMarkForSymbol(key);
+            const noteInner = note ? formatNailNoteHtml(note) : "";
             const cardHoldAge = nailHoldDurationText(
               item.symbol,
               Number(item.noteAt) || Number(item.pinnedAt) || Number(item.at) || 0,
             );
-            const holdAgeHtml = cardHoldAge
-              ? `<p class="nail-hold-age" data-nail-hold-age="${symbol}">持有 ${cardHoldAge}</p>`
-              : "";
+            const infoGrid = nailInfoGridHtml({
+              symbol,
+              pnlInner,
+              noteInner,
+              pinItem,
+              notePct,
+              noteMark,
+              ageText: cardHoldAge,
+            });
             const inFlatPool = flatObserveHasEntry(item.symbol);
             const alwaysOrphan = isAlways && !hasNailForSymbol(key);
             const delLabel = isGuest
@@ -40677,9 +40716,7 @@
               inFlatPool
                 ? `<div class="nail-flat-gain-wrap"><canvas class="nail-flat-gain" data-flat-gain="${symbol}"></canvas></div><p class="nail-flat-gain-meta" data-flat-gain-meta="${symbol}"></p>`
                 : "",
-              pnlHtml,
-              noteHtml,
-              holdAgeHtml,
+              infoGrid,
               check,
               nailFlatObserveMode &&
               (inSection === "flat-observe" || inSection === "held") &&
@@ -40740,29 +40777,22 @@
               : `<span class="nail-pin-wrap"><button type="button" class="nail-pin${pinned ? " is-on" : ""}" data-nail-pin="${symbol}" aria-haspopup="${pinMenu ? "menu" : "false"}" aria-expanded="false" title="${pinned ? "置顶选项" : isAlways ? "常看选项" : isGuest ? "加入钉子并置顶" : "置顶"}">${pinned ? "顶" : "↑"}</button></span>`,
             `<button type="button" class="nail-name" data-nail-copy-name="${label}" data-copy="${label}" title="点击复制名称">${label}${nameTag}</button>`,
           ].join("");
-          // 打通的信息行：盈亏在前，其次盯幅、签幅、便签（现价只走 K 线角标）
-          const infoBits = [];
-          if (pnlInner) infoBits.push(`<span class="nail-prow-info-pnl" data-nail-pnl="${symbol}" title="浮=持仓浮动盈亏、已落=卖出已实现盈亏">${pnlInner}</span>`);
-          if (pinItem) infoBits.push(`<span class="nail-prow-info-pin">盯幅 ${escapeHtml(formatPercent(pinChangePercent(pinItem)))}</span>`);
+          // K 线下方信息分栏：左栏 盈亏/盯幅/签幅/便签，右栏 持有时间（卡片与列表共用同一结构）
           const notePct = nailNoteGainDisplayPercent(key);
-          if (Number.isFinite(notePct)) {
-            infoBits.push(
-              `<span class="nail-prow-info-note-gain">签幅 ${escapeHtml(formatPercent(notePct))}</span>`,
-            );
-          }
-          if (noteText) infoBits.push(`<span class="nail-prow-info-note">${noteText}</span>`);
+          const noteMark = nailAlertMarkForSymbol(key);
           const rowHoldAge = nailHoldDurationText(
             item.symbol,
             Number(item.noteAt) || Number(item.pinnedAt) || Number(item.at) || 0,
           );
-          if (rowHoldAge) {
-            infoBits.push(
-              `<span class="nail-prow-info-age">持有 ${rowHoldAge}</span>`,
-            );
-          }
-          const infoCell = infoBits.length
-            ? `<span class="nail-prow-info" data-nail-pnl-slot="${symbol}" data-nail-note-display="${symbol}">${infoBits.join("")}</span>`
-            : `<span class="nail-prow-info" data-nail-pnl-slot="${symbol}" data-nail-note-display="${symbol}"></span>`;
+          const infoCell = nailInfoGridHtml({
+            symbol,
+            pnlInner,
+            noteInner: noteText || "",
+            pinItem,
+            notePct,
+            noteMark,
+            ageText: rowHoldAge,
+          });
           // 操作列始终占位，多选时留空单元格，避免 thead 4 列与 rowspan 错位。
           const alwaysOrphan = isAlways && !hasNailForSymbol(key);
           const delLabel = isGuest
