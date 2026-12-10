@@ -38417,10 +38417,18 @@
             `<div class="nail-info-row nail-info-note-gain">签幅 <span class="nail-info-pct">${escapeHtml(formatPercent(notePct))}</span><span class="nail-info-ref">${noteMark ? escapeHtml(formatPinPrice(noteMark.price)) : ""}</span></div>`,
           );
         }
+        // 便签若只是签幅基准价数字，已在签幅行的基准价处展示，不再重复单列一行
         if (noteInner) {
-          left.push(
-            `<div class="nail-info-note-text" data-nail-note-display="${symbol}">${noteInner}</div>`,
-          );
+          const notePrice = parseNailNoteAlertPrice(noteInner);
+          const noteIsPurePrice =
+            Number.isFinite(notePrice) &&
+            noteMark &&
+            notePrice === Number(noteMark.price);
+          if (!noteIsPurePrice) {
+            left.push(
+              `<div class="nail-info-note-text" data-nail-note-display="${symbol}">${noteInner}</div>`,
+            );
+          }
         }
         const right = ageText
           ? `<div class="nail-info-right"><span class="nail-info-age" data-nail-hold-age="${symbol}">持有 ${ageText}</span></div>`
@@ -42068,6 +42076,15 @@
           }
           const cloudN =
             entry && Array.isArray(entry.samples) ? entry.samples.length : 0;
+          const lastCloud =
+            entry && Array.isArray(entry.samples)
+              ? entry.samples[entry.samples.length - 1]
+              : null;
+          const gain = Number.isFinite(liveGain)
+            ? liveGain
+            : lastCloud
+              ? Number(lastCloud.gain)
+              : Number(entry && entry.enterGain);
           const meta = document.querySelector(
             `#nailList [data-flat-gain-meta="${key}"]`,
           );
