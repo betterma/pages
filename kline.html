@@ -6535,6 +6535,10 @@
       .nail-info-pnl {
         font-weight: 700;
         font-variant-numeric: tabular-nums;
+        gap: 0;
+      }
+      .nail-info-pnl .pnl-label {
+        margin-right: 6px;
       }
       .nail-info-note-text {
         margin-top: 2px;
@@ -19200,7 +19204,7 @@
         const parts = [];
         if (floatPnl != null) {
           parts.push(
-            `<span class="pnl-label">浮</span> ${formatHoldingsPnlSignedHtml(floatPnl, { unit: "" })}`,
+            `<span class="pnl-label">浮</span>${formatHoldingsPnlSignedHtml(floatPnl, { unit: "" })}`,
           );
         }
         // 已落无记录按 0 处理，始终显示
@@ -19209,7 +19213,7 @@
         const rSign = realized > 1e-8 ? "+" : realized < -1e-8 ? "−" : "";
         const rAbs = formatHoldingsUsdt(Math.abs(realized));
         parts.push(
-          `<span class="pnl-label">已落</span> <span class="pnl-sign ${rTone}">${rSign}</span><span class="pnl-num">${escapeHtml(rAbs)}</span>`,
+          `<span class="pnl-label">已落</span><span class="pnl-sign ${rTone}">${rSign}</span><span class="pnl-num">${escapeHtml(rAbs)}</span>`,
         );
         return parts.join('<span class="pnl-sep"> · </span>');
       }
@@ -42073,14 +42077,14 @@
             : lastCloud
               ? Number(lastCloud.gain)
               : Number(entry && entry.enterGain);
-          const gainTxt = formatFlatObserveGainPct(gain);
           const meta = document.querySelector(
             `#nailList [data-flat-gain-meta="${key}"]`,
           );
           if (meta) {
+            // 签幅幅度已在下方信息分栏显示，这里只留采样进度，避免重复
             meta.textContent = cloudN
-              ? `签幅 ${gainTxt} · ${cloudN} 记点（约 15m）`
-              : `签幅 ${gainTxt} · 待采样`;
+              ? `${cloudN} 记点（约 15m）`
+              : "待采样";
           }
           // 背景浮层：当前签幅的淡数字（整数四舍五入，不占布局、统一淡色）
           const wm = document.querySelector(
