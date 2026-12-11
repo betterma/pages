@@ -7000,15 +7000,20 @@
         box-shadow: inset 0 1px 0
           color-mix(in srgb, #fff 10%, transparent);
       }
-      .nail-section-label.is-always .nail-notice-group-caret {
+      .nail-section-label .nail-section-caret {
         display: inline-block;
         margin-right: 2px;
         font-size: 11px;
         line-height: 1;
         transition: transform 0.15s ease;
       }
-      .nail-section-label.is-always.is-collapsed .nail-notice-group-caret {
+      .nail-section-label .nail-section-caret.is-collapsed {
         transform: rotate(-90deg);
+      }
+      .nail-section-label.is-held,
+      .nail-section-label.is-flat-observe {
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
       }
       /* 常看段标题：低频「多选移出常看」，对齐俯瞰区操作条 */
       .nail-section-label.is-always {
@@ -18028,6 +18033,9 @@
        */
       const NAIL_ALWAYS_WATCH_KEY = "kline-always-watch-v1";
       const NAIL_ALWAYS_COLLAPSE_KEY = "kline-always-watch-collapsed-v1";
+      const NAIL_HELD_COLLAPSE_KEY = "kline-held-section-collapsed-v1";
+      const NAIL_FLAT_OBSERVE_COLLAPSE_KEY =
+        "kline-flat-observe-section-collapsed-v1";
       let alwaysWatchState = { symbols: [], at: 0 };
       let alwaysWatchSyncing = false;
       /** 置顶分栏「常看」段折叠：仅本机 UI，默认展开。 */
@@ -18069,6 +18077,60 @@
         } else {
           syncNailAlwaysSectionCollapseUi();
         }
+      }
+
+      /** 持有段折叠：仅本机 UI，默认展开。 */
+      let nailHeldSectionCollapsed = false;
+      try {
+        nailHeldSectionCollapsed =
+          localStorage.getItem(NAIL_HELD_COLLAPSE_KEY) === "1";
+      } catch (_) {
+        nailHeldSectionCollapsed = false;
+      }
+      /** 潜力筛选 / 平简观察段折叠：仅本机 UI，默认展开。 */
+      let nailFlatObserveSectionCollapsed = false;
+      try {
+        nailFlatObserveSectionCollapsed =
+          localStorage.getItem(NAIL_FLAT_OBSERVE_COLLAPSE_KEY) === "1";
+      } catch (_) {
+        nailFlatObserveSectionCollapsed = false;
+      }
+
+      function applySectionCollapseUi() {
+        if (nailSegment === "pinned") {
+          if (typeof applyNailListOrder === "function") applyNailListOrder();
+          if (typeof paintNailKlines === "function") void paintNailKlines();
+        }
+      }
+
+      function setNailHeldSectionCollapsed(on) {
+        const next = !!on;
+        if (next === nailHeldSectionCollapsed) return;
+        nailHeldSectionCollapsed = next;
+        try {
+          localStorage.setItem(
+            NAIL_HELD_COLLAPSE_KEY,
+            nailHeldSectionCollapsed ? "1" : "0",
+          );
+        } catch (_) {
+          /* ignore */
+        }
+        applySectionCollapseUi();
+      }
+
+      function setNailFlatObserveSectionCollapsed(on) {
+        const next = !!on;
+        if (next === nailFlatObserveSectionCollapsed) return;
+        nailFlatObserveSectionCollapsed = next;
+        try {
+          localStorage.setItem(
+            NAIL_FLAT_OBSERVE_COLLAPSE_KEY,
+            nailFlatObserveSectionCollapsed ? "1" : "0",
+          );
+        } catch (_) {
+          /* ignore */
+        }
+        applySectionCollapseUi();
       }
 
       /** 常看段多选：只移出常看，不删钉子（低频；入口在常看标题栏）。 */
@@ -40348,16 +40410,20 @@
             `</svg></span>`;
         }
         const isAlways = section.id === "always";
-        const collapsedCls =
-          isAlways && nailAlwaysSectionCollapsed && !nailFlatObserveMode
-            ? " is-collapsed"
-            : "";
-        const caret = isAlways
-          ? `<span class="nail-notice-group-caret" aria-hidden="true">▾</span>`
+        const collapsedMap = {
+          always: isAlways && nailAlwaysSectionCollapsed && !nailFlatObserveMode,
+          held: nailHeldSectionCollapsed,
+          "flat-observe": nailFlatObserveSectionCollapsed,
+        };
+        const collapsed = !!collapsedMap[section.id];
+        const collapsible = collapsedMap[section.id] !== undefined;
+        const caret = collapsible
+          ? `<span class="nail-section-caret${collapsed ? " is-collapsed" : ""}" aria-hidden="true">▾</span>`
           : "";
-        const toggleAttrs = isAlways
-          ? ` role="button" tabindex="0" data-nail-always-toggle aria-expanded="${nailAlwaysSectionCollapsed ? "false" : "true"}" title="点击展开/收起常看"`
+        const toggleAttrs = collapsible
+          ? ` role="button" tabindex="0" data-nail-section-toggle="${section.id}" aria-expanded="${collapsed ? "false" : "true"}" title="点击展开/收起本段"`
           : "";
+        const collapsedCls = collapsed ? " is-collapsed" : "";
         const alwaysActions = isAlways
           ? alwaysSelectMode
             ? `<span class="nail-always-actions"><span class="nail-always-sel-count">已选 ${selectedAlwaysSymbols.size}</span><button type="button" data-always-select-all>全选</button><button type="button" class="is-danger" data-always-batch-remove${selectedAlwaysSymbols.size ? "" : " disabled"}>移出常看</button><button type="button" data-always-select-cancel>取消</button></span>`
@@ -40370,7 +40436,7 @@
         const endHtml = `<span class="nail-section-label-end">${alwaysActions}${observeSort}${eye}<span class="nail-section-count">${countText}</span></span>`;
         if (section.id === "flat-observe") {
           return (
-            `<div class="nail-section-label ${section.className}${collapsedCls} has-flat-trade" data-nail-section="${section.id}">` +
+            `<div class="nail-section-label ${section.className}${collapsedCls} has-flat-trade" data-nail-section="${section.id}"${toggleAttrs}>` +
             `<div class="nail-flat-trade-top">${titleHtml}${endHtml}</div>` +
             flatTradeBarHtml() +
             `</div>`
@@ -40452,6 +40518,14 @@
         const flatTradeDraft = captureFlatTradeEdit();
         const visibleItems = nailDrawerVisibleItems();
         const sections = nailDrawerSectionParts(visibleItems);
+        const sectionIsCollapsed = (id) =>
+          id === "held"
+            ? nailHeldSectionCollapsed
+            : id === "flat-observe"
+              ? nailFlatObserveSectionCollapsed
+              : id === "always"
+                ? nailAlwaysSectionCollapsed && !nailFlatObserveMode
+                : false;
         const showLabels = nailDrawerShowSectionLabels(sections);
         const orderSig = nailListOrderSignature(sections);
         if (!opts.force && orderSig === nailListOrderSig) {
@@ -40499,7 +40573,7 @@
             }
             for (const item of section.items) {
               const key = String(item.symbol || "").toUpperCase();
-              if (!key) continue;
+              if (!key || sectionIsCollapsed(section.id)) continue;
               const sel = CSS.escape
                 ? `.nail-prow-tbody[data-nail-symbol="${CSS.escape(key)}"]`
                 : `.nail-prow-tbody[data-nail-symbol="${key}"]`;
@@ -40516,6 +40590,14 @@
               .toUpperCase();
             if (key && !visibleKeys.has(key)) body.remove();
           });
+          // 折叠段：摘掉其名下卡片/行
+          table
+            .querySelectorAll(".nail-prow-tbody[data-nail-in-section]")
+            .forEach((body) => {
+              if (sectionIsCollapsed(body.getAttribute("data-nail-in-section"))) {
+                body.remove();
+              }
+            });
           // 观察池内跌破显示门槛：从列表摘掉（池 JSON / 曲线仍保留）
           if (nailFlatObserveMode) {
             const showObserve = new Set(
@@ -40570,7 +40652,7 @@
           }
           for (const item of section.items) {
             const key = String(item.symbol || "").toUpperCase();
-            if (!key) continue;
+            if (!key || sectionIsCollapsed(section.id)) continue;
             const sel = CSS.escape
               ? `.nail-kcard[data-nail-symbol="${CSS.escape(key)}"]`
               : `.nail-kcard[data-nail-symbol="${key}"]`;
@@ -40581,6 +40663,13 @@
             }
           }
         }
+        grid
+          .querySelectorAll(".nail-kcard[data-nail-in-section]")
+          .forEach((card) => {
+            if (sectionIsCollapsed(card.getAttribute("data-nail-in-section"))) {
+              card.remove();
+            }
+          });
         syncNailAlwaysSectionCollapseUi();
         // 卖光后不再持有、且非上涨：可见集已不含，把残留卡清掉。
         // 注意：缺卡（新买入的非涨持有）仍须 renderNailDrawer 补画。
@@ -45111,10 +45200,17 @@
       if (nailDrawer) {
         nailDrawer.addEventListener("keydown", (event) => {
           if (event.key !== "Enter" && event.key !== " ") return;
-          const alwaysToggle = event.target.closest("[data-nail-always-toggle]");
-          if (!alwaysToggle || !nailDrawer.contains(alwaysToggle)) return;
+          const secToggle = event.target.closest("[data-nail-section-toggle]");
+          if (!secToggle || !nailDrawer.contains(secToggle)) return;
           event.preventDefault();
-          setNailAlwaysSectionCollapsed(!nailAlwaysSectionCollapsed);
+          const secId = secToggle.getAttribute("data-nail-section-toggle");
+          if (secId === "always") {
+            setNailAlwaysSectionCollapsed(!nailAlwaysSectionCollapsed);
+          } else if (secId === "held") {
+            setNailHeldSectionCollapsed(!nailHeldSectionCollapsed);
+          } else if (secId === "flat-observe") {
+            setNailFlatObserveSectionCollapsed(!nailFlatObserveSectionCollapsed);
+          }
         });
         nailDrawer.addEventListener("input", (event) => {
           const field = event.target.closest(
@@ -45253,13 +45349,26 @@
             );
             return;
           }
-          const alwaysToggle = event.target.closest("[data-nail-always-toggle]");
-          if (alwaysToggle) {
-            // 眼睛按钮在常看栏不会出现；整栏可点折叠。多选按钮已在上面拦截。
-            if (event.target.closest("button, .nail-always-actions")) return;
+          const secToggle = event.target.closest("[data-nail-section-toggle]");
+          if (secToggle) {
+            // 栏内按钮（排序/眼睛/多选/盈亏历史/进度环）已各自拦截，整栏点折叠
+            if (
+              event.target.closest(
+                "button, .nail-always-actions, .nail-section-pnl, .nail-hold-pnl-history, [data-trade-pnl-open]",
+              )
+            ) {
+              return;
+            }
             event.preventDefault();
             event.stopPropagation();
-            setNailAlwaysSectionCollapsed(!nailAlwaysSectionCollapsed);
+            const secId = secToggle.getAttribute("data-nail-section-toggle");
+            if (secId === "always") {
+              setNailAlwaysSectionCollapsed(!nailAlwaysSectionCollapsed);
+            } else if (secId === "held") {
+              setNailHeldSectionCollapsed(!nailHeldSectionCollapsed);
+            } else if (secId === "flat-observe") {
+              setNailFlatObserveSectionCollapsed(!nailFlatObserveSectionCollapsed);
+            }
             return;
           }
           // 点在置顶按钮/菜单上时不要先关：否则二次点「顶」会关完又立刻打开。
