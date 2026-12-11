@@ -4334,6 +4334,79 @@
       .nail-pnl-lot .pnl-down {
         color: var(--down, #0f6e56);
       }
+      .nail-pnl-today {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 14px;
+        margin: -4px 0 12px;
+        padding: 8px 12px;
+        border: 0.5px solid var(--separator);
+        border-radius: 10px;
+        background: var(--grouped, rgba(0, 0, 0, 0.03));
+        font-size: 11.5px;
+        color: var(--secondary);
+        font-variant-numeric: tabular-nums;
+      }
+      .nail-pnl-today .pt-title {
+        font-weight: 700;
+        color: var(--label, #1c1c1e);
+      }
+      .nail-pnl-today .pt-num {
+        font-weight: 700;
+        color: var(--label, #1c1c1e);
+      }
+      .nail-pnl-day {
+        border-top: 0.5px solid var(--separator);
+      }
+      .nail-pnl-day:first-of-type {
+        border-top: 0;
+      }
+      .nail-pnl-day-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 12px 4px;
+        font-size: 11.5px;
+        font-weight: 700;
+      }
+      .nail-pnl-day-head .sub {
+        color: var(--secondary);
+        font-weight: 400;
+        font-size: 11px;
+      }
+      .nail-pnl-name-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .nail-pnl-badge {
+        display: inline-flex;
+        align-items: center;
+        flex: 0 0 auto;
+        padding: 1px 7px;
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 600;
+        vertical-align: 1px;
+      }
+      .nail-pnl-badge.is-open {
+        background: rgba(90, 140, 255, 0.16);
+        color: var(--accent, #3b6cff);
+      }
+      .nail-pnl-badge.is-stop {
+        background: rgba(198, 40, 40, 0.14);
+        color: var(--up, #c62828);
+      }
+      .nail-pnl-badge.is-manual {
+        background: rgba(0, 0, 0, 0.06);
+        color: var(--secondary);
+      }
+      .nail-pnl-badge.is-draft {
+        background: rgba(15, 110, 86, 0.14);
+        color: var(--down, #0f6e56);
+      }
       .nail-pnl-foot {
         margin: 2px 2px 0;
         color: var(--secondary);
@@ -11383,6 +11456,7 @@
                 </div>
               </div>
               <div class="nail-pnl-summary" id="nailTradePnlSummary"></div>
+              <div class="nail-pnl-today" id="nailTradePnlToday" hidden></div>
               <div id="nailTradePnlList"></div>
               <div class="nail-pnl-confirm" id="nailTradePnlConfirm" hidden>
                 <div class="nail-pnl-confirm-box" role="alertdialog" aria-label="确认清空已实现记录">
@@ -19445,6 +19519,35 @@
         return rows;
       }
 
+      /** 盈亏明细：本地日期键（YYYY-MM-DD），用于按天分组。 */
+      function pnlDayKey(ts) {
+        const d = new Date(Number(ts) || Date.now());
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return `${d.getFullYear()}-${m}-${day}`;
+      }
+      /** 今天 / 昨天 / 前天，其余回退 MM-DD（跨年带年份）。 */
+      function pnlDayLabel(ts) {
+        const now = new Date();
+        const startOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+        const diff = Math.round((startOf(now) - startOf(new Date(Number(ts) || Date.now()))) / 86400000);
+        if (diff === 0) return "今天";
+        if (diff === 1) return "昨天";
+        if (diff === 2) return "前天";
+        const d = new Date(Number(ts) || Date.now());
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return d.getFullYear() === now.getFullYear()
+          ? `${m}-${day}`
+          : `${d.getFullYear()}-${m}-${day}`;
+      }
+      function pnlBadgeFor(kind, sources) {
+        if (kind === "open") return { text: "持仓中", cls: "is-open" };
+        if (sources && sources.has("stop")) return { text: "止损", cls: "is-stop" };
+        if (sources && sources.has("manual-backfill")) return { text: "回填", cls: "is-manual" };
+        return { text: "手动", cls: "is-manual" };
+      }
+
       function renderTradePnlModal() {
         const modal = document.getElementById("nailTradePnlModal");
         if (!modal) return;
@@ -19482,24 +19585,58 @@
             '<div class="nail-pnl-empty">暂无记录（卖出后记已实现，持仓 lots 显示未实现）</div>';
           return;
         }
-        // 按币聚合：一行一个币，逐笔明细折叠在该行下
+        // 今日汇总：已落盈亏、卖出笔数（其中止损）、今日买入笔数
+        const todayKey = pnlDayKey(Date.now());
+        let todayRealized = 0;
+        let todaySell = 0;
+        let todayStop = 0;
+        let todayBuy = 0;
+        rows.forEach((r) => {
+          if (pnlDayKey(r.at) !== todayKey) return;
+          if (r.kind === "closed") {
+            todaySell += 1;
+            todayRealized += Number(r.pnl) || 0;
+            if (r.source === "stop") todayStop += 1;
+          } else {
+            todayBuy += 1;
+          }
+        });
+        const todayEl = document.getElementById("nailTradePnlToday");
+        if (todayEl) {
+          if (todaySell || todayBuy) {
+            const rCls = holdingsPnlColorClass(todayRealized);
+            todayEl.innerHTML = [
+              `<span class="pt-title">今日</span>`,
+              `<span>已落 <b class="pt-num ${rCls}">${escapeHtml(formatHoldingsPnlPlain(todayRealized))}</b></span>`,
+              `<span>卖出 ${todaySell}${todayStop ? `（止损 ${todayStop}）` : ""}</span>`,
+              `<span>买入 ${todayBuy}</span>`,
+            ].join("");
+            todayEl.hidden = false;
+          } else {
+            todayEl.hidden = true;
+          }
+        }
+        // 段 → 天 → 币 三级聚合
         const groups = new Map();
         rows.forEach((row) => {
           const sym = String(row.symbol || "").toUpperCase();
           const kind = row.kind;
           if (!sym) return;
-          const gid = `${kind}:${sym}`;
+          const dayKey = pnlDayKey(row.at);
+          const gid = `${kind}:${sym}:${dayKey}`;
           if (!groups.has(gid)) {
             groups.set(gid, {
               symbol: sym,
               label: row.label || sym.replace(/USDT$/i, ""),
               kind,
+              dayKey,
               total: 0,
               count: 0,
               qty: 0,
               spot: null,
               lastSell: null,
               lastAt: 0,
+              sources: new Set(),
               lots: [],
             });
           }
@@ -19512,13 +19649,21 @@
           if (row.kind === "closed" && Number(row.sellPrice) > 0) {
             g.lastSell = Number(row.sellPrice);
           }
+          g.sources.add(row.source);
           g.lots.push(row);
         });
+        const byTime = (a, b) => (b.lastAt || 0) - (a.lastAt || 0);
+        const sortGroups = (kind, list) => {
+          const time = tradePnlSortMode === "time";
+          return list.sort(
+            time ? byTime : kind === "open" ? (a, b) => a.total - b.total : (a, b) => b.total - a.total,
+          );
+        };
         const renderGroup = (g) => {
           const cls = holdingsPnlColorClass(g.total);
+          const badge = pnlBadgeFor(g.kind, g.sources);
           const metaBits = [];
-          if (g.count > 1) metaBits.push(`${g.count} 笔合并`);
-          else metaBits.push(`${g.count} 笔`);
+          metaBits.push(g.count > 1 ? `${g.count} 笔合并` : `${g.count} 笔`);
           if (g.kind === "open" && g.spot != null) {
             metaBits.push(`现价 ${formatHoldingsPriceInput(g.spot)}`);
           } else if (g.kind === "closed" && g.lastSell != null) {
@@ -19541,42 +19686,53 @@
             .join("");
           return `<div class="nail-pnl-group">
             <button type="button" class="nail-pnl-group-row" data-pnl-group title="点币名跳置顶K线 · 点其余展开逐笔">
-              <span class="nail-pnl-group-main"><span class="nail-pnl-jump" data-pnl-jump="${escapeHtml(g.symbol)}" title="跳到置顶页 K 线">${escapeHtml(g.label)}</span><span class="nail-pnl-group-meta">${escapeHtml(metaBits.join(" · "))}</span></span>
+              <span class="nail-pnl-group-main"><span class="nail-pnl-name-row"><span class="nail-pnl-badge ${badge.cls}">${escapeHtml(badge.text)}</span><span class="nail-pnl-jump" data-pnl-jump="${escapeHtml(g.symbol)}" title="跳到置顶页 K 线">${escapeHtml(g.label)}</span></span><span class="nail-pnl-group-meta">${escapeHtml(metaBits.join(" · "))}</span></span>
               <span class="nail-pnl-group-val ${cls}">${escapeHtml(formatHoldingsPnlPlain(g.total))}</span>
             </button>
             <div class="nail-pnl-lots">${lotsHtml}</div>
           </div>`;
         };
-        const byTime = (a, b) => (b.lastAt || 0) - (a.lastAt || 0);
-        const openGroups = [...groups.values()]
-          .filter((g) => g.kind === "open")
-          .sort(
-            tradePnlSortMode === "time"
-              ? byTime
-              : (a, b) => a.total - b.total,
-          );
-        const closedGroups = [...groups.values()]
-          .filter((g) => g.kind === "closed")
-          .sort(
-            tradePnlSortMode === "time"
-              ? byTime
-              : (a, b) => b.total - a.total,
-          );
+        const buildDays = (kind) => {
+          const dayMap = new Map();
+          sortGroups(kind, [...groups.values()].filter((g) => g.kind === kind)).forEach((g) => {
+            if (!dayMap.has(g.dayKey)) {
+              dayMap.set(g.dayKey, { dayKey: g.dayKey, total: 0, count: 0, lastAt: 0, groups: [] });
+            }
+            const d = dayMap.get(g.dayKey);
+            d.total += g.total;
+            d.count += g.count;
+            if (g.lastAt > d.lastAt) d.lastAt = g.lastAt;
+            d.groups.push(g);
+          });
+          return [...dayMap.values()].sort((a, b) => b.dayKey.localeCompare(a.dayKey));
+        };
+        const renderDay = (d) => {
+          const cls = holdingsPnlColorClass(d.total);
+          return `<div class="nail-pnl-day">
+            <div class="nail-pnl-day-head">
+              <span>${escapeHtml(pnlDayLabel(d.lastAt))}</span>
+              <span class="sub">${d.count} 笔 · <b class="${cls}">${escapeHtml(formatHoldingsPnlPlain(d.total))}</b></span>
+            </div>
+            ${d.groups.map(renderGroup).join("")}
+          </div>`;
+        };
+        const openDays = buildDays("open");
+        const closedDays = buildDays("closed");
         const parts = [];
         const openSub =
           tradePnlSortMode === "time" ? "按买入时间最新在前" : "按亏损从大到小";
         const closedSub =
           tradePnlSortMode === "time" ? "按卖出时间最新在前" : "按盈利从大到小";
-        if (openGroups.length) {
+        if (openDays.length) {
           parts.push(`<div class="nail-pnl-section">
             <div class="nail-pnl-section-head">持仓中 <span>${escapeHtml(openSub)}</span></div>
-            ${openGroups.map(renderGroup).join("")}
+            ${openDays.map(renderDay).join("")}
           </div>`);
         }
-        if (closedGroups.length) {
+        if (closedDays.length) {
           parts.push(`<div class="nail-pnl-section">
             <div class="nail-pnl-section-head">已落袋 <span>${escapeHtml(closedSub)}</span></div>
-            ${closedGroups.map(renderGroup).join("")}
+            ${closedDays.map(renderDay).join("")}
           </div>`);
         }
         parts.push(
