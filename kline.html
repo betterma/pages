@@ -19410,8 +19410,10 @@
       } catch (_) {
         tradePnlSortMode = "pnl";
       }
-      /** 明细默认只看最近三天，true 时展开全部历史（不持久化）。 */
-      let pnlShowAllRecent = false;
+      /** 明细内已展开逐笔的币种集合（key=kind:sym，不持久化）。 */
+      const pnlOpenCoins = new Set();
+      /** 明细内已展开「更早记录」的币种集合（key=kind:sym，不持久化）。 */
+      const pnlExpandedCoins = new Set();
       function setTradePnlSortMode(mode) {        const next = mode === "time" ? "time" : "pnl";
         if (next === tradePnlSortMode) return;
         tradePnlSortMode = next;
@@ -19666,20 +19668,19 @@
             todayEl.hidden = true;
           }
         }
-        // 段 → 天 → 币 三级聚合
+        // 段 → 币 二级聚合：币卡片展示历史总盈亏，逐笔再按天分组
         const groups = new Map();
         rows.forEach((row) => {
           const sym = String(row.symbol || "").toUpperCase();
           const kind = row.kind;
           if (!sym) return;
-          const dayKey = pnlDayKey(row.at);
-          const gid = `${kind}:${sym}:${dayKey}`;
+          const gid = `${kind}:${sym}`;
           if (!groups.has(gid)) {
             groups.set(gid, {
+              gid,
               symbol: sym,
               label: row.label || sym.replace(/USDT$/i, ""),
               kind,
-              dayKey,
               total: 0,
               count: 0,
               qty: 0,
@@ -19723,6 +19724,7 @@
             metaBits.push(`卖 ${pnlPrice(g.lastSell)}`);
           }
           const lotsHtml = (() => {
+            const RECENT_WEEK = 7;
             // 同一时间、同一卖价的多笔归为一次卖出；持仓 lot 各自独立
             const buckets = new Map();
             g.lots
@@ -19736,110 +19738,99 @@
                 if (!buckets.has(key)) buckets.set(key, []);
                 buckets.get(key).push(lot);
               });
-            return [...buckets.values()]
-              .map((lots) => {
-                const when = pnlRowTime(lots[0].at);
-                const sum = lots.reduce((s, l) => s + (Number(l.pnl) || 0), 0);
-                const cls = holdingsPnlColorClass(sum);
-                const text = formatHoldingsPnlPlain(sum);
-                if (lots.length === 1) {
-                  const lot = lots[0];
-                  if (lot.kind === "open") {
-                    return `<div class="nail-pnl-lot"><span>成本 ${escapeHtml(pnlPrice(lot.buyPrice))} · ${escapeHtml(when)}</span><b class="${cls}">${escapeHtml(text)}</b></div>`;
-                  }
-                  return `<div class="nail-pnl-lot"><span>买 ${escapeHtml(pnlPrice(lot.buyPrice))} → 卖 ${escapeHtml(pnlPrice(lot.sellPrice))} · ${escapeHtml(when)}</span><b class="${cls}">${escapeHtml(text)}</b></div>`;
+            const bucketList = [...buckets.values()].sort(
+              (a, b) => (b[0].at || 0) - (a[0].at || 0),
+            );
+            const oldBuckets = bucketList.filter((lots) => pnlDayDiff(lots[0].at) >= RECENT_WEEK);
+            const recentBuckets = bucketList.filter((lots) => pnlDayDiff(lots[0].at) < RECENT_WEEK);
+            const showOld = pnlExpandedCoins.has(g.gid);
+            const visibleBuckets = showOld ? bucketList : recentBuckets;
+            const renderBucket = (lots) => {
+              const when = pnlRowTime(lots[0].at);
+              const sum = lots.reduce((s, l) => s + (Number(l.pnl) || 0), 0);
+              const cls = holdingsPnlColorClass(sum);
+              const text = formatHoldingsPnlPlain(sum);
+              if (lots.length === 1) {
+                const lot = lots[0];
+                if (lot.kind === "open") {
+                  return `<div class="nail-pnl-lot"><span>成本 ${escapeHtml(pnlPrice(lot.buyPrice))} · ${escapeHtml(when)}</span><b class="${cls}">${escapeHtml(text)}</b></div>`;
                 }
-                const sellPrice = pnlPrice(lots[0].sellPrice);
-                const subs = lots
-                  .map(
-                    (l) =>
-                      `<div class="nail-pnl-lot-sub">买 ${escapeHtml(pnlPrice(l.buyPrice))}</div>`,
-                  )
-                  .join("");
-                return `<div class="nail-pnl-lot nail-pnl-lot-group">
-                  <span class="nail-pnl-lot-head"><span>${escapeHtml(when)} · 卖 ${escapeHtml(sellPrice)} · 1 笔</span><b class="${cls}">${escapeHtml(text)}</b></span>
-                  <div class="nail-pnl-lot-subs">${subs}</div>
+                return `<div class="nail-pnl-lot"><span>买 ${escapeHtml(pnlPrice(lot.buyPrice))} → 卖 ${escapeHtml(pnlPrice(lot.sellPrice))} · ${escapeHtml(when)}</span><b class="${cls}">${escapeHtml(text)}</b></div>`;
+              }
+              const sellPrice = pnlPrice(lots[0].sellPrice);
+              const subs = lots
+                .map(
+                  (l) =>
+                    `<div class="nail-pnl-lot-sub">买 ${escapeHtml(pnlPrice(l.buyPrice))}</div>`,
+                )
+                .join("");
+              return `<div class="nail-pnl-lot nail-pnl-lot-group">
+                <span class="nail-pnl-lot-head"><span>${escapeHtml(when)} · 卖 ${escapeHtml(sellPrice)} · 1 笔</span><b class="${cls}">${escapeHtml(text)}</b></span>
+                <div class="nail-pnl-lot-subs">${subs}</div>
+              </div>`;
+            };
+            // 币内再按天分组展示
+            const dayMap = new Map();
+            visibleBuckets.forEach((lots) => {
+              const k = pnlDayKey(lots[0].at);
+              if (!dayMap.has(k)) dayMap.set(k, { at: lots[0].at, total: 0, buckets: [] });
+              const d = dayMap.get(k);
+              d.buckets.push(lots);
+              d.total += lots.reduce((s, l) => s + (Number(l.pnl) || 0), 0);
+            });
+            const dayHtml = [...dayMap.values()]
+              .sort((a, b) => b.at - a.at)
+              .map((d) => {
+                const cls = holdingsPnlColorClass(d.total);
+                return `<div class="nail-pnl-day">
+                  <div class="nail-pnl-day-head"><span>${escapeHtml(pnlDayLabel(d.at))}</span><span class="sub">${d.buckets.length} 笔 · <b class="${cls}">${escapeHtml(formatHoldingsPnlPlain(d.total))}</b></span></div>
+                  ${d.buckets.map(renderBucket).join("")}
                 </div>`;
               })
               .join("");
+            let oldToggle = "";
+            if (oldBuckets.length) {
+              oldToggle = showOld
+                ? `<button type="button" class="nail-pnl-more" data-pnl-expand-old="${escapeHtml(g.gid)}">收起更早记录</button>`
+                : `<button type="button" class="nail-pnl-more" data-pnl-expand-old="${escapeHtml(g.gid)}">展开更早记录（${oldBuckets.length} 笔）</button>`;
+            }
+            const bodyHtml =
+              dayHtml ||
+              (recentBuckets.length === 0
+                ? `<div class="nail-pnl-lot-sub">近一周无记录</div>`
+                : "");
+            return `${bodyHtml}${oldToggle}`;
           })();
-          return `<div class="nail-pnl-group">
-            <button type="button" class="nail-pnl-group-row" data-pnl-group title="点币名跳置顶K线 · 点其余展开逐笔">
+          const openCls = pnlOpenCoins.has(g.gid) ? " is-open" : "";
+          return `<div class="nail-pnl-group${openCls}">
+            <button type="button" class="nail-pnl-group-row" data-pnl-group data-pnl-gid="${escapeHtml(g.gid)}" title="点币名跳置顶K线 · 点其余展开逐笔">
               <span class="nail-pnl-group-main"><span class="nail-pnl-name-row"><span class="nail-pnl-badge ${badge.cls}">${escapeHtml(badge.text)}</span><span class="nail-pnl-jump" data-pnl-jump="${escapeHtml(g.symbol)}" title="跳到置顶页 K 线">${escapeHtml(g.label)}</span></span><span class="nail-pnl-group-meta">${escapeHtml(metaBits.join(" · "))}</span></span>
               <span class="nail-pnl-group-val ${cls}">${escapeHtml(formatHoldingsPnlPlain(g.total))}</span>
             </button>
             <div class="nail-pnl-lots">${lotsHtml}</div>
           </div>`;
         };
-        const buildDays = (kind) => {
-          const dayMap = new Map();
-          sortGroups(kind, [...groups.values()].filter((g) => g.kind === kind)).forEach((g) => {
-            if (!dayMap.has(g.dayKey)) {
-              dayMap.set(g.dayKey, { dayKey: g.dayKey, total: 0, count: 0, lastAt: 0, groups: [] });
-            }
-            const d = dayMap.get(g.dayKey);
-            d.total += g.total;
-            d.count += g.kind === "closed" ? g.actionKeys.size : g.lots.length;
-            if (g.lastAt > d.lastAt) d.lastAt = g.lastAt;
-            d.groups.push(g);
-          });
-          return [...dayMap.values()]
-            .sort((a, b) => b.dayKey.localeCompare(a.dayKey))
-            .map((d) => ({ ...d, diff: pnlDayDiff(d.lastAt) }));
-        };
-        const renderDay = (d) => {
-          const cls = holdingsPnlColorClass(d.total);
-          return `<div class="nail-pnl-day">
-            <div class="nail-pnl-day-head">
-              <span>${escapeHtml(pnlDayLabel(d.lastAt))}</span>
-              <span class="sub">${d.count} 笔 · <b class="${cls}">${escapeHtml(formatHoldingsPnlPlain(d.total))}</b></span>
-            </div>
-            ${d.groups.map(renderGroup).join("")}
-          </div>`;
-        };
-        const openDays = buildDays("open");
-        const closedDays = buildDays("closed");
-        const RECENT_DAYS = 3;
-        const splitRecent = (days) => ({
-          recent: days.filter((d) => d.diff < RECENT_DAYS),
-          old: days.filter((d) => d.diff >= RECENT_DAYS),
-        });
-        const openSplit = splitRecent(openDays);
-        const closedSplit = splitRecent(closedDays);
-        const visibleOpen = pnlShowAllRecent ? openDays : openSplit.recent;
-        const visibleClosed = pnlShowAllRecent ? closedDays : closedSplit.recent;
-        const hiddenDays = openSplit.old.length + closedSplit.old.length;
-        const hiddenCount =
-          openSplit.old.reduce((s, d) => s + d.count, 0) +
-          closedSplit.old.reduce((s, d) => s + d.count, 0);
+        const openGroups = sortGroups("open", [...groups.values()].filter((g) => g.kind === "open"));
+        const closedGroups = sortGroups("closed", [...groups.values()].filter((g) => g.kind === "closed"));
         const parts = [];
         const openSub =
           tradePnlSortMode === "time" ? "按买入时间最新在前" : "按亏损从大到小";
         const closedSub =
           tradePnlSortMode === "time" ? "按卖出时间最新在前" : "按盈利从大到小";
-        if (visibleOpen.length) {
+        if (openGroups.length) {
           parts.push(`<div class="nail-pnl-section">
             <div class="nail-pnl-section-head">持仓中 <span>${escapeHtml(openSub)}</span></div>
-            ${visibleOpen.map(renderDay).join("")}
+            ${openGroups.map(renderGroup).join("")}
           </div>`);
         }
-        if (visibleClosed.length) {
+        if (closedGroups.length) {
           parts.push(`<div class="nail-pnl-section">
             <div class="nail-pnl-section-head">已落袋 <span>${escapeHtml(closedSub)}</span></div>
-            ${visibleClosed.map(renderDay).join("")}
+            ${closedGroups.map(renderGroup).join("")}
           </div>`);
         }
-        if (!pnlShowAllRecent && hiddenCount > 0) {
-          parts.push(
-            `<button type="button" class="nail-pnl-more" data-pnl-show-all>展开全部历史（${hiddenDays} 天 · ${hiddenCount} 笔）</button>`,
-          );
-        } else if (pnlShowAllRecent && hiddenDays > 0) {
-          parts.push(
-            `<button type="button" class="nail-pnl-more" data-pnl-collapse-recent>收起，只看最近三天</button>`,
-          );
-        }
         parts.push(
-          `<div class="nail-pnl-foot">点每个币展开逐笔明细 · 内部字段名不外露</div>`,
+          `<div class="nail-pnl-foot">点每个币展开逐笔明细 · 历史总盈亏含更早记录</div>`,
         );
         list.innerHTML = parts.join("");
       }
@@ -46681,15 +46672,11 @@
           setTradePnlSortMode(pnlSortBtn.dataset.pnlSort);
           return;
         }
-        const pnlMoreBtn = event.target.closest("[data-pnl-show-all]");
-        if (pnlMoreBtn) {
-          pnlShowAllRecent = true;
-          renderTradePnlModal();
-          return;
-        }
-        const pnlCollapseBtn = event.target.closest("[data-pnl-collapse-recent]");
-        if (pnlCollapseBtn) {
-          pnlShowAllRecent = false;
+        const pnlOldBtn = event.target.closest("[data-pnl-expand-old]");
+        if (pnlOldBtn) {
+          const oldKey = pnlOldBtn.getAttribute("data-pnl-expand-old");
+          if (pnlExpandedCoins.has(oldKey)) pnlExpandedCoins.delete(oldKey);
+          else pnlExpandedCoins.add(oldKey);
           renderTradePnlModal();
           return;
         }
@@ -46739,6 +46726,11 @@
         }
         const pnlGroup = event.target.closest("[data-pnl-group]");
         if (pnlGroup) {
+          const gid = pnlGroup.getAttribute("data-pnl-gid");
+          if (gid) {
+            if (pnlOpenCoins.has(gid)) pnlOpenCoins.delete(gid);
+            else pnlOpenCoins.add(gid);
+          }
           const box = pnlGroup.parentElement;
           if (box && box.classList.contains("nail-pnl-group")) {
             box.classList.toggle("is-open");
