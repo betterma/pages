@@ -216,16 +216,18 @@
 
     <h1>Solana 流水线</h1>
     <p class="lede">
-      粘贴合约 → 自动对比 toAll、Birdeye 按市值门槛筛选（默认 ≥$5M）、整表覆盖 toWatch、合并 toAll、写入 OKX 自选（NEW 保留 7 天）。
+      粘贴合约 → 自动对比 toAll、Birdeye 按市值区间筛选（默认 $5M ~ $30M）、整表覆盖 toWatch、合并 toAll、写入 OKX 自选（NEW 保留 7 天）。
     </p>
 
     <div class="panel">
       <label for="addresses">合约地址（每行一个）</label>
       <textarea id="addresses" placeholder="粘贴 Solana 合约地址，每行一个…"></textarea>
       <div class="field-row">
-        <label for="minMcapM">市值门槛（百万美元）</label>
+        <label for="minMcapM">市值下限（百万美元）</label>
         <input type="number" id="minMcapM" min="0" step="0.1" inputmode="decimal">
-        <span class="field-hint">仅保留市值 ≥ 该值的地址，默认 5（即 $5M）</span>
+        <label for="maxMcapM">市值上限（百万美元）</label>
+        <input type="number" id="maxMcapM" min="0" step="0.1" inputmode="decimal">
+        <span class="field-hint">仅保留市值落在区间内的地址，默认 5 ~ 30（即 $5M ~ $30M）</span>
       </div>
       <div class="actions">
         <button type="button" id="runBtn">开始流水线</button>
@@ -242,7 +244,7 @@
         <li data-step="parse"><span class="step-mark">1</span><span class="step-text">解析 / 本批去重</span></li>
         <li data-step="compare"><span class="step-mark">2</span><span class="step-text">对比 toAll，找出新地址</span></li>
         <li data-step="query"><span class="step-mark">3</span><span class="step-text">Birdeye 获取详情</span></li>
-        <li data-step="filter"><span class="step-mark">4</span><span class="step-text">筛市值 ≥ 门槛</span></li>
+        <li data-step="filter"><span class="step-mark">4</span><span class="step-text">筛市值区间</span></li>
         <li data-step="watch"><span class="step-mark">5</span><span class="step-text">整表覆盖 toWatch.json</span></li>
         <li data-step="all"><span class="step-mark">6</span><span class="step-text">合并写入 toAll.json</span></li>
         <li data-step="okx"><span class="step-mark">7</span><span class="step-text">写入 OKX favorites（打 NEW）</span></li>
@@ -269,6 +271,7 @@
       TO_WATCH_PATH: "toWatch.json",
       TO_ALL_URL: "../toAll.json",
       MIN_MCAP: 5_000_000,
+      MAX_MCAP: 30_000_000,
       BIRDEYE_BASE: "https://public-api.birdeye.so",
       REQUEST_DELAY: 1000,
       API_KEYS: [
@@ -290,6 +293,7 @@
 
     const addressesEl = document.getElementById("addresses");
     const minMcapEl = document.getElementById("minMcapM");
+    const maxMcapEl = document.getElementById("maxMcapM");
     const runBtn = document.getElementById("runBtn");
     const resumeBtn = document.getElementById("resumeBtn");
     const cancelBtn = document.getElementById("cancelBtn");
@@ -301,6 +305,7 @@
     const WRITE_STEPS = ["watch", "all", "okx"];
     const RUN_LOCK_KEY = "solana-pipeline-run-lock-v1";
     const MCAP_M_KEY = "solana-pipeline-mcap-m-v1";
+    const MCAP_MAX_M_KEY = "solana-pipeline-mcap-max-m-v1";
     const RUN_LOCK_TTL_MS = 45 * 60 * 1000;
     const TAB_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -316,22 +321,41 @@
      */
     let resumeCheckpoint = null;
 
-    function loadMinMcapM() {
-      const saved = Number(localStorage.getItem(MCAP_M_KEY));
-      return Number.isFinite(saved) && saved > 0 ? saved : CONFIG.MIN_MCAP / 1_000_000;
+    function savedMcapM(key, fallbackM) {
+      const saved = Number(localStorage.getItem(key));
+      return Number.isFinite(saved) && saved > 0 ? saved : fallbackM;
     }
     function formatMcapM(mUsd) {
       return `${Number(Number(mUsd).toFixed(2))}M`;
     }
-    /** 读取并校验市值门槛（美元）；非法值回退到 CONFIG 默认 $5M，并记忆到本地。 */
-    function getMinMcap() {
-      const raw = Number(minMcapEl && minMcapEl.value);
-      const m = Number.isFinite(raw) && raw > 0 ? raw : CONFIG.MIN_MCAP / 1_000_000;
-      if (minMcapEl) minMcapEl.value = String(m);
-      try { localStorage.setItem(MCAP_M_KEY, String(m)); } catch (_) { /* 隐私模式忽略 */ }
-      return m * 1_000_000;
+    function readMcapM(el, fallbackM) {
+      const raw = Number(el && el.value);
+      const m = Number.isFinite(raw) && raw > 0 ? raw : fallbackM;
+      if (el) el.value = String(m);
+      return m;
     }
-    if (minMcapEl) minMcapEl.value = String(loadMinMcapM());
+    /** 读取并校验市值区间（美元）；非法值回退默认，上限小于下限时对齐到下限，并记忆到本地。 */
+    function getMcapRange() {
+      const fallbackMin = CONFIG.MIN_MCAP / 1_000_000;
+      const fallbackMax = CONFIG.MAX_MCAP / 1_000_000;
+      let minM = readMcapM(minMcapEl, fallbackMin);
+      let maxM = readMcapM(maxMcapEl, fallbackMax);
+      if (maxM < minM) {
+        maxM = minM;
+        if (maxMcapEl) maxMcapEl.value = String(maxM);
+      }
+      try {
+        localStorage.setItem(MCAP_M_KEY, String(minM));
+        localStorage.setItem(MCAP_MAX_M_KEY, String(maxM));
+      } catch (_) { /* 隐私模式忽略 */ }
+      return {
+        minUsd: minM * 1_000_000,
+        maxUsd: maxM * 1_000_000,
+        label: `${formatMcapM(minM * 1_000_000)} ~ ${formatMcapM(maxM * 1_000_000)}`,
+      };
+    }
+    if (minMcapEl) minMcapEl.value = String(savedMcapM(MCAP_M_KEY, CONFIG.MIN_MCAP / 1_000_000));
+    if (maxMcapEl) maxMcapEl.value = String(savedMcapM(MCAP_MAX_M_KEY, CONFIG.MAX_MCAP / 1_000_000));
 
     function githubToken() {
       if (!window.GithubTokenVault) {
@@ -889,7 +913,7 @@
     function renderResults(qualified) {
       summaryEl.innerHTML = "";
       if (!qualified.length) {
-        resultsEl.innerHTML = `<div class="empty">本批无 ≥${formatMcapM(getMinMcap() / 1_000_000)} 币种</div>`;
+        resultsEl.innerHTML = `<div class="empty">本批无落在 ${getMcapRange().label} 区间内的币种</div>`;
         return;
       }
       const rows = qualified
@@ -1005,24 +1029,25 @@
         const fail = queryResults.length - ok;
         setStep("query", "done", `详情完成 · 成功 ${ok} · 失败 ${fail}`);
 
-        const minMcap = getMinMcap();
-        const mcapLabel = formatMcapM(minMcap / 1_000_000);
-        setStep("filter", "active", `筛市值 ≥ ${mcapLabel}`);
+        const mcap = getMcapRange();
+        setStep("filter", "active", `筛市值 ${mcap.label}`);
         const withCap = queryResults.filter(
           (r) =>
             r.success &&
             typeof r.market_cap === "number" &&
             !Number.isNaN(r.market_cap),
         );
-        const qualified = withCap.filter((r) => r.market_cap >= minMcap);
+        const qualified = withCap.filter(
+          (r) => r.market_cap >= mcap.minUsd && r.market_cap <= mcap.maxUsd,
+        );
         const discarded = withCap.length - qualified.length;
         setStep(
           "filter",
           "done",
-          `筛选完成 · 达标 ${qualified.length} · 丢弃 <${mcapLabel} ${discarded}`,
+          `筛选完成 · 达标 ${qualified.length} · 丢弃区间外 ${discarded}`,
         );
         appendLog(
-          `有市值 ${withCap.length} · ≥${mcapLabel} ${qualified.length} · 丢弃 ${discarded}`,
+          `有市值 ${withCap.length} · ${mcap.label} 内 ${qualified.length} · 丢弃 ${discarded}`,
         );
 
         renderResults(qualified);
