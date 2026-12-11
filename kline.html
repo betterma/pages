@@ -7085,7 +7085,7 @@
       }
       .nail-section-label.is-held,
       .nail-section-label.is-flat-observe {
-        cursor: pointer;
+        cursor: default;
         -webkit-tap-highlight-color: transparent;
       }
       /* 常看段标题：低频「多选移出常看」，对齐俯瞰区操作条 */
@@ -18112,14 +18112,8 @@
         "kline-flat-observe-section-collapsed-v1";
       let alwaysWatchState = { symbols: [], at: 0 };
       let alwaysWatchSyncing = false;
-      /** 置顶分栏「常看」段折叠：仅本机 UI，默认展开。 */
+      /** 置顶分栏「常看」段折叠：已改为双击跳段，折叠态固定收起不用。 */
       let nailAlwaysSectionCollapsed = false;
-      try {
-        nailAlwaysSectionCollapsed =
-          localStorage.getItem(NAIL_ALWAYS_COLLAPSE_KEY) === "1";
-      } catch (_) {
-        nailAlwaysSectionCollapsed = false;
-      }
 
       function setNailAlwaysSectionCollapsed(on) {
         const next = !!on;
@@ -18153,22 +18147,10 @@
         }
       }
 
-      /** 持有段折叠：仅本机 UI，默认展开。 */
+      /** 持有段折叠：已废弃，固定展开。 */
       let nailHeldSectionCollapsed = false;
-      try {
-        nailHeldSectionCollapsed =
-          localStorage.getItem(NAIL_HELD_COLLAPSE_KEY) === "1";
-      } catch (_) {
-        nailHeldSectionCollapsed = false;
-      }
-      /** 潜力筛选 / 平简观察段折叠：仅本机 UI，默认展开。 */
+      /** 潜力筛选 / 平简观察段折叠：已废弃，固定展开。 */
       let nailFlatObserveSectionCollapsed = false;
-      try {
-        nailFlatObserveSectionCollapsed =
-          localStorage.getItem(NAIL_FLAT_OBSERVE_COLLAPSE_KEY) === "1";
-      } catch (_) {
-        nailFlatObserveSectionCollapsed = false;
-      }
 
       function applySectionCollapseUi() {
         if (nailSegment === "pinned") {
@@ -18327,6 +18309,18 @@
         renderNailDrawer();
         syncAlwaysSelectUi();
         showToast(`已移出常看 ${keys.length} 个`);
+      }
+
+      function cycleNailSectionById(secId) {
+        const list = document.getElementById("nailList");
+        if (!list) return;
+        const labels = [...list.querySelectorAll("[data-nail-section]")];
+        if (labels.length <= 1) return;
+        const idx = labels.findIndex(
+          (el) => el.getAttribute("data-nail-section") === secId,
+        );
+        const next = labels[(idx + 1) % labels.length];
+        if (next) next.scrollIntoView({ behavior: "smooth", block: "start" });
       }
 
       function syncNailAlwaysSectionCollapseUi() {
@@ -40566,20 +40560,7 @@
             `</svg></span>`;
         }
         const isAlways = section.id === "always";
-        const collapsedMap = {
-          always: isAlways && nailAlwaysSectionCollapsed && !nailFlatObserveMode,
-          held: nailHeldSectionCollapsed,
-          "flat-observe": nailFlatObserveSectionCollapsed,
-        };
-        const collapsed = !!collapsedMap[section.id];
-        const collapsible = collapsedMap[section.id] !== undefined;
-        const caret = collapsible
-          ? `<span class="nail-section-caret${collapsed ? " is-collapsed" : ""}" aria-hidden="true">▾</span>`
-          : "";
-        const toggleAttrs = collapsible
-          ? ` role="button" tabindex="0" data-nail-section-toggle="${section.id}" aria-expanded="${collapsed ? "false" : "true"}" title="点击展开/收起本段"`
-          : "";
-        const collapsedCls = collapsed ? " is-collapsed" : "";
+        const cycleAttrs = `data-nail-section-cycle="${section.id}" title="双击跳到下一段"`;
         const alwaysActions = isAlways
           ? alwaysSelectMode
             ? `<span class="nail-always-actions"><span class="nail-always-sel-count">已选 ${selectedAlwaysSymbols.size}</span><button type="button" data-always-select-all>全选</button><button type="button" class="is-danger" data-always-batch-remove${selectedAlwaysSymbols.size ? "" : " disabled"}>移出常看</button><button type="button" data-always-select-cancel>取消</button></span>`
@@ -40588,18 +40569,18 @@
         const countText = Number.isFinite(Number(section.count))
           ? Number(section.count)
           : section.items.length;
-        const titleHtml = `<span class="nail-section-label-title">${caret}<span>${section.label}</span>${pnlBit}</span>`;
+        const titleHtml = `<span class="nail-section-label-title"><span>${section.label}</span>${pnlBit}</span>`;
         const endHtml = `<span class="nail-section-label-end">${alwaysActions}${observeSort}${eye}<span class="nail-section-count">${countText}</span></span>`;
         if (section.id === "flat-observe") {
           return (
-            `<div class="nail-section-label ${section.className}${collapsedCls} has-flat-trade" data-nail-section="${section.id}"${toggleAttrs}>` +
+            `<div class="nail-section-label ${section.className} has-flat-trade" data-nail-section="${section.id}"${cycleAttrs}>` +
             `<div class="nail-flat-trade-top">${titleHtml}${endHtml}</div>` +
             flatTradeBarHtml() +
             `</div>`
           );
         }
         return (
-          `<div class="nail-section-label ${section.className}${collapsedCls}" data-nail-section="${section.id}"${toggleAttrs}>` +
+          `<div class="nail-section-label ${section.className}" data-nail-section="${section.id}"${cycleAttrs}>` +
           titleHtml +
           endHtml +
           `</div>`
@@ -40674,14 +40655,7 @@
         const flatTradeDraft = captureFlatTradeEdit();
         const visibleItems = nailDrawerVisibleItems();
         const sections = nailDrawerSectionParts(visibleItems);
-        const sectionIsCollapsed = (id) =>
-          id === "held"
-            ? nailHeldSectionCollapsed
-            : id === "flat-observe"
-              ? nailFlatObserveSectionCollapsed
-              : id === "always"
-                ? nailAlwaysSectionCollapsed && !nailFlatObserveMode
-                : false;
+        const sectionIsCollapsed = () => false;
         const showLabels = nailDrawerShowSectionLabels(sections);
         const orderSig = nailListOrderSignature(sections);
         if (!opts.force && orderSig === nailListOrderSig) {
@@ -45354,19 +45328,18 @@
       }
       const nailDrawer = document.getElementById("nailDrawer");
       if (nailDrawer) {
-        nailDrawer.addEventListener("keydown", (event) => {
-          if (event.key !== "Enter" && event.key !== " ") return;
-          const secToggle = event.target.closest("[data-nail-section-toggle]");
-          if (!secToggle || !nailDrawer.contains(secToggle)) return;
-          event.preventDefault();
-          const secId = secToggle.getAttribute("data-nail-section-toggle");
-          if (secId === "always") {
-            setNailAlwaysSectionCollapsed(!nailAlwaysSectionCollapsed);
-          } else if (secId === "held") {
-            setNailHeldSectionCollapsed(!nailHeldSectionCollapsed);
-          } else if (secId === "flat-observe") {
-            setNailFlatObserveSectionCollapsed(!nailFlatObserveSectionCollapsed);
+        nailDrawer.addEventListener("dblclick", (event) => {
+          const cycle = event.target.closest("[data-nail-section-cycle]");
+          if (!cycle || !nailDrawer.contains(cycle)) return;
+          // 栏内按钮（排序/眼睛/多选/盈亏历史/进度环）双击不触发跳段
+          if (
+            event.target.closest(
+              "button, .nail-always-actions, .nail-section-pnl, .nail-hold-pnl-history, [data-trade-pnl-open]",
+            )
+          ) {
+            return;
           }
+          cycleNailSectionById(cycle.getAttribute("data-nail-section-cycle"));
         });
         nailDrawer.addEventListener("input", (event) => {
           const field = event.target.closest(
@@ -45503,28 +45476,6 @@
             toggleAlwaysSelectSymbol(
               alwaysCheck.getAttribute("data-always-select"),
             );
-            return;
-          }
-          const secToggle = event.target.closest("[data-nail-section-toggle]");
-          if (secToggle) {
-            // 栏内按钮（排序/眼睛/多选/盈亏历史/进度环）已各自拦截，整栏点折叠
-            if (
-              event.target.closest(
-                "button, .nail-always-actions, .nail-section-pnl, .nail-hold-pnl-history, [data-trade-pnl-open]",
-              )
-            ) {
-              return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            const secId = secToggle.getAttribute("data-nail-section-toggle");
-            if (secId === "always") {
-              setNailAlwaysSectionCollapsed(!nailAlwaysSectionCollapsed);
-            } else if (secId === "held") {
-              setNailHeldSectionCollapsed(!nailHeldSectionCollapsed);
-            } else if (secId === "flat-observe") {
-              setNailFlatObserveSectionCollapsed(!nailFlatObserveSectionCollapsed);
-            }
             return;
           }
           // 点在置顶按钮/菜单上时不要先关：否则二次点「顶」会关完又立刻打开。
