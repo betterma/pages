@@ -19757,16 +19757,11 @@
           const headBits = [];
           metaBits.push(actionCount > 1 ? `${actionCount} 笔合并` : `${actionCount} 笔`);
           if (g.kind === "open") {
-            const asset = holdingsBaseAsset(g.symbol);
-            const bal = (nailHoldingsState.balances && nailHoldingsState.balances[asset]) || {};
-            const balQty = (Number(bal.free) || 0) + (Number(bal.locked) || 0);
             const mv = holdingsTotalUsdt(g.symbol);
-            const isDust = Number.isFinite(mv) && mv > 0 && mv < 0.01;
-            if (balQty > 0 && !isDust) {
-              headBits.push(`持仓 ${formatHoldingsQty(balQty)} ${asset}`);
-              headBits.push(
-                `市值 ${Number.isFinite(mv) ? formatHoldingsUsdt(mv) : "—"} U`,
-              );
+            if (Number.isFinite(mv) && mv > 0) {
+              headBits.push(`${formatHoldingsUsdt(mv)} U`);
+            } else if (!Number.isFinite(mv)) {
+              headBits.push("— U");
             }
             if (g.spot != null) {
               metaBits.push(`现价 ${pnlPrice(g.spot)}`);
