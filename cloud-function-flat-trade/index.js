@@ -501,6 +501,29 @@ async function runFlatTrade() {
       await persist();
     }
 
+    // 对账：外部止损 / 手动卖出已清掉对应分笔时，平简仓残留的仓位一并清掉。
+    // 刚买入待记账（pendingLedger=buy）与平仓中（closing）的仓位不动。
+    if (
+      draft.position &&
+      draft.position.lotId &&
+      !draft.position.closing &&
+      !(draft.pendingLedger && draft.pendingLedger.kind === 'buy')
+    ) {
+      try {
+        const holdFile = await loadJson(HOLDINGS_PATH);
+        const holdings = withMigratedLots(holdFile.data);
+        if (!lotExists(holdings, draft.position.symbol, draft.position.lotId)) {
+          draft.position = null;
+          draft.lastAction = 'reconciled-flat';
+          draft.lastError = '';
+          skipBuy = true;
+          await persist();
+        }
+      } catch (error) {
+        console.warn('reconcile flat position failed', error && error.message);
+      }
+    }
+
     const observeFile = await loadJson(OBSERVE_PATH);
     const observe = observeEntries(observeFile.data);
     const nailsFile = await loadJson(NAILS_PATH);
