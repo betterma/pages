@@ -4204,6 +4204,39 @@
         margin: 0;
         font-size: 15px;
       }
+      .nail-pnl-head-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .nail-pnl-sort {
+        display: inline-flex;
+        align-items: center;
+        gap: 0;
+        border-radius: 999px;
+        border: 0.5px solid var(--separator);
+        overflow: hidden;
+        flex: 0 0 auto;
+      }
+      .nail-pnl-sort button {
+        margin: 0;
+        padding: 3px 8px;
+        border: none;
+        background: transparent;
+        color: inherit;
+        font-size: 11px;
+        font-weight: 650;
+        line-height: 1.2;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .nail-pnl-sort button + button {
+        border-left: 0.5px solid var(--separator);
+      }
+      .nail-pnl-sort button.is-active {
+        background: color-mix(in srgb, #0b6e4f 22%, transparent);
+        color: #0b6e4f;
+      }
       .nail-pnl-clear {
         border: 0.5px solid var(--separator);
         border-radius: 8px;
@@ -11336,7 +11369,13 @@
             <div class="nail-pnl-panel" role="dialog" aria-label="盈亏明细">
               <div class="nail-pnl-panel-head">
                 <h3>盈亏明细</h3>
-                <button type="button" class="nail-pnl-clear" id="nailTradePnlClearBtn" title="只清空已实现记录，持仓与未实现不受影响">清空已实现</button>
+                <div class="nail-pnl-head-right">
+                  <div class="nail-pnl-sort" id="tradePnlSortSwitch" role="tablist" aria-label="排序方式">
+                    <button type="button" data-pnl-sort="pnl" title="持仓亏多在前 / 落袋赚多在前">盈亏</button>
+                    <button type="button" data-pnl-sort="time" title="按交易时间最新在前">时间</button>
+                  </div>
+                  <button type="button" class="nail-pnl-clear" id="nailTradePnlClearBtn" title="只清空已实现记录，持仓与未实现不受影响">清空已实现</button>
+                </div>
               </div>
               <div class="nail-pnl-summary" id="nailTradePnlSummary"></div>
               <div id="nailTradePnlList"></div>
@@ -13123,6 +13162,7 @@
       /** 平简观察模式：只画观察区；仅本机。数据在 watch-flat-observe.json。 */
       const NAIL_FLAT_OBSERVE_MODE_KEY = "kline-nail-flat-observe-mode-v1";
       const NAIL_FLAT_OBSERVE_SORT_KEY = "kline-nail-flat-observe-sort-v1";
+      const TRADE_PNL_SORT_KEY = "kline-pnl-sort-v1";
       let nailFlatObserveMode = false;
       /** 观察段排序：gain=签幅高→低；time=进池时间新→旧。仅本机。 */
       let nailFlatObserveSortMode = "gain";
@@ -19195,6 +19235,27 @@
       };
       /** 已实现盈亏（每笔买→卖）：独立文件，normalizeHoldings 不会抹掉。 */
       let nailTradePnlState = { entries: [], updatedAt: 0 };
+      /** 盈亏明细排序：pnl=按盈亏（持仓亏多在前/落袋赚多在前）；time=按时间最新在前。仅本机。 */
+      let tradePnlSortMode = "pnl";
+      try {
+        const savedPnlSort = localStorage.getItem(TRADE_PNL_SORT_KEY);
+        if (savedPnlSort === "pnl" || savedPnlSort === "time") {
+          tradePnlSortMode = savedPnlSort;
+        }
+      } catch (_) {
+        tradePnlSortMode = "pnl";
+      }
+      function setTradePnlSortMode(mode) {
+        const next = mode === "time" ? "time" : "pnl";
+        if (next === tradePnlSortMode) return;
+        tradePnlSortMode = next;
+        try {
+          localStorage.setItem(TRADE_PNL_SORT_KEY, tradePnlSortMode);
+        } catch (_) {
+          /* ignore */
+        }
+        renderTradePnlModal();
+      }
 
       function tradePnlTotal() {
         const rows = (nailTradePnlState && nailTradePnlState.entries) || [];
@@ -19325,6 +19386,12 @@
       function renderTradePnlModal() {
         const modal = document.getElementById("nailTradePnlModal");
         if (!modal) return;
+        const sortSwitch = document.getElementById("tradePnlSortSwitch");
+        if (sortSwitch) {
+          sortSwitch.querySelectorAll("[data-pnl-sort]").forEach((btn) => {
+            btn.classList.toggle("is-active", btn.dataset.pnlSort === tradePnlSortMode);
+          });
+        }
         const realized = tradePnlTotal();
         const u = unrealizedPnlTotal();
         const unrealized = u ? u.usdt : null;
@@ -19370,6 +19437,7 @@
               qty: 0,
               spot: null,
               lastSell: null,
+              lastAt: 0,
               lots: [],
             });
           }
@@ -19378,6 +19446,7 @@
           g.count += 1;
           g.qty += Number(row.quantity) || 0;
           if (row.spot != null) g.spot = row.spot;
+          if (Number(row.at) > g.lastAt) g.lastAt = Number(row.at);
           if (row.kind === "closed" && Number(row.sellPrice) > 0) {
             g.lastSell = Number(row.sellPrice);
           }
@@ -19416,22 +19485,35 @@
             <div class="nail-pnl-lots">${lotsHtml}</div>
           </div>`;
         };
+        const byTime = (a, b) => (b.lastAt || 0) - (a.lastAt || 0);
         const openGroups = [...groups.values()]
           .filter((g) => g.kind === "open")
-          .sort((a, b) => a.total - b.total);
+          .sort(
+            tradePnlSortMode === "time"
+              ? byTime
+              : (a, b) => a.total - b.total,
+          );
         const closedGroups = [...groups.values()]
           .filter((g) => g.kind === "closed")
-          .sort((a, b) => b.total - a.total);
+          .sort(
+            tradePnlSortMode === "time"
+              ? byTime
+              : (a, b) => b.total - a.total,
+          );
         const parts = [];
+        const openSub =
+          tradePnlSortMode === "time" ? "按买入时间最新在前" : "按亏损从大到小";
+        const closedSub =
+          tradePnlSortMode === "time" ? "按卖出时间最新在前" : "按盈利从大到小";
         if (openGroups.length) {
           parts.push(`<div class="nail-pnl-section">
-            <div class="nail-pnl-section-head">持仓中 <span>按亏损从大到小</span></div>
+            <div class="nail-pnl-section-head">持仓中 <span>${escapeHtml(openSub)}</span></div>
             ${openGroups.map(renderGroup).join("")}
           </div>`);
         }
         if (closedGroups.length) {
           parts.push(`<div class="nail-pnl-section">
-            <div class="nail-pnl-section-head">已落袋 <span>按盈利从大到小</span></div>
+            <div class="nail-pnl-section-head">已落袋 <span>${escapeHtml(closedSub)}</span></div>
             ${closedGroups.map(renderGroup).join("")}
           </div>`);
         }
@@ -46268,7 +46350,12 @@
         });
       }
       document.addEventListener("click", (event) => {
-        // 历史盈亏：明细浮窗 / 清空（二次确认） / 点遮罩关闭
+        // 历史盈亏：明细浮窗 / 排序切换 / 清空（二次确认） / 点遮罩关闭
+        const pnlSortBtn = event.target.closest("#tradePnlSortSwitch [data-pnl-sort]");
+        if (pnlSortBtn) {
+          setTradePnlSortMode(pnlSortBtn.dataset.pnlSort);
+          return;
+        }
         if (event.target.closest("#nailTradePnlClearBtn")) {
           openTradePnlClearConfirm();
           return;
