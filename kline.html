@@ -4413,6 +4413,20 @@
         font-size: 11px;
         line-height: 1.45;
       }
+      .nail-pnl-more {
+        width: 100%;
+        margin: 6px 0 0;
+        padding: 9px 10px;
+        border: 1px solid var(--border, #333);
+        border-radius: 8px;
+        background: var(--surface-2, rgba(255, 255, 255, 0.04));
+        color: var(--primary);
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .nail-pnl-more:hover {
+        background: var(--surface-3, rgba(255, 255, 255, 0.08));
+      }
       .nail-pnl-row {
         display: flex;
         align-items: baseline;
@@ -19396,8 +19410,9 @@
       } catch (_) {
         tradePnlSortMode = "pnl";
       }
-      function setTradePnlSortMode(mode) {
-        const next = mode === "time" ? "time" : "pnl";
+      /** 明细默认只看最近三天，true 时展开全部历史（不持久化）。 */
+      let pnlShowAllRecent = false;
+      function setTradePnlSortMode(mode) {        const next = mode === "time" ? "time" : "pnl";
         if (next === tradePnlSortMode) return;
         tradePnlSortMode = next;
         try {
@@ -19555,6 +19570,12 @@
         return d.getFullYear() === now.getFullYear()
           ? `${m}-${day}`
           : `${d.getFullYear()}-${m}-${day}`;
+      }
+      /** 距今天数（今天 0、昨天 1、前天 2…）。 */
+      function pnlDayDiff(ts) {
+        const now = new Date();
+        const s = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+        return Math.round((s(now) - s(new Date(Number(ts) || Date.now()))) / 86400000);
       }
       /** 逐笔时间：今天/昨天/前天 前缀 + 时分秒。 */
       function pnlRowTime(ts) {
@@ -19756,7 +19777,9 @@
             if (g.lastAt > d.lastAt) d.lastAt = g.lastAt;
             d.groups.push(g);
           });
-          return [...dayMap.values()].sort((a, b) => b.dayKey.localeCompare(a.dayKey));
+          return [...dayMap.values()]
+            .sort((a, b) => b.dayKey.localeCompare(a.dayKey))
+            .map((d) => ({ ...d, diff: pnlDayDiff(d.lastAt) }));
         };
         const renderDay = (d) => {
           const cls = holdingsPnlColorClass(d.total);
@@ -19770,22 +19793,44 @@
         };
         const openDays = buildDays("open");
         const closedDays = buildDays("closed");
+        const RECENT_DAYS = 3;
+        const splitRecent = (days) => ({
+          recent: days.filter((d) => d.diff < RECENT_DAYS),
+          old: days.filter((d) => d.diff >= RECENT_DAYS),
+        });
+        const openSplit = splitRecent(openDays);
+        const closedSplit = splitRecent(closedDays);
+        const visibleOpen = pnlShowAllRecent ? openDays : openSplit.recent;
+        const visibleClosed = pnlShowAllRecent ? closedDays : closedSplit.recent;
+        const hiddenDays = openSplit.old.length + closedSplit.old.length;
+        const hiddenCount =
+          openSplit.old.reduce((s, d) => s + d.count, 0) +
+          closedSplit.old.reduce((s, d) => s + d.count, 0);
         const parts = [];
         const openSub =
           tradePnlSortMode === "time" ? "按买入时间最新在前" : "按亏损从大到小";
         const closedSub =
           tradePnlSortMode === "time" ? "按卖出时间最新在前" : "按盈利从大到小";
-        if (openDays.length) {
+        if (visibleOpen.length) {
           parts.push(`<div class="nail-pnl-section">
             <div class="nail-pnl-section-head">持仓中 <span>${escapeHtml(openSub)}</span></div>
-            ${openDays.map(renderDay).join("")}
+            ${visibleOpen.map(renderDay).join("")}
           </div>`);
         }
-        if (closedDays.length) {
+        if (visibleClosed.length) {
           parts.push(`<div class="nail-pnl-section">
             <div class="nail-pnl-section-head">已落袋 <span>${escapeHtml(closedSub)}</span></div>
-            ${closedDays.map(renderDay).join("")}
+            ${visibleClosed.map(renderDay).join("")}
           </div>`);
+        }
+        if (!pnlShowAllRecent && hiddenCount > 0) {
+          parts.push(
+            `<button type="button" class="nail-pnl-more" data-pnl-show-all>展开全部历史（${hiddenDays} 天 · ${hiddenCount} 笔）</button>`,
+          );
+        } else if (pnlShowAllRecent && hiddenDays > 0) {
+          parts.push(
+            `<button type="button" class="nail-pnl-more" data-pnl-collapse-recent>收起，只看最近三天</button>`,
+          );
         }
         parts.push(
           `<div class="nail-pnl-foot">点每个币展开逐笔明细 · 内部字段名不外露</div>`,
@@ -46628,6 +46673,18 @@
         const pnlSortBtn = event.target.closest("#tradePnlSortSwitch [data-pnl-sort]");
         if (pnlSortBtn) {
           setTradePnlSortMode(pnlSortBtn.dataset.pnlSort);
+          return;
+        }
+        const pnlMoreBtn = event.target.closest("[data-pnl-show-all]");
+        if (pnlMoreBtn) {
+          pnlShowAllRecent = true;
+          renderTradePnlModal();
+          return;
+        }
+        const pnlCollapseBtn = event.target.closest("[data-pnl-collapse-recent]");
+        if (pnlCollapseBtn) {
+          pnlShowAllRecent = false;
+          renderTradePnlModal();
           return;
         }
         if (event.target.closest("#nailTradePnlClearBtn")) {
