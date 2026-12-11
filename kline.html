@@ -11519,14 +11519,14 @@
               ></button>
             </div>
             <div class="nail-rising-row">
-              <span title="切换置顶+其余 ↔ 平简观察段；持有段保留，常看段在观察模式下隐藏。列表/卡片跟设置走">平简观察模式</span>
+              <span title="切换置顶+其余 ↔ 平简观察段；持有段保留，常看段置底展示在观察段下方。列表/卡片跟设置走">平简观察模式</span>
               <button
                 type="button"
                 class="nail-switch"
                 id="nailFlatObserveModeSwitch"
                 role="switch"
                 aria-checked="false"
-                title="打开后用「平简观察」替换置顶+其余；持有保留、常看隐藏；不改列表/卡片设置。仅本机"
+                title="打开后用「平简观察」替换置顶+其余；持有保留、常看段置底展示；不改列表/卡片设置。仅本机"
                 aria-label="平简观察模式"
               ></button>
             </div>
@@ -18280,14 +18280,15 @@
         }
       }
 
-      async function setNailAlwaysWatch(symbol, want) {
+      async function setNailAlwaysWatch(symbol, want, opts) {
         const key = WatchFavorites.nailSymbolKey
           ? WatchFavorites.nailSymbolKey(symbol)
           : String(symbol || "").trim().toUpperCase();
         if (!key) return;
         const label = key.replace(/USDT$/i, "");
         const on = !!want;
-        if (on) {
+        const force = !!(opts && opts.force);
+        if (on && !force) {
           const nail = (nailItems || []).find(
             (item) => String(item.symbol || "").toUpperCase() === key,
           );
@@ -19538,10 +19539,17 @@
         }
         if (!realizedEntries.length) return null;
         try {
-          return await recordTradeRealizedEntries(
+          const result = await recordTradeRealizedEntries(
             realizedEntries,
             `Realized PnL ${key} FIFO`,
           );
+          // 卖出后自动挂常看：离场币仍留在常看段，方便复盘后续走势。
+          try {
+            await setNailAlwaysWatch(key, true, { force: true });
+          } catch (alwaysErr) {
+            console.warn("sell auto add always-watch failed", alwaysErr);
+          }
+          return result;
         } catch (pnlError) {
           console.warn("recordTradeRealizedEntries failed", pnlError);
           return null;
@@ -39657,8 +39665,8 @@
             const isJump = !!(revealKey && key === revealKey);
             const isHeld =
               nailShowHeldSection && nailSymbolIsHeld(item && item.symbol);
-            // 只留临时/持有；置顶、其余、常看先丢掉，观察区再补
-            if (!isJump && !isHeld) return;
+            // 留临时/持有/常看；置顶、其余丢掉，观察区再补
+            if (!isJump && !isHeld && !alwaysWatchSet.has(key)) return;
             kept.push(item);
             seen.add(key);
           });
@@ -39672,6 +39680,16 @@
               (item) => String(item.symbol || "").toUpperCase() === key,
             );
             kept.push(hit || makeFlatObserveGuestItem(key));
+            seen.add(key);
+          });
+          // 常看但不在钉子名单（卖出离场后）：合成常看卡，段内置底展示。
+          alwaysWatchSet.forEach((key) => {
+            if (!key || seen.has(key) || !nailBstockVisible(key)) return;
+            if (nailShowHeldSection && nailSymbolIsHeld(key)) return;
+            const fromAll = all.find(
+              (item) => String(item.symbol || "").toUpperCase() === key,
+            );
+            kept.push(fromAll || makeNailAlwaysWatchItem(key));
             seen.add(key);
           });
           items = kept;
@@ -39935,8 +39953,13 @@
           }
           // 关闭「持有」开关：不单独成段，按常看/置顶/其余归入，币仍可见。
           if (nailFlatObserveMode) {
-            // 观察模式：不设常看段；原置顶+其余(+常看) → 平简观察段
-            if (zoneSet && zoneSet.has(key)) flatObserve.push(item);
+            // 观察模式：观察区币进平简观察段；常看币单独留到底部常看段
+            if (zoneSet && zoneSet.has(key)) {
+              flatObserve.push(item);
+            } else if (alwaysSet.has(key)) {
+              alwaysEligible += 1;
+              always.push(item);
+            }
           } else if (alwaysSet.has(key)) {
             alwaysEligible += 1;
             if (alwaysExpanded) {
@@ -40095,6 +40118,37 @@
             : observeN
               ? ` ${observeN}`
               : "";
+        const alwaysSection = {
+          id: "always",
+          label: "常看",
+          className: "is-always",
+          items: always,
+          // 折叠时 items 为空，仍用 eligible 数显示角标，方便再展开。
+          count: alwaysEligible,
+        };
+        const flatObserveSection = {
+          id: "flat-observe",
+          label: nailFlatInsightFilterOn
+            ? `潜力筛选${observeCountBit}`
+            : `平简观察${observeCountBit}${sessionBit}`,
+          className: "is-flat-observe",
+          items: flatObserve,
+          count: observeSectionPoolN,
+          heldOverlap: observeHeldOverlapN,
+          poolTotal: zoneSet ? zoneSet.size : 0,
+        };
+        const pinSection = {
+          id: "pin",
+          label: "置顶",
+          className: "is-pin",
+          items: pinned,
+        };
+        const restSection = {
+          id: "rest",
+          label: "其余",
+          className: "is-rest",
+          items: rest,
+        };
         return [
           {
             id: "jump",
@@ -40103,48 +40157,10 @@
             items: jump,
           },
           { id: "held", label: "持有", className: "is-held", items: held },
-          // 观察模式不展示常看段
+          // 观察模式：平简观察/潜力筛选在上，常看段置底；正常模式：常看在置顶前
           ...(nailFlatObserveMode
-            ? []
-            : [
-                {
-                  id: "always",
-                  label: "常看",
-                  className: "is-always",
-                  items: always,
-                  // 折叠时 items 为空，仍用 eligible 数显示角标，方便再展开。
-                  count: alwaysEligible,
-                },
-              ]),
-          // 正常：置顶+其余；观察模式：二者换成平简观察段（持有始终保留）
-          ...(nailFlatObserveMode
-            ? [
-                {
-                  id: "flat-observe",
-                  label: nailFlatInsightFilterOn
-                    ? `潜力筛选${observeCountBit}`
-                    : `平简观察${observeCountBit}${sessionBit}`,
-                  className: "is-flat-observe",
-                  items: flatObserve,
-                  count: observeSectionPoolN,
-                  heldOverlap: observeHeldOverlapN,
-                  poolTotal: zoneSet ? zoneSet.size : 0,
-                },
-              ]
-            : [
-                {
-                  id: "pin",
-                  label: "置顶",
-                  className: "is-pin",
-                  items: pinned,
-                },
-                {
-                  id: "rest",
-                  label: "其余",
-                  className: "is-rest",
-                  items: rest,
-                },
-              ]),
+            ? [flatObserveSection, alwaysSection]
+            : [alwaysSection, pinSection, restSection]),
         ].filter((section) => {
           if (section.id === "always") return (section.count || 0) > 0;
           // 观察段无币也保留标题，提示本轮状态
