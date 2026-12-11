@@ -19577,6 +19577,12 @@
         const s = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
         return Math.round((s(now) - s(new Date(Number(ts) || Date.now()))) / 86400000);
       }
+      /** 明细价格：最多 4 位小数，去掉尾零。 */
+      function pnlPrice(value) {
+        const n = Number(value);
+        if (!Number.isFinite(n) || !(n > 0)) return "--";
+        return String(Number(n.toFixed(4)));
+      }
       /** 逐笔时间：今天/昨天/前天 前缀 + 时分秒。 */
       function pnlRowTime(ts) {
         if (!ts) return "—";
@@ -19712,9 +19718,9 @@
           const metaBits = [];
           metaBits.push(actionCount > 1 ? `${actionCount} 笔合并` : `${actionCount} 笔`);
           if (g.kind === "open" && g.spot != null) {
-            metaBits.push(`现价 ${formatHoldingsPriceInput(g.spot)}`);
+            metaBits.push(`现价 ${pnlPrice(g.spot)}`);
           } else if (g.kind === "closed" && g.lastSell != null) {
-            metaBits.push(`卖 ${formatHoldingsPriceInput(g.lastSell)}`);
+            metaBits.push(`卖 ${pnlPrice(g.lastSell)}`);
           }
           const lotsHtml = (() => {
             // 同一时间、同一卖价的多笔归为一次卖出；持仓 lot 各自独立
@@ -19739,15 +19745,15 @@
                 if (lots.length === 1) {
                   const lot = lots[0];
                   if (lot.kind === "open") {
-                    return `<div class="nail-pnl-lot"><span>成本 ${escapeHtml(formatHoldingsPriceInput(lot.buyPrice))} · ${escapeHtml(when)}</span><b class="${cls}">${escapeHtml(text)}</b></div>`;
+                    return `<div class="nail-pnl-lot"><span>成本 ${escapeHtml(pnlPrice(lot.buyPrice))} · ${escapeHtml(when)}</span><b class="${cls}">${escapeHtml(text)}</b></div>`;
                   }
-                  return `<div class="nail-pnl-lot"><span>买 ${escapeHtml(formatHoldingsPriceInput(lot.buyPrice))} → 卖 ${escapeHtml(formatHoldingsPriceInput(lot.sellPrice))} · ${escapeHtml(when)}</span><b class="${cls}">${escapeHtml(text)}</b></div>`;
+                  return `<div class="nail-pnl-lot"><span>买 ${escapeHtml(pnlPrice(lot.buyPrice))} → 卖 ${escapeHtml(pnlPrice(lot.sellPrice))} · ${escapeHtml(when)}</span><b class="${cls}">${escapeHtml(text)}</b></div>`;
                 }
-                const sellPrice = formatHoldingsPriceInput(lots[0].sellPrice);
+                const sellPrice = pnlPrice(lots[0].sellPrice);
                 const subs = lots
                   .map(
                     (l) =>
-                      `<div class="nail-pnl-lot-sub">买 ${escapeHtml(formatHoldingsPriceInput(l.buyPrice))}</div>`,
+                      `<div class="nail-pnl-lot-sub">买 ${escapeHtml(pnlPrice(l.buyPrice))}</div>`,
                   )
                   .join("");
                 return `<div class="nail-pnl-lot nail-pnl-lot-group">
