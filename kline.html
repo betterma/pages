@@ -4246,6 +4246,31 @@
         padding: 4px 8px;
         cursor: pointer;
       }
+      .nail-pnl-actions {
+        position: sticky;
+        bottom: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        margin-top: 12px;
+        padding: 8px 0 2px;
+        background: var(--elevated, #fff);
+      }
+      .nail-pnl-actions button {
+        min-width: 84px;
+        border: 0.5px solid var(--separator);
+        border-radius: 10px;
+        background: transparent;
+        color: var(--label);
+        font-size: 13px;
+        padding: 8px 16px;
+        cursor: pointer;
+      }
+      .nail-pnl-actions button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
       .nail-pnl-confirm {
         position: absolute;
         inset: 0;
@@ -11493,6 +11518,10 @@
               <div class="nail-pnl-summary" id="nailTradePnlSummary"></div>
               <div class="nail-pnl-today" id="nailTradePnlToday" hidden></div>
               <div id="nailTradePnlList"></div>
+              <div class="nail-pnl-actions">
+                <button type="button" id="nailTradePnlRefreshBtn">刷新</button>
+                <button type="button" id="nailTradePnlCloseBtn">关闭</button>
+              </div>
               <div class="nail-pnl-confirm" id="nailTradePnlConfirm" hidden>
                 <div class="nail-pnl-confirm-box" role="alertdialog" aria-label="确认清空已实现记录">
                   <div class="nail-pnl-confirm-title">清空已实现记录？</div>
@@ -19891,6 +19920,18 @@
           .catch(() => {
             /* 读失败保留内存态 */
           });
+      }
+
+      /** 手动刷新：重拉账本后重绘弹窗，刷新期间禁用按钮。 */
+      async function refreshTradePnlModal() {
+        const btn = document.getElementById("nailTradePnlRefreshBtn");
+        if (btn) btn.disabled = true;
+        try {
+          await loadNailTradePnl();
+          renderTradePnlModal();
+        } finally {
+          if (btn) btn.disabled = false;
+        }
       }
 
       /** 批量写入 FIFO 已实现片段。 */
@@ -46682,6 +46723,14 @@
         }
         if (event.target.closest("#nailTradePnlClearBtn")) {
           openTradePnlClearConfirm();
+          return;
+        }
+        if (event.target.closest("#nailTradePnlRefreshBtn")) {
+          void refreshTradePnlModal();
+          return;
+        }
+        if (event.target.closest("#nailTradePnlCloseBtn")) {
+          setTradePnlModalOpen(false);
           return;
         }
         if (event.target.closest("#nailTradePnlConfirmCancel")) {
