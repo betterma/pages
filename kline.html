@@ -19922,12 +19922,23 @@
           });
       }
 
-      /** 手动刷新：重拉账本后重绘弹窗，刷新期间禁用按钮。 */
+      /** 手动刷新：重拉持仓/落袋账本、拉持仓币种最新现价后重绘弹窗，刷新期间禁用按钮。 */
       async function refreshTradePnlModal() {
         const btn = document.getElementById("nailTradePnlRefreshBtn");
         if (btn) btn.disabled = true;
         try {
+          // 静默核对持仓账本（含幽灵仓清理），与 8s 持有区定时刷新同一套链路
+          await reloadNailHoldings({ silent: true, softReconcile: true });
           await loadNailTradePnl();
+          // 拉持仓币种最新现价，供浮盈按最新价重算
+          const heldSymbols = Object.keys(
+            (nailHoldingsState && nailHoldingsState.entryLots) || {},
+          )
+            .map((s) => String(s || "").trim().toUpperCase())
+            .filter((s) => s && s !== "USDT" && s !== "USDTUSDT");
+          await Promise.all(
+            heldSymbols.map((s) => fetchBinanceTickerForSymbol(s).catch(() => null)),
+          );
           renderTradePnlModal();
         } finally {
           if (btn) btn.disabled = false;
