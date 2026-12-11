@@ -18154,21 +18154,20 @@
 
       function syncNailAlwaysSectionCollapseUi() {
         const list = document.getElementById("nailList");
+        // 观察模式下常看段固定展开（离场币需要可见），不套用折叠隐藏。
+        const collapsed = nailAlwaysSectionCollapsed && !nailFlatObserveMode;
         if (list) {
-          list.classList.toggle(
-            "is-always-collapsed",
-            nailAlwaysSectionCollapsed,
-          );
+          list.classList.toggle("is-always-collapsed", collapsed);
         }
         document
           .querySelectorAll(
             '#nailList .nail-section-label[data-nail-section="always"]',
           )
           .forEach((el) => {
-            el.classList.toggle("is-collapsed", nailAlwaysSectionCollapsed);
+            el.classList.toggle("is-collapsed", collapsed);
             el.setAttribute(
               "aria-expanded",
-              nailAlwaysSectionCollapsed ? "false" : "true",
+              collapsed ? "false" : "true",
             );
           });
       }
@@ -40232,7 +40231,9 @@
         }
         const isAlways = section.id === "always";
         const collapsedCls =
-          isAlways && nailAlwaysSectionCollapsed ? " is-collapsed" : "";
+          isAlways && nailAlwaysSectionCollapsed && !nailFlatObserveMode
+            ? " is-collapsed"
+            : "";
         const caret = isAlways
           ? `<span class="nail-notice-group-caret" aria-hidden="true">▾</span>`
           : "";
