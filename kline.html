@@ -4404,7 +4404,15 @@
       .nail-pnl-name-row {
         display: flex;
         align-items: center;
+        flex-wrap: wrap;
         gap: 6px;
+      }
+      .nail-pnl-head-meta {
+        margin-left: 10px;
+        color: var(--secondary);
+        font-size: 11px;
+        font-weight: 400;
+        white-space: nowrap;
       }
       .nail-pnl-badge {
         display: inline-flex;
@@ -19746,6 +19754,7 @@
           const badge = pnlBadgeFor(g.kind, g.sources);
           const actionCount = g.kind === "closed" ? g.actionKeys.size : g.lots.length;
           const metaBits = [];
+          const headBits = [];
           metaBits.push(actionCount > 1 ? `${actionCount} 笔合并` : `${actionCount} 笔`);
           if (g.kind === "open") {
             const asset = holdingsBaseAsset(g.symbol);
@@ -19754,8 +19763,8 @@
             const mv = holdingsTotalUsdt(g.symbol);
             const isDust = Number.isFinite(mv) && mv > 0 && mv < 0.01;
             if (balQty > 0 && !isDust) {
-              metaBits.push(`持仓 ${formatHoldingsQty(balQty)} ${asset}`);
-              metaBits.push(
+              headBits.push(`持仓 ${formatHoldingsQty(balQty)} ${asset}`);
+              headBits.push(
                 `市值 ${Number.isFinite(mv) ? formatHoldingsUsdt(mv) : "—"} U`,
               );
             }
@@ -19846,7 +19855,7 @@
           const openCls = pnlOpenCoins.has(g.gid) ? " is-open" : "";
           return `<div class="nail-pnl-group${openCls}">
             <button type="button" class="nail-pnl-group-row" data-pnl-group data-pnl-gid="${escapeHtml(g.gid)}" title="点币名跳置顶K线 · 点其余展开逐笔">
-              <span class="nail-pnl-group-main"><span class="nail-pnl-name-row"><span class="nail-pnl-badge ${badge.cls}">${escapeHtml(badge.text)}</span><span class="nail-pnl-jump" data-pnl-jump="${escapeHtml(g.symbol)}" title="跳到置顶页 K 线">${escapeHtml(g.label)}</span></span><span class="nail-pnl-group-meta">${escapeHtml(metaBits.join(" · "))}</span></span>
+              <span class="nail-pnl-group-main"><span class="nail-pnl-name-row"><span class="nail-pnl-badge ${badge.cls}">${escapeHtml(badge.text)}</span><span class="nail-pnl-jump" data-pnl-jump="${escapeHtml(g.symbol)}" title="跳到置顶页 K 线">${escapeHtml(g.label)}</span>${headBits.length ? `<span class="nail-pnl-head-meta">${escapeHtml(headBits.join(" · "))}</span>` : ""}</span><span class="nail-pnl-group-meta">${escapeHtml(metaBits.join(" · "))}</span></span>
               <span class="nail-pnl-group-val ${cls}">${escapeHtml(formatHoldingsPnlPlain(g.total))}</span>
             </button>
             <div class="nail-pnl-lots">${lotsHtml}</div>
