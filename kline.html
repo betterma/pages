@@ -4557,6 +4557,27 @@
         font-weight: 500;
         color: inherit;
       }
+      .nail-pnl-lot-group {
+        flex-direction: column;
+        gap: 3px;
+      }
+      .nail-pnl-lot-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+      }
+      .nail-pnl-lot-subs {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding-left: 6px;
+      }
+      .nail-pnl-lot-sub {
+        font-size: 11px;
+        color: var(--secondary);
+      }
       .nail-pnl-empty {
         color: var(--secondary);
         font-size: 12px;
@@ -19663,21 +19684,48 @@
           } else if (g.kind === "closed" && g.lastSell != null) {
             metaBits.push(`卖 ${formatHoldingsPriceInput(g.lastSell)}`);
           }
-          const lotsHtml = g.lots
-            .slice()
-            .sort((a, b) => (b.at || 0) - (a.at || 0))
-            .map((lot) => {
-              const when = lot.at
-                ? new Date(lot.at).toLocaleString("zh-CN", { hour12: false })
-                : "—";
-              const lotCls = holdingsPnlColorClass(lot.pnl);
-              const lotText = formatHoldingsPnlPlain(lot.pnl);
-              if (lot.kind === "open") {
-                return `<div class="nail-pnl-lot"><span>持有 ${escapeHtml(formatHoldingsQty(lot.quantity))} · 成本 ${escapeHtml(formatHoldingsPriceInput(lot.buyPrice))} · ${escapeHtml(when)}</span><b class="${lotCls}">${escapeHtml(lotText)}</b></div>`;
-              }
-              return `<div class="nail-pnl-lot"><span>卖出 ${escapeHtml(formatHoldingsQty(lot.quantity))} · 买 ${escapeHtml(formatHoldingsPriceInput(lot.buyPrice))} → 卖 ${escapeHtml(formatHoldingsPriceInput(lot.sellPrice))} · ${escapeHtml(when)}</span><b class="${lotCls}">${escapeHtml(lotText)}</b></div>`;
-            })
-            .join("");
+          const lotsHtml = (() => {
+            // 同一时间、同一卖价的多笔归为一组；持仓 lot 各自独立
+            const buckets = new Map();
+            g.lots
+              .slice()
+              .sort((a, b) => (b.at || 0) - (a.at || 0))
+              .forEach((lot) => {
+                const key =
+                  lot.kind === "closed"
+                    ? `${lot.at}::${lot.sellPrice}`
+                    : `lot:${lot.at}:${lot.buyPrice}:${lot.quantity}`;
+                if (!buckets.has(key)) buckets.set(key, []);
+                buckets.get(key).push(lot);
+              });
+            return [...buckets.values()]
+              .map((lots) => {
+                const when = lots[0].at
+                  ? new Date(lots[0].at).toLocaleString("zh-CN", { hour12: false })
+                  : "—";
+                const sum = lots.reduce((s, l) => s + (Number(l.pnl) || 0), 0);
+                const cls = holdingsPnlColorClass(sum);
+                const text = formatHoldingsPnlPlain(sum);
+                if (lots.length === 1) {
+                  const lot = lots[0];
+                  if (lot.kind === "open") {
+                    return `<div class="nail-pnl-lot"><span>持有 ${escapeHtml(formatHoldingsQty(lot.quantity))} · 成本 ${escapeHtml(formatHoldingsPriceInput(lot.buyPrice))} · ${escapeHtml(when)}</span><b class="${cls}">${escapeHtml(text)}</b></div>`;
+                  }
+                  return `<div class="nail-pnl-lot"><span>买 ${escapeHtml(formatHoldingsPriceInput(lot.buyPrice))} → 卖 ${escapeHtml(formatHoldingsPriceInput(lot.sellPrice))} · ${escapeHtml(when)}</span><b class="${cls}">${escapeHtml(text)}</b></div>`;
+                }
+                const subs = lots
+                  .map(
+                    (l) =>
+                      `<div class="nail-pnl-lot-sub">买 ${escapeHtml(formatHoldingsPriceInput(l.buyPrice))} → 卖 ${escapeHtml(formatHoldingsPriceInput(l.sellPrice))}</div>`,
+                  )
+                  .join("");
+                return `<div class="nail-pnl-lot nail-pnl-lot-group">
+                  <span class="nail-pnl-lot-head"><span>${escapeHtml(when)} · ${lots.length} 笔</span><b class="${cls}">${escapeHtml(text)}</b></span>
+                  <div class="nail-pnl-lot-subs">${subs}</div>
+                </div>`;
+              })
+              .join("");
+          })();
           return `<div class="nail-pnl-group">
             <button type="button" class="nail-pnl-group-row" data-pnl-group title="点币名跳置顶K线 · 点其余展开逐笔">
               <span class="nail-pnl-group-main"><span class="nail-pnl-name-row"><span class="nail-pnl-badge ${badge.cls}">${escapeHtml(badge.text)}</span><span class="nail-pnl-jump" data-pnl-jump="${escapeHtml(g.symbol)}" title="跳到置顶页 K 线">${escapeHtml(g.label)}</span></span><span class="nail-pnl-group-meta">${escapeHtml(metaBits.join(" · "))}</span></span>
