@@ -18298,6 +18298,40 @@
         }
         const current = getAlwaysWatchSymbols();
         const has = current.includes(key);
+        if (on && has) {
+          // 已在常看：本次再次操作（再卖出/手动重加），置顶到第一位，作为最新离场。
+          const next = [key, ...current.filter((s) => s !== key)];
+          const at = Date.now();
+          setLocalAlwaysWatch(next, at);
+          renderNailDrawer();
+          try {
+            const bumped = await WatchFavorites.patchUiReadState({
+              repo: CONFIG.GITHUB_REPO,
+              message: `Always-watch bump ${label}`,
+              mutate: (state) => {
+                const list = normalizeAlwaysWatchSymbols(
+                  state.alwaysWatchSymbols,
+                );
+                const symbols = [key, ...list.filter((s) => s !== key)];
+                return {
+                  ...state,
+                  alwaysWatchSymbols: symbols,
+                  alwaysWatchAt: Date.now(),
+                };
+              },
+            });
+            if (bumped && bumped.state) {
+              setLocalAlwaysWatch(
+                bumped.state.alwaysWatchSymbols,
+                bumped.state.alwaysWatchAt,
+              );
+              renderNailDrawer();
+            }
+          } catch (error) {
+            console.warn("always-watch bump failed", error);
+          }
+          return;
+        }
         if (on === has) return;
         const next = on
           ? [key, ...current.filter((s) => s !== key)]
@@ -40037,17 +40071,18 @@
             return ka.localeCompare(kb);
           });
         }
-        // 常看独立段：固定按 24h 涨幅从高到低（与全局排序开关无关）。
+        // 常看段：按加入/最近离场时间排序，最新操作的在最上面（列表数组本身 newest-first）。
+        const alwaysOrder = getAlwaysWatchSymbols();
+        const alwaysIndexOf = (item) =>
+          alwaysOrder.indexOf(
+            String((item && item.symbol) || "").toUpperCase(),
+          );
         always.sort((a, b) => {
-          const ka = String((a && a.symbol) || "").toUpperCase();
-          const kb = String((b && b.symbol) || "").toUpperCase();
-          const changeA = Number(marketMap[ka] && marketMap[ka].change24h);
-          const changeB = Number(marketMap[kb] && marketMap[kb].change24h);
-          const hasA = Number.isFinite(changeA);
-          const hasB = Number.isFinite(changeB);
-          if (hasA && hasB && changeA !== changeB) return changeB - changeA;
-          if (hasA !== hasB) return hasA ? -1 : 1;
-          return (a.order || 0) - (b.order || 0);
+          const ia = alwaysIndexOf(a);
+          const ib = alwaysIndexOf(b);
+          if (ia < 0) return 1;
+          if (ib < 0) return -1;
+          return ia - ib;
         });
         pinned.sort((a, b) => {
           const ka = String((a && a.symbol) || "").toUpperCase();
