@@ -18,6 +18,7 @@ const {
 
 const SELL_TASKS_PATH = process.env.SELL_TASKS_PATH || 'watch-sell-tasks.json';
 const HOLDINGS_PATH = process.env.HOLDINGS_PATH || 'watch-holdings.json';
+const UI_READ_STATE_PATH = process.env.UI_READ_STATE_PATH || 'watch-ui-read-state.json';
 
 /**
  * 成交后先 FIFO 销账，再写 action-log。
@@ -203,6 +204,8 @@ async function recordSellFillFifo(task) {
     'sell fifo pnl',
     JSON.stringify({ symbol, source, pieces: realized.length, total }),
   );
+  // 自动 / 止损卖出成交后自动挂常看，离场币留在常看段复盘。
+  await addSymbolToAlwaysWatch(symbol);
   return { ok: true, total, pieces: realized.length, source };
 }
 
@@ -224,6 +227,32 @@ function normalizeSymbol(raw) {
   if (key === 'USDT') return '';
   if (!key.endsWith('USDT')) key += 'USDT';
   return key;
+}
+
+/** 把成交离场的币种置顶加入常看名单（去重、最新在前）；失败只告警不影响主流程。 */
+async function addSymbolToAlwaysWatch(symbol) {
+  const key = String(symbol || '').trim().toUpperCase();
+  if (!key || key === 'USDT') return;
+  let file;
+  try {
+    file = await loadJson(UI_READ_STATE_PATH);
+  } catch (error) {
+    console.warn('always-watch load failed', error && error.message);
+    return;
+  }
+  const state = file.data && typeof file.data === 'object' ? { ...file.data } : {};
+  const list = Array.isArray(state.alwaysWatchSymbols)
+    ? state.alwaysWatchSymbols
+        .map((s) => String(s || '').trim().toUpperCase())
+        .filter(Boolean)
+    : [];
+  state.alwaysWatchSymbols = [key, ...list.filter((s) => s !== key)];
+  state.alwaysWatchAt = Date.now();
+  try {
+    await saveJson(UI_READ_STATE_PATH, state, file.sha, `Always-watch add ${key}`);
+  } catch (error) {
+    console.warn('always-watch save failed', error && error.message);
+  }
 }
 
 function emptyState() {

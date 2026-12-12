@@ -19,6 +19,7 @@ const NAILS_PATH = process.env.NAILS_PATH || 'watch-nails.json';
 const HOLDINGS_PATH = process.env.HOLDINGS_PATH || 'watch-holdings.json';
 const PNL_PATH = process.env.TRADE_PNL_PATH || 'watch-trade-pnl.json';
 const ACTION_LOG_PATH = process.env.ACTION_LOG_PATH || 'watch-action-log.json';
+const UI_READ_STATE_PATH = process.env.UI_READ_STATE_PATH || 'watch-ui-read-state.json';
 
 const ENTER_GAIN = Number(process.env.FLAT_OBSERVE_ENTER_GAIN || 0.045);
 const FEE_RATE = Number(process.env.TRADE_FEE_RATE || 0.001);
@@ -355,6 +356,7 @@ async function applySellLedger(row, liveBalances) {
       lotId: row.lotId,
     },
   ]);
+  await addSymbolToAlwaysWatch(row.symbol);
   await appendActionLog('sell', row.symbol, row.price, row.qty, row.at);
 }
 
@@ -367,6 +369,27 @@ async function appendRealized(rows) {
       updatedAt: Date.now(),
     };
   });
+}
+
+/** 平简自动卖出离场后置顶加入常看名单（去重、最新在前）；失败只告警不影响主流程。 */
+async function addSymbolToAlwaysWatch(symbol) {
+  const key = String(symbol || '').trim().toUpperCase();
+  if (!key || key === 'USDT') return;
+  try {
+    await updateJson(UI_READ_STATE_PATH, `Always-watch add ${key}`, (data) => {
+      const state = data && typeof data === 'object' ? { ...data } : {};
+      const list = Array.isArray(state.alwaysWatchSymbols)
+        ? state.alwaysWatchSymbols
+            .map((s) => String(s || '').trim().toUpperCase())
+            .filter(Boolean)
+        : [];
+      state.alwaysWatchSymbols = [key, ...list.filter((s) => s !== key)];
+      state.alwaysWatchAt = Date.now();
+      return state;
+    });
+  } catch (error) {
+    console.warn('always-watch add failed', error && error.message);
+  }
 }
 
 function normalizeActionEntry(item) {
