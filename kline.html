@@ -11030,6 +11030,9 @@
         max-width: min(90vw, 420px);
         text-align: center;
       }
+      .toast--error {
+        background: rgba(178, 42, 42, 0.95);
+      }
       /* 钉子只保留手势打开，侧边图标不再显示 */
       .nail-tab {
         display: none !important;
@@ -15582,13 +15585,15 @@
         const existing = document.querySelector(".toast");
         if (existing) existing.remove();
         const toast = document.createElement("div");
-        toast.className = "toast";
+        toast.className =
+          "toast" + (options && options.error ? " toast--error" : "");
         toast.textContent = message;
         document.body.appendChild(toast);
+        const defaultMs = options && options.error ? 2800 : 1600;
         const ms =
           options && Number.isFinite(options.duration)
             ? Math.max(800, options.duration)
-            : 1600;
+            : defaultMs;
         setTimeout(() => toast.remove(), ms);
       }
 
@@ -39489,6 +39494,7 @@
               console.warn("flat observe archive failed", archiveError);
             }
           }
+          let flatObserveResetError = null;
           if (typeof WatchFavorites.patchFlatObserve === "function") {
             try {
               const cleared = await WatchFavorites.patchFlatObserve({
@@ -39516,15 +39522,24 @@
                   : flatObserveState);
             } catch (error) {
               console.warn("flat observe reset failed", error);
+              flatObserveResetError = error;
             }
           }
           setNailSettingsOpen(false);
           const parts = [`已平简 ${withPrice} 个`];
           if (missing.length) parts.push(`新补钉 ${missing.length}`);
           if (noPrice > 0) parts.push(`无现价掠过 ${noPrice}`);
-          parts.push("观察区已重置");
+          if (flatObserveResetError) {
+            const resetMsg =
+              (flatObserveResetError &&
+                (flatObserveResetError.message || String(flatObserveResetError))) ||
+              "未知错误";
+            parts.push(`观察区重置失败：${resetMsg.slice(0, 60)}`);
+          } else {
+            parts.push("观察区已重置");
+          }
           if (archivedN > 0) parts.push(`归档优质曲线 ${archivedN}`);
-          showToast(parts.join(" · "));
+          showToast(parts.join(" · "), { error: !!flatObserveResetError });
           if (typeof renderNailDrawer === "function") renderNailDrawer();
           else if (isNailDrawerOpen()) void paintNailKlines();
         } catch (error) {
