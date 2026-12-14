@@ -42711,14 +42711,16 @@
           String(canvas.getAttribute("data-flat-gain") || "")
             .trim()
             .toUpperCase();
+        const getTip = () =>
+          canvas.parentElement &&
+          canvas.parentElement.querySelector(".nail-flat-gain-tip");
+        // 关闭固定点（点击同一点 / 点空白）：同时清掉悬停。
         const hideTip = () => {
           const h = canvas.__flatGainHit;
           if (!h) return;
           h.hoverIndex = -1;
           h.pinnedIndex = -1;
-          const tip =
-            canvas.parentElement &&
-            canvas.parentElement.querySelector(".nail-flat-gain-tip");
+          const tip = getTip();
           if (tip) tip.classList.remove("is-on");
           if (h.entry) {
             drawFlatObserveGainChart(canvas, h.entry, flatGainSymbol(), -1);
@@ -42757,14 +42759,24 @@
             : "translate(-50%, calc(-100% - 6px))";
           tip.classList.add("is-on");
         };
-        // 点击切换：点某个点常显提示，再点同一点关闭；点其它点则切到该点。
-        canvas.addEventListener("click", (event) => {
+        // 离开悬停：有固定点则回到固定点提示，否则隐藏。
+        const restorePinnedOrHide = () => {
           const h = canvas.__flatGainHit;
-          if (!h || !h.points || !h.points.length) return;
-          event.preventDefault();
-          event.stopPropagation();
+          if (!h) return;
+          h.hoverIndex = -1;
+          if (h.pinnedIndex >= 0 && h.points[h.pinnedIndex]) {
+            showTip(h, h.pinnedIndex);
+          } else {
+            const tip = getTip();
+            if (tip) tip.classList.remove("is-on");
+            drawFlatObserveGainChart(canvas, h.entry, flatGainSymbol(), -1);
+          }
+        };
+        const nearest = (clientX) => {
+          const h = canvas.__flatGainHit;
+          if (!h || !h.points || !h.points.length) return -1;
           const rect = canvas.getBoundingClientRect();
-          const cssX = event.clientX - rect.left;
+          const cssX = clientX - rect.left;
           let best = 0;
           let bestDist = Infinity;
           h.points.forEach((pt, i) => {
@@ -42774,7 +42786,33 @@
               best = i;
             }
           });
-          if (bestDist > Math.max(28, rect.width / Math.max(2, h.points.length))) {
+          if (
+            bestDist > Math.max(28, rect.width / Math.max(2, h.points.length))
+          ) {
+            return -1;
+          }
+          return best;
+        };
+        // 悬停预览：滑过哪个点就显示哪个点，不改动固定点。
+        canvas.addEventListener("pointermove", (event) => {
+          const h = canvas.__flatGainHit;
+          if (!h) return;
+          const best = nearest(event.clientX);
+          if (best >= 0) {
+            showTip(h, best);
+          } else {
+            restorePinnedOrHide();
+          }
+        });
+        canvas.addEventListener("pointerleave", restorePinnedOrHide);
+        // 点击切换：点某个点常显提示，再点同一点关闭；点其它点则切到该点。
+        canvas.addEventListener("click", (event) => {
+          const h = canvas.__flatGainHit;
+          if (!h || !h.points || !h.points.length) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const best = nearest(event.clientX);
+          if (best < 0) {
             hideTip();
             return;
           }
