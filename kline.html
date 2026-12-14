@@ -33270,19 +33270,8 @@
               `#nailNoticeList .nail-notice-card.is-pullback-focus[data-notice-symbol="${key}"]`,
             )
             .forEach((card) => card.classList.add("is-focus"));
-        } else if (key && scope === "overlook") {
-          document
-            .querySelectorAll(
-              `#nailNoticeList [data-autopin-overlook][data-autopin-card="${key}"]`,
-            )
-            .forEach((card) => card.classList.add("is-focus"));
-        } else if (key && scope === "autopin") {
-          document
-            .querySelectorAll(
-              `#nailAutoPinList [data-autopin-card="${key}"]:not([data-autopin-overlook])`,
-            )
-            .forEach((card) => card.classList.add("is-focus"));
         }
+        // 自动盯 / 俯瞰分栏不再做卡片点选高亮（底栏一并对其隐藏）。
         const bar = document.getElementById("cardFocusBar");
         const labelEl = document.getElementById("cardFocusLabel");
         if (!bar) return;
@@ -33350,8 +33339,7 @@
           nailNoticeSelectMode ||
           (scope === "notice" && nailNoticeMode !== "open") ||
           (scope === "pullback" && nailNoticeMode !== "open") ||
-          ((scope === "overlook" || scope === "autopin") &&
-            nailSegment !== "autopin")
+          scope === "overlook" || scope === "autopin"
         ) {
           bar.hidden = true;
           document.body.classList.remove("has-card-focus");
@@ -46615,7 +46603,6 @@
               if (apMoved || apLongPressKey !== hit.key) return;
               apLongPressFired = true;
               apLastTapAt = 0;
-              setFocusActionSymbol(hit.key, "autopin");
               openNailRowFloatMenu(hit.key);
             }, AP_LONG_PRESS_MS);
           },
@@ -46662,8 +46649,20 @@
               apHit.key === apLastTapKey && now - apLastTapAt <= AP_DOUBLE_TAP_MS;
             if (isDouble) {
               closeNailRowFloatMenu();
-              setFocusActionSymbol(apHit.key, "autopin");
-              void runFocusBarAction("refresh");
+              const dblKey = apHit.key;
+              void (async () => {
+                const ok = await refreshNailAutoPinChart(dblKey);
+                if (!ok) {
+                  showToast("自动盯列表找不到这张 K 线");
+                  return;
+                }
+                const px = Number(marketMap[dblKey] && marketMap[dblKey].price);
+                showToast(
+                  Number.isFinite(px) && px > 0
+                    ? `${dblKey.replace(/USDT$/i, "")} 已刷新 · ${formatPinPrice(px)}`
+                    : `${dblKey.replace(/USDT$/i, "")} 已刷新`,
+                );
+              })();
               apLastTapKey = "";
               apLastTapAt = 0;
               event.preventDefault();
@@ -46760,39 +46759,26 @@
               );
               return;
             }
-            // 俯瞰区点 K 线/卡片/列表行：展开操作栏（置顶/刷新/移出）。
-            // 点币名仍可去钉子抽屉。
+            // 点币名去钉子抽屉；卡片其余区域不再弹高亮/底部操作栏。
             const nameBtn = event.target.closest("[data-nail-auto-symbol]");
             if (nameBtn) {
               void setNailAutoPinPopoverOpen(false);
               openNailDrawerAtSymbol(
                 nameBtn.getAttribute("data-nail-auto-symbol"),
               );
-              return;
             }
-            event.preventDefault();
-            toggleFocusActionSymbol(
-              overlookCard.getAttribute("data-autopin-card"),
-              "overlook",
-            );
             return;
           }
           const autoPinCard = event.target.closest("[data-autopin-card]");
           if (autoPinCard) {
-            // 普通自动盯：点卡/行展开置顶/刷新；点币名仍去钉子抽屉。
+            // 点币名去钉子抽屉；卡片其余区域不再弹高亮/底部操作栏。
             const nameBtn = event.target.closest("[data-nail-auto-symbol]");
             if (nameBtn) {
               void setNailAutoPinPopoverOpen(false);
               openNailDrawerAtSymbol(
                 nameBtn.getAttribute("data-nail-auto-symbol"),
               );
-              return;
             }
-            event.preventDefault();
-            toggleFocusActionSymbol(
-              autoPinCard.getAttribute("data-autopin-card"),
-              "autopin",
-            );
             return;
           }
           const button = event.target.closest("[data-nail-auto-symbol]");
