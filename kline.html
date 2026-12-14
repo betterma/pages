@@ -3178,15 +3178,15 @@
       .nail-auto-pin-kline {
         display: block;
         width: 100%;
-        height: 92px;
+        height: 112px;
         border-radius: 6px;
         background: color-mix(in srgb, var(--label, #808080) 4%, transparent);
         pointer-events: none;
       }
-      /* 两列后单卡只有一百多像素宽，压一点高度否则卡片显得瘦长。 */
-      @media (max-width: 430px) {
+      /* 移动端高度对齐置顶卡片 K 线（96px）。 */
+      @media (max-width: 720px) {
         .nail-auto-pin-grid .nail-auto-pin-kline {
-          height: 74px;
+          height: 96px;
         }
         .nail-price-alert-list { gap: 6px; }
         .nail-price-alert-card { padding: 5px 7px; }
@@ -3270,6 +3270,18 @@
         width: 168px;
         height: 62px;
         max-width: 100%;
+      }
+      .nail-auto-pin-sub td {
+        padding-top: 0;
+        padding-bottom: 5px;
+      }
+      .auto-pin-info {
+        margin-top: 2px;
+        font-size: 10px;
+      }
+      .nail-auto-pin-sub .auto-pin-info {
+        margin-top: 2px;
+        font-size: 10px;
       }
       .nail-auto-pin-sep td {
         padding: 10px 12px 6px;
@@ -14982,6 +14994,7 @@
       let focusedRadarSymbol = null;
       let nailAutoPinPaintToken = 0;
       let nailAutoPinChartObserver = null;
+      let nailAutoPinAbort = null;
       /** 冲榜雷达迷你 K 线的绘制令牌：重渲/关闭即作废。 */
       let nailRadarPaintToken = 0;
       /** 雷达浮窗开着时的实时刷新定时器：让当前窗口的 K 线肉眼可见地生长。 */
@@ -17615,6 +17628,75 @@
         return true;
       }
 
+      /** 自动盯：盯幅 + 签幅行（口径与置顶信息格一致）。 */
+      function autoPinGainRowsHtml(key) {
+        const pin = pinItemBySymbol(key);
+        const notePct = nailNoteGainDisplayPercent(key);
+        const noteMark = nailAlertMarkForSymbol(key);
+        const parts = [];
+        if (pin && Number(pin.pinPrice) > 0) {
+          const pct = pinChangePercent({
+            symbol: key,
+            pinPrice: pin.pinPrice,
+          });
+          parts.push(
+            `<div class="nail-info-row nail-info-pin" data-autopin-pin-gain>盯幅 <span class="nail-info-pct">${escapeHtml(formatPercent(pct))}</span><span class="nail-info-ref">${escapeHtml(formatPinPrice(Number(pin.pinPrice)))}</span></div>`,
+          );
+        }
+        if (Number.isFinite(notePct)) {
+          const ref = noteMark
+            ? escapeHtml(formatPinPrice(noteMark.price))
+            : "";
+          parts.push(
+            `<div class="nail-info-row nail-info-note-gain" data-autopin-note-gain>签幅 <span class="nail-info-pct">${escapeHtml(formatPercent(notePct))}</span><span class="nail-info-ref">${ref}</span></div>`,
+          );
+        }
+        return parts.join("");
+      }
+
+      function autoPinGainGridHtml(key) {
+        const rows = autoPinGainRowsHtml(key);
+        if (!rows) return "";
+        return `<div class="nail-info-grid auto-pin-info"><div class="nail-info-left">${rows}</div></div>`;
+      }
+
+      /** 行情刷新后，就地更新自动盯卡片/行里的盯幅、签幅文字。可只刷单张卡片。 */
+      function syncNailAutoPinInfo(rootScope) {
+        const roots = rootScope
+          ? [rootScope]
+          : Array.from(
+              document.querySelectorAll(
+                '#nailAutoPinList [data-autopin-card], #nailNoticeList [data-autopin-card]',
+              ),
+            );
+        roots
+          .forEach((root) => {
+            const key = String(
+              root.getAttribute("data-autopin-card") || "",
+            )
+              .trim()
+              .toUpperCase();
+            if (!key) return;
+            const pinEl = root.querySelector("[data-autopin-pin-gain]");
+            const noteEl = root.querySelector("[data-autopin-note-gain]");
+            const pin = pinItemBySymbol(key);
+            const notePct = nailNoteGainDisplayPercent(key);
+            const noteMark = nailAlertMarkForSymbol(key);
+            if (pinEl) {
+              const pct = pin
+                ? pinChangePercent({ symbol: key, pinPrice: pin.pinPrice })
+                : null;
+              pinEl.innerHTML = `盯幅 <span class="nail-info-pct">${escapeHtml(formatPercent(pct))}</span><span class="nail-info-ref">${escapeHtml(pin ? formatPinPrice(Number(pin.pinPrice)) : "")}</span>`;
+            }
+            if (noteEl) {
+              const ref = noteMark
+                ? escapeHtml(formatPinPrice(noteMark.price))
+                : "";
+              noteEl.innerHTML = `签幅 <span class="nail-info-pct">${escapeHtml(formatPercent(notePct))}</span><span class="nail-info-ref">${ref}</span>`;
+            }
+          });
+      }
+
       function buildNailAutoPinCardHtml(symbol, at, repeatCount, opts) {
         const key = String(symbol || "")
           .trim()
@@ -17670,7 +17752,8 @@
           `<span>盯 <b data-autopin-pin>${pinPrice > 0 ? escapeHtml(formatPinPrice(pinPrice)) : "—"}</b></span>`,
           `<span>现 <b class="nail-auto-pin-card-live" data-autopin-live>${liveText}</b></span>`,
           `</div>`,
-          `<canvas class="nail-auto-pin-kline is-loading" data-kline="${escapeHtml(key)}" data-autopin-chart="${escapeHtml(key)}"></canvas>`,
+          `<canvas class="nail-auto-pin-kline is-loading" data-kline="${escapeHtml(key)}" data-autopin-chart="${escapeHtml(key)}" data-price-label="1"></canvas>`,
+          autoPinGainGridHtml(key),
           check,
           `</article>`,
         ].join("");
@@ -17722,10 +17805,11 @@
         return [
           `<tr class="nail-auto-pin-row${overlook ? " is-overlook" : ""}${selected ? " is-selected" : ""}" data-autopin-card="${escapeHtml(key)}"${overlook ? ` data-autopin-overlook="1"` : ""}>`,
           `<td>${check}<button type="button" class="nail-auto-pin-card-name" data-nail-auto-symbol="${escapeHtml(key)}">${label}</button>${newTag}${meta}</td>`,
-          `<td><canvas class="nail-auto-pin-kline is-loading" data-kline="${escapeHtml(key)}" data-autopin-chart="${escapeHtml(key)}"></canvas></td>`,
+          `<td><canvas class="nail-auto-pin-kline is-loading" data-kline="${escapeHtml(key)}" data-autopin-chart="${escapeHtml(key)}" data-price-label="1"></canvas></td>`,
           `<td class="${chCls}">${escapeHtml(formatPercent(change24h))}</td>`,
           `<td class="nail-auto-pin-ops"><button type="button" class="nail-zoom" data-kline-zoom="${escapeHtml(key)}" title="放大 K 线" aria-label="放大 K 线">${KLINE_ZOOM_ICON_SVG}</button></td>`,
           `</tr>`,
+          `<tr class="nail-auto-pin-sub"><td></td><td colspan="3">${autoPinGainGridHtml(key)}</td></tr>`,
         ].join("");
       }
 
@@ -18020,8 +18104,10 @@
               symbol: key,
               pinSplitGreen: true,
               pinSplitGreenUpOnly: true,
+              priceLabel: true,
             }),
           );
+          if (card) syncNailAutoPinInfo(card);
           return true;
         } catch (error) {
           console.warn("auto-pin refresh failed", key, error);
@@ -18048,6 +18134,16 @@
           nailAutoPinChartObserver.disconnect();
           nailAutoPinChartObserver = null;
         }
+        // 作废上一轮在飞的请求（对齐置顶 paintNailKlines 的 AbortController）。
+        if (nailAutoPinAbort) {
+          try {
+            nailAutoPinAbort.abort();
+          } catch (_) {
+            /* ignore */
+          }
+        }
+        const controller = new AbortController();
+        nailAutoPinAbort = controller;
         const paintOne = async (canvas) => {
           if (token !== nailAutoPinPaintToken) return;
           const symbol = String(canvas.getAttribute("data-autopin-chart") || "")
@@ -18056,7 +18152,11 @@
           if (!symbol) return;
           const card = canvas.closest("[data-autopin-card]");
           try {
-            const candles = await fetchKlines(symbol, chartInterval());
+            const candles = await fetchKlines(
+              symbol,
+              chartInterval(),
+              controller.signal,
+            );
             if (token !== nailAutoPinPaintToken) return;
             if (!Array.isArray(candles) || !candles.length) return;
             const pin = pinItemBySymbol(symbol);
@@ -18092,9 +18192,13 @@
                 symbol,
                 pinSplitGreen: true,
                 pinSplitGreenUpOnly: true,
+                priceLabel: true,
               }),
             );
+            // 出图后按最新现价刷新本卡盯幅/签幅。
+            if (card) syncNailAutoPinInfo(card);
           } catch (error) {
+            if (error && error.name === "AbortError") return;
             console.warn("auto-pin kline failed", symbol, error);
           } finally {
             canvas.classList.remove("is-loading");
@@ -39182,6 +39286,7 @@
           });
         refreshNailListLiveKlines();
         syncNailHeldPnlUi();
+        syncNailAutoPinInfo();
         // 24h / 便签涨幅都跟现价走，ticker 刷新后重排段内顺序。
         // 常看段固定跟 24h，与全局排序开关无关，有常看也要重排。
         // 观察模式：集合变且缺卡才整表；否则只增量重排（顺序未变则跳过）。
