@@ -5807,6 +5807,12 @@
       }
       #nailNoticeList > .nail-auto-pin-table-wrap {
         flex: none;
+        /* 通知列表自身负责滚动，俯瞰包裹层不要再开内层滚动，避免表体被裁成 0 高。 */
+        overflow: visible;
+        min-height: 0;
+      }
+      #nailNoticeList .nail-auto-pin-table .nail-auto-pin-row.is-overlook {
+        min-height: 48px;
       }
       .nail-notice-batch[hidden] {
         display: none !important;
@@ -14360,11 +14366,14 @@
       /** 本机俯瞰置顶区手动移出的币（不改已读基线）。 */
       const nailAutoPinOverlookHidden = new Set();
       /** 俯瞰置顶区折叠（仅本机 UI；点摘要进区时会强制展开）。 */
-      const OVERLOOK_FOCUS_COLLAPSE_KEY = "kline-overlook-focus-collapsed-v1";
+      // v2：俯瞰块从「自动盯」迁入「通知」分栏，旧 v1 残留的折叠态不应再把
+      // 新位置的表体藏住，故升版本号一次性重置为默认展开。
+      const OVERLOOK_FOCUS_COLLAPSE_KEY = "kline-overlook-focus-collapsed-v2";
       let nailAutoPinOverlookCollapsed = false;
       // 俯瞰置顶块 HTML：已迁到通知分栏，由通知列表渲染时前置注入。
       let nailOverlookHtml = "";
       try {
+        localStorage.removeItem("kline-overlook-focus-collapsed-v1");
         nailAutoPinOverlookCollapsed =
           localStorage.getItem(OVERLOOK_FOCUS_COLLAPSE_KEY) === "1";
       } catch (_) {
@@ -35047,6 +35056,27 @@
             const nextOpen = section.classList.contains("is-collapsed");
             section.classList.toggle("is-collapsed", !nextOpen);
             nailNoticeGroupOpen.set(key, nextOpen);
+          });
+        });
+        // 俯瞰段头：每次渲染后直接绑定，避免列表节点被重建后委托监听丢失。
+        listEl.querySelectorAll("[data-autopin-overlook-toggle]").forEach((head) => {
+          head.addEventListener("click", (event) => {
+            if (
+              event.target.closest(
+                "button, input, .nail-auto-pin-overlook-actions",
+              )
+            ) {
+              return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            const block =
+              head.closest("[data-autopin-overlook-block]") ||
+              head.closest(".nail-auto-pin-overlook-tbody");
+            if (!block) return;
+            const nextCollapsed = !block.classList.contains("is-collapsed");
+            block.classList.toggle("is-collapsed", nextCollapsed);
+            setNailAutoPinOverlookCollapsed(nextCollapsed);
           });
         });
         // 回踩置顶 / 价格提醒：同样可折叠
