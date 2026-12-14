@@ -46454,7 +46454,7 @@
               return;
             }
             const hit = apCardHit(event);
-            if (!hit) {
+            if (!hit || overlookSelectMode) {
               apClearLongPress();
               return;
             }
@@ -46504,9 +46504,13 @@
             event.stopPropagation();
             return;
           }
-          // 双击同一币：只刷新，不展开菜单。
+          // 双击同一币：只刷新，不展开菜单。多选俯瞰模式下交给点选逻辑，不做双击判定。
           const apHit = apCardHit(event);
-          if (apHit && !event.target.closest("[data-nail-auto-symbol]")) {
+          if (
+            apHit &&
+            !overlookSelectMode &&
+            !event.target.closest("[data-nail-auto-symbol]")
+          ) {
             const now = Date.now();
             const isDouble =
               apHit.key === apLastTapKey && now - apLastTapAt <= AP_DOUBLE_TAP_MS;
