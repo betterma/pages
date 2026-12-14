@@ -2893,6 +2893,7 @@
       .nail-auto-pin-popover-head {
         display: flex;
         align-items: center;
+        justify-content: flex-end;
         gap: 8px;
         padding: 6px 10px;
         border-bottom: 0.5px solid var(--separator);
@@ -2909,10 +2910,14 @@
       .nail-auto-pin-popover-head .nail-radar-toggle {
         margin-left: auto;
       }
+      .nail-auto-pin-filter-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
       .nail-auto-pin-rising-label {
         color: var(--secondary);
         font-size: 11px;
-        margin-left: auto;
       }
       .nail-auto-pin-list {
         /* 弹层已固定为钉子头到屏幕底，列表占满剩余空间即可。 */
@@ -11315,16 +11320,30 @@
           <div class="nail-auto-pin-popover" id="nailAutoPinPopover" hidden>
             <div class="nail-auto-pin-popover-head">
               <div class="nail-auto-pin-popover-title">自动盯记录</div>
-              <span class="nail-auto-pin-rising-label">窗上涨</span>
-              <button
-                type="button"
-                class="nail-switch nail-rising-switch"
-                id="nailAutoPinRisingSwitch"
-                role="switch"
-                aria-checked="false"
-                title="只展示当前窗口仍上涨的币（与置顶/通知共用偏好，保存在本机）"
-                aria-label="只看当前窗口上涨"
-              ></button>
+              <span class="nail-auto-pin-filter-chip">
+                <span class="nail-auto-pin-rising-label">窗上涨</span>
+                <button
+                  type="button"
+                  class="nail-switch nail-rising-switch"
+                  id="nailAutoPinRisingSwitch"
+                  role="switch"
+                  aria-checked="false"
+                  title="只展示当前窗口仍上涨的币（与置顶/通知共用偏好，保存在本机）"
+                  aria-label="只看当前窗口上涨"
+                ></button>
+              </span>
+              <span class="nail-auto-pin-filter-chip">
+                <span class="nail-auto-pin-rising-label">高于盯价</span>
+                <button
+                  type="button"
+                  class="nail-switch nail-above-pin-switch"
+                  id="nailAutoPinAbovePinSwitch"
+                  role="switch"
+                  aria-checked="false"
+                  title="只展示现价高于盯住价的币；无盯住锚点的币不计为高于（偏好保存在本机）"
+                  aria-label="只看现价高于盯住水平"
+                ></button>
+              </span>
             </div>
             <div class="nail-auto-pin-list" id="nailAutoPinList"></div>
           </div>
@@ -13171,6 +13190,15 @@
         else if (savedNailRising === "1") nailRisingFilterOn = true;
       } catch (_) {
         nailRisingFilterOn = false;
+      }
+      const NAIL_ABOVE_PIN_FILTER_KEY = "kline-nail-above-pin-v1";
+      let nailAbovePinFilterOn = false;
+      try {
+        const savedAbovePin = localStorage.getItem(NAIL_ABOVE_PIN_FILTER_KEY);
+        if (savedAbovePin === "0") nailAbovePinFilterOn = false;
+        else if (savedAbovePin === "1") nailAbovePinFilterOn = true;
+      } catch (_) {
+        nailAbovePinFilterOn = false;
       }
       const NAIL_PINNED_ONLY_KEY = "kline-nail-pinned-only-v1";
       let nailPinnedOnlyOn = true;
@@ -17550,10 +17578,30 @@
         return hasWindowGain(key, CONFIG.KLINE_INTERVAL || "4h");
       }
 
+      /** 「现价高于盯住水平」：现价 > 盯住价(pinPrice)；无盯住锚点不计为高于。持有币始终放行。 */
+      function nailSymbolPassesAbovePinFilter(symbol) {
+        if (!nailAbovePinFilterOn) return true;
+        const key = String(symbol || "")
+          .trim()
+          .toUpperCase();
+        if (!key || key === "USDT") return false;
+        if (typeof nailSymbolIsHeld === "function" && nailSymbolIsHeld(key)) {
+          return true;
+        }
+        const pin = pinItemBySymbol(key);
+        const base = pin && Number(pin.pinPrice);
+        const price = Number(marketMap[key] && marketMap[key].price);
+        if (!Number.isFinite(base) || base <= 0) return false;
+        if (!Number.isFinite(price) || price <= 0) return false;
+        return price > base;
+      }
+
       /** 自动盯列表是否收录该币。 */
       function autoPinSymbolVisible(symbol) {
         if (!nailBstockVisible(symbol)) return false;
-        return nailSymbolPassesRisingFilter(symbol);
+        if (!nailSymbolPassesRisingFilter(symbol)) return false;
+        if (!nailSymbolPassesAbovePinFilter(symbol)) return false;
+        return true;
       }
 
       function buildNailAutoPinCardHtml(symbol, at, repeatCount, opts) {
@@ -39269,6 +39317,19 @@
         });
       }
 
+      function syncNailAbovePinFilterUi() {
+        const switches = document.querySelectorAll(".nail-above-pin-switch");
+        switches.forEach((sw) => {
+          sw.setAttribute(
+            "aria-checked",
+            nailAbovePinFilterOn ? "true" : "false",
+          );
+          sw.title = nailAbovePinFilterOn
+            ? "只显示现价高于盯住价的币（自动盯；无锚点不计为高于，持有始终显示）"
+            : "显示全部（自动盯）";
+        });
+      }
+
       function syncNailSelectUi() {
         const btn = document.getElementById("nailSelectBtn");
         const bar = document.getElementById("nailBatchBar");
@@ -40100,6 +40161,28 @@
         renderNailDrawer();
         // 前三个分栏共用：置顶（上）、通知、自动盯一并刷新。
         if (typeof renderNailNoticeList === "function") renderNailNoticeList();
+        if (typeof renderNailAutoPinList === "function") {
+          renderNailAutoPinList();
+          if (
+            nailSegment === "autopin" &&
+            typeof paintNailAutoPinCharts === "function"
+          ) {
+            void paintNailAutoPinCharts();
+          }
+        }
+      }
+
+      function setNailAbovePinFilter(on) {
+        nailAbovePinFilterOn = !!on;
+        try {
+          localStorage.setItem(
+            NAIL_ABOVE_PIN_FILTER_KEY,
+            nailAbovePinFilterOn ? "1" : "0",
+          );
+        } catch (_) {
+          /* ignore */
+        }
+        syncNailAbovePinFilterUi();
         if (typeof renderNailAutoPinList === "function") {
           renderNailAutoPinList();
           if (
@@ -46134,6 +46217,12 @@
         syncNailRisingFilterUi();
         sw.addEventListener("click", () => {
           setNailRisingFilter(!nailRisingFilterOn);
+        });
+      });
+      document.querySelectorAll(".nail-above-pin-switch").forEach((sw) => {
+        syncNailAbovePinFilterUi();
+        sw.addEventListener("click", () => {
+          setNailAbovePinFilter(!nailAbovePinFilterOn);
         });
       });
       const nailShowBstockSwitch = document.getElementById(
