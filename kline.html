@@ -2909,6 +2909,11 @@
       .nail-auto-pin-popover-head .nail-radar-toggle {
         margin-left: auto;
       }
+      .nail-auto-pin-rising-label {
+        color: var(--secondary);
+        font-size: 11px;
+        margin-left: auto;
+      }
       .nail-auto-pin-list {
         /* 弹层已固定为钉子头到屏幕底，列表占满剩余空间即可。 */
         flex: 1 1 auto;
@@ -3234,16 +3239,16 @@
       }
       .nail-auto-pin-table th:nth-child(2),
       .nail-auto-pin-table td:nth-child(2) {
-        width: 182px;
+        width: 150px;
         padding-left: 4px;
         padding-right: 4px;
       }
       .nail-auto-pin-table th:nth-child(3),
       .nail-auto-pin-table td:nth-child(3) {
-        text-align: right;
+        text-align: left;
         font-size: 10.5px;
-        padding-left: 4px;
-        padding-right: 12px;
+        padding-left: 8px;
+        padding-right: 10px;
       }
       .nail-auto-pin-table .nail-auto-pin-kline {
         width: 168px;
@@ -11310,6 +11315,16 @@
           <div class="nail-auto-pin-popover" id="nailAutoPinPopover" hidden>
             <div class="nail-auto-pin-popover-head">
               <div class="nail-auto-pin-popover-title">自动盯记录</div>
+              <span class="nail-auto-pin-rising-label">窗上涨</span>
+              <button
+                type="button"
+                class="nail-switch nail-rising-switch"
+                id="nailAutoPinRisingSwitch"
+                role="switch"
+                aria-checked="false"
+                title="只展示当前窗口仍上涨的币（与置顶/通知共用偏好，保存在本机）"
+                aria-label="只看当前窗口上涨"
+              ></button>
             </div>
             <div class="nail-auto-pin-list" id="nailAutoPinList"></div>
           </div>
@@ -11651,7 +11666,7 @@
               <span>当前窗口上涨</span>
               <button
                 type="button"
-                class="nail-switch"
+                class="nail-switch nail-rising-switch"
                 id="nailRisingFilter"
                 role="switch"
                 aria-checked="false"
@@ -11844,16 +11859,6 @@
           <button
             type="button"
             class="nail-seg-tab"
-            data-nail-seg="notice"
-            role="tab"
-            aria-selected="false"
-            title="天平·直拉命中（近 24h）"
-          >
-            通知<span class="nail-seg-badge" id="nailSegNoticeBadge" hidden></span>
-          </button>
-          <button
-            type="button"
-            class="nail-seg-tab"
             data-nail-seg="autopin"
             role="tab"
             aria-selected="false"
@@ -11864,6 +11869,16 @@
               id="nailSegAutoPinBadge"
               hidden
             ></span>
+          </button>
+          <button
+            type="button"
+            class="nail-seg-tab"
+            data-nail-seg="notice"
+            role="tab"
+            aria-selected="false"
+            title="天平·直拉命中（近 24h）"
+          >
+            通知<span class="nail-seg-badge" id="nailSegNoticeBadge" hidden></span>
           </button>
           <button
             type="button"
@@ -11985,14 +12000,14 @@
           </div>
           <div
             class="nail-seg-panel"
-            id="nailSegNoticePanel"
-            data-nail-seg-panel="notice"
+            id="nailSegAutoPinPanel"
+            data-nail-seg-panel="autopin"
             hidden
           ></div>
           <div
             class="nail-seg-panel"
-            id="nailSegAutoPinPanel"
-            data-nail-seg-panel="autopin"
+            id="nailSegNoticePanel"
+            data-nail-seg-panel="notice"
             hidden
           ></div>
           <div
@@ -13166,8 +13181,8 @@
       }
       /** 从其它分栏跳到置顶时：临时露出目标币，不改筛选开关。guest=不在钉子名单。 */
       let nailJumpReveal = null;
-      /* 钉子页分栏：置顶 / 通知 / 自动盯 / 雷达，同一层平铺切换。 */
-      const NAIL_SEGMENTS = ["pinned", "notice", "autopin", "radar"];
+      /* 钉子页分栏：置顶 / 自动盯 / 通知 / 雷达，同一层平铺切换。 */
+      const NAIL_SEGMENTS = ["pinned", "autopin", "notice", "radar"];
       const NAIL_SEG_LABELS = {
         pinned: "置顶",
         notice: "通知",
@@ -14282,6 +14297,8 @@
       /** 俯瞰置顶区折叠（仅本机 UI；点摘要进区时会强制展开）。 */
       const OVERLOOK_FOCUS_COLLAPSE_KEY = "kline-overlook-focus-collapsed-v1";
       let nailAutoPinOverlookCollapsed = false;
+      // 俯瞰置顶块 HTML：已迁到通知分栏，由通知列表渲染时前置注入。
+      let nailOverlookHtml = "";
       try {
         nailAutoPinOverlookCollapsed =
           localStorage.getItem(OVERLOOK_FOCUS_COLLAPSE_KEY) === "1";
@@ -14329,7 +14346,7 @@
         else selectedOverlookSymbols.add(key);
         document
           .querySelectorAll(
-            `#nailAutoPinList [data-autopin-overlook][data-autopin-card]`,
+            `#nailNoticeList [data-autopin-overlook][data-autopin-card]`,
           )
           .forEach((card) => {
             const sym = String(
@@ -14344,13 +14361,13 @@
             if (check) check.checked = selectedOverlookSymbols.has(key);
           });
         const countEl = document.querySelector(
-          "#nailAutoPinList .nail-auto-pin-overlook-sel-count",
+          "#nailNoticeList .nail-auto-pin-overlook-sel-count",
         );
         if (countEl) {
           countEl.textContent = `已选 ${selectedOverlookSymbols.size}`;
         }
         const removeBtn = document.querySelector(
-          "#nailAutoPinList [data-overlook-batch-remove]",
+          "#nailNoticeList [data-overlook-batch-remove]",
         );
         if (removeBtn) {
           removeBtn.disabled = selectedOverlookSymbols.size === 0;
@@ -17681,7 +17698,10 @@
           list.classList.remove("is-overlook-selecting");
         }
         if (!entries.length && !overlookFocusRows.length) {
+          nailOverlookHtml = "";
           list.innerHTML = '<div class="nail-auto-pin-empty">暂无自动盯记录</div>';
+          const nl = document.getElementById("nailNoticeList");
+          if (nl) renderNailNoticeList();
           return;
         }
         const cutoff = Date.now() - AUTO_PIN_RECENT_MS;
@@ -17737,25 +17757,44 @@
           });
         });
 
-        if (listMode) {
-          // 列表模式：整张表放进唯一滚动容器（对齐雷达），避免多层 overflow 抢手势。
-          const bodies = [];
-          if (overlookFocusRows.length) {
-            const overlookRows = overlookFocusRows
-              .map((row) =>
-                buildItem(row.symbol, row.at, 0, {
-                  overlook: true,
-                  overPct: row.overPct,
-                }),
-              )
-              .join("");
-            bodies.push(
+        // 俯瞰置顶块：迁入「通知」分栏，仍可折叠；自动盯列表只放近期/更早记录。
+        let overlookHtml = "";
+        if (overlookFocusRows.length) {
+          const overlookRows = overlookFocusRows
+            .map((row) =>
+              buildItem(row.symbol, row.at, 0, {
+                overlook: true,
+                overPct: row.overPct,
+              }),
+            )
+            .join("");
+          if (listMode) {
+            overlookHtml = [
+              `<div class="nail-auto-pin-table-wrap">`,
+              `<table class="nail-auto-pin-table">`,
+              `<thead><tr><th>币</th><th>K线</th><th>24h</th></tr></thead>`,
               `<tbody class="nail-auto-pin-overlook-tbody${nailAutoPinOverlookCollapsed ? " is-collapsed" : ""}" data-autopin-overlook-block>`,
               `<tr class="nail-auto-pin-sep is-overlook is-group-toggle" id="nailAutoPinOverlookSection" data-autopin-overlook-toggle title="点击展开/收起"><td colspan="3"><span class="nail-auto-pin-sep-inner">${overlookSectionHeadHtml(overlookFocusRows.length)}</span></td></tr>`,
               overlookRows,
               `</tbody>`,
-            );
+              `</table>`,
+              `</div>`,
+            ].join("");
+          } else {
+            overlookHtml = [
+              `<div class="nail-auto-pin-overlook-block${nailAutoPinOverlookCollapsed ? " is-collapsed" : ""}" data-autopin-overlook-block>`,
+              `<div class="nail-auto-pin-section is-overlook is-group-toggle" id="nailAutoPinOverlookSection" data-autopin-overlook-toggle title="点击展开/收起">${overlookSectionHeadHtml(overlookFocusRows.length)}</div>`,
+              `<div class="nail-auto-pin-grid is-overlook">${overlookRows}</div>`,
+              `</div>`,
+            ].join("");
           }
+        }
+        nailOverlookHtml = overlookHtml;
+        const noticeListEl = document.getElementById("nailNoticeList");
+        if (noticeListEl) renderNailNoticeList();
+
+        if (listMode) {
+          // 列表模式：整张表放进唯一滚动容器（对齐雷达），避免多层 overflow 抢手势。
           const restRows = [];
           if (cards.length) {
             restRows.push(
@@ -17771,48 +17810,31 @@
               restRows.push(buildItem(row.symbol, row.at, row.count));
             });
           }
-          if (restRows.length) {
-            bodies.push(`<tbody>${restRows.join("")}</tbody>`);
-          }
-          if (!bodies.length) {
-            list.innerHTML =
-              '<div class="nail-auto-pin-empty">暂无自动盯记录</div>';
-            return;
-          }
           const more = overflow.length
             ? `<div class="nail-auto-pin-more">另有 ${overflow.length} 个：${overflow
                 .map((symbol) => escapeHtml(symbol.replace(/USDT$/i, "")))
                 .join(" ")}</div>`
             : "";
-          list.innerHTML = [
-            `<div class="nail-auto-pin-table-wrap">`,
-            `<table class="nail-auto-pin-table">`,
-            `<thead><tr><th>币</th><th>K线</th><th>24h</th></tr></thead>`,
-            bodies.join(""),
-            `</table>`,
-            more,
-            `</div>`,
-          ].join("");
-          bindNailAutoPinOverlookToggle(list);
+          if (!restRows.length) {
+            list.innerHTML = overlookFocusRows.length
+              ? ""
+              : '<div class="nail-auto-pin-empty">暂无自动盯记录</div>';
+          } else {
+            list.innerHTML = [
+              `<div class="nail-auto-pin-table-wrap">`,
+              `<table class="nail-auto-pin-table">`,
+              `<thead><tr><th>币</th><th>K线</th><th>24h</th></tr></thead>`,
+              `<tbody>${restRows.join("")}</tbody>`,
+              `</table>`,
+              more,
+              `</div>`,
+            ].join("");
+          }
+          bindNailAutoPinOverlookToggle();
           return;
         }
 
         const parts = [];
-        if (overlookFocusRows.length) {
-          parts.push(
-            `<div class="nail-auto-pin-overlook-block${nailAutoPinOverlookCollapsed ? " is-collapsed" : ""}" data-autopin-overlook-block>`,
-            `<div class="nail-auto-pin-section is-overlook is-group-toggle" id="nailAutoPinOverlookSection" data-autopin-overlook-toggle title="点击展开/收起">${overlookSectionHeadHtml(overlookFocusRows.length)}</div>`,
-            `<div class="nail-auto-pin-grid is-overlook">${overlookFocusRows
-              .map((row) =>
-                buildItem(row.symbol, row.at, 0, {
-                  overlook: true,
-                  overPct: row.overPct,
-                }),
-              )
-              .join("")}</div>`,
-            `</div>`,
-          );
-        }
         if (cards.length) {
           parts.push(
             `<div class="nail-auto-pin-section">近 8 小时 · ${cards.length} 个币</div>`,
@@ -17837,12 +17859,13 @@
           );
         }
         if (!parts.length) {
-          list.innerHTML =
-            '<div class="nail-auto-pin-empty">暂无自动盯记录</div>';
+          list.innerHTML = overlookFocusRows.length
+            ? ""
+            : '<div class="nail-auto-pin-empty">暂无自动盯记录</div>';
           return;
         }
         list.innerHTML = parts.join("");
-        bindNailAutoPinOverlookToggle(list);
+        bindNailAutoPinOverlookToggle();
       }
 
       /** 打开自动盯时把第一条带「新」的卡片滚进视野；已在视野内就不动。 */
@@ -17861,29 +17884,30 @@
       }
 
       function bindNailAutoPinOverlookToggle(root) {
-        const listEl = root || document.getElementById("nailAutoPinList");
-        if (!listEl) return;
-        listEl.querySelectorAll("[data-autopin-overlook-toggle]").forEach((head) => {
-          head.addEventListener("click", (event) => {
-            // 多选 / 全选 / 移出 / 取消：不触发折叠。
-            if (
-              event.target.closest(
-                "button, input, .nail-auto-pin-overlook-actions",
-              )
-            ) {
-              return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            const block =
-              head.closest("[data-autopin-overlook-block]") ||
-              head.closest(".nail-auto-pin-overlook-tbody") ||
-              head.closest(".nail-auto-pin-overlook-block");
-            if (!block) return;
-            const nextCollapsed = !block.classList.contains("is-collapsed");
-            block.classList.toggle("is-collapsed", nextCollapsed);
-            setNailAutoPinOverlookCollapsed(nextCollapsed);
-          });
+        const listEl =
+          root || document.getElementById("nailNoticeList");
+        if (!listEl || listEl.__overlookToggleBound) return;
+        listEl.__overlookToggleBound = true;
+        listEl.addEventListener("click", (event) => {
+          const head = event.target.closest("[data-autopin-overlook-toggle]");
+          if (!head) return;
+          // 多选 / 全选 / 移出 / 取消：不触发折叠。
+          if (
+            event.target.closest(
+              "button, input, .nail-auto-pin-overlook-actions",
+            )
+          ) {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          const block =
+            head.closest("[data-autopin-overlook-block]") ||
+            head.closest(".nail-auto-pin-overlook-tbody");
+          if (!block) return;
+          const nextCollapsed = !block.classList.contains("is-collapsed");
+          block.classList.toggle("is-collapsed", nextCollapsed);
+          setNailAutoPinOverlookCollapsed(nextCollapsed);
         });
       }
 
@@ -17892,9 +17916,13 @@
                   .trim()
                   .toUpperCase();
         if (!key) return false;
-        const canvas = document.querySelector(
-          `#nailAutoPinList canvas[data-autopin-chart="${key}"]`,
-        );
+        const canvas =
+          document.querySelector(
+            `#nailAutoPinList canvas[data-autopin-chart="${key}"]`,
+          ) ||
+          document.querySelector(
+            `#nailNoticeList canvas[data-autopin-chart="${key}"]`,
+          );
         if (!canvas) return false;
         const card = canvas.closest("[data-autopin-card]");
         canvas.classList.add("is-loading");
@@ -17945,9 +17973,13 @@
       /** 给「近 8 小时」卡片补 K 线与实时价；弹层关闭或重渲时自动作废。 */
       async function paintNailAutoPinCharts() {
         const list = document.getElementById("nailAutoPinList");
-        if (!list) return;
+        const overlookWrap = document.getElementById("nailNoticeList");
+        if (!list && !overlookWrap) return;
         const canvases = [
-          ...list.querySelectorAll("canvas[data-autopin-chart]"),
+          ...(list ? list.querySelectorAll("canvas[data-autopin-chart]") : []),
+          ...(overlookWrap
+            ? overlookWrap.querySelectorAll("canvas[data-autopin-chart]")
+            : []),
         ];
         if (!canvases.length) return;
         const token = ++nailAutoPinPaintToken;
@@ -18015,9 +18047,14 @@
           canvases.length > 40
         ) {
           const scrollRoot =
-            (list.classList.contains("is-list-view") &&
+            (list &&
+              list.classList.contains("is-list-view") &&
               list.querySelector(".nail-auto-pin-table-wrap")) ||
-            list;
+            list ||
+            (overlookWrap &&
+              overlookWrap.querySelector(".nail-auto-pin-table-wrap")) ||
+            overlookWrap ||
+            null;
           const io = new IntersectionObserver(
             (observed) => {
               observed.forEach((entry) => {
@@ -33068,7 +33105,7 @@
         } else if (key && scope === "overlook") {
           document
             .querySelectorAll(
-              `#nailAutoPinList [data-autopin-overlook][data-autopin-card="${key}"]`,
+              `#nailNoticeList [data-autopin-overlook][data-autopin-card="${key}"]`,
             )
             .forEach((card) => card.classList.add("is-focus"));
         } else if (key && scope === "autopin") {
@@ -33408,7 +33445,7 @@
         if (focusActionScope === "overlook") {
           return (
             document.querySelector(
-              `#nailAutoPinList [data-autopin-overlook][data-autopin-card="${key}"]`,
+              `#nailNoticeList [data-autopin-overlook][data-autopin-card="${key}"]`,
             ) || null
           );
         }
@@ -34746,12 +34783,14 @@
             setFocusActionSymbol(null);
           }
           listEl.innerHTML =
+            nailOverlookHtml ||
             '<div class="nail-notice-empty">暂无命中与价格提醒</div>';
           syncNailNoticeSelectUi();
           restoreNailNoticeScroll(listEl, scrollSnap);
           return;
         }
         const parts = [];
+        if (nailOverlookHtml) parts.push(nailOverlookHtml);
         if (pullbackFocusRows.length) {
           const pbList = nailNoticeViewMode === "list";
           const pbOpen = isNoticeGroupOpen("pullback-focus", "双命中");
@@ -38214,6 +38253,10 @@
               jumpSymbol ? { jumpSymbol } : undefined,
             );
           }
+          // 俯瞰置顶块已迁到通知分栏：这里先算其 HTML，再重渲通知列表并补画 K 线。
+          renderNailAutoPinList();
+          renderNailNoticeList();
+          void paintNailAutoPinCharts();
         } else if (next === "autopin") {
           await setNailAutoPinPopoverOpen(true);
         } else if (next === "radar") {
@@ -38310,16 +38353,21 @@
             if (key && overlookBar) overlookBar.dataset.digestSymbol = key;
             const popover = document.getElementById("nailAutoPinPopover");
             const alreadyOpen =
-              nailSegment === "autopin" && popover && !popover.hidden;
+              nailSegment === "notice";
             const jumpToTarget = () => {
               const find = () => {
                 if (key) {
-                  return document.querySelector(
-                    `#nailAutoPinList [data-autopin-card="${key}"]`,
+                  return (
+                    document.querySelector(
+                      `#nailAutoPinList [data-autopin-card="${key}"]`,
+                    ) ||
+                    document.querySelector(
+                      `#nailNoticeList [data-autopin-card="${key}"]`,
+                    )
                   );
                 }
                 return document.querySelector(
-                  "#nailAutoPinOverlookSection, #nailAutoPinList [data-autopin-overlook]",
+                  "#nailAutoPinOverlookSection, #nailNoticeList [data-autopin-overlook]",
                 );
               };
               const run = () => {
@@ -38345,11 +38393,10 @@
               jumpToTarget();
               return;
             }
-            void setNailSegment("autopin").then(() => {
-              // 打开流程里 setNailAutoPinPopoverOpen 已 render/paint；
-              // 这里若俯瞰区还没挂上（竞态），再补一帧渲染。
+            void setNailSegment("notice").then(() => {
+              // 打开流程里已 render/paint；这里若俯瞰区还没挂上（竞态），再补一帧渲染。
               if (
-                nailSegment === "autopin" &&
+                nailSegment === "notice" &&
                 nextFocusKeys.size &&
                 !document.getElementById("nailAutoPinOverlookSection")
               ) {
@@ -39213,12 +39260,13 @@
       }
 
       function syncNailRisingFilterUi() {
-        const sw = document.getElementById("nailRisingFilter");
-        if (!sw) return;
-        sw.setAttribute("aria-checked", nailRisingFilterOn ? "true" : "false");
-        sw.title = nailRisingFilterOn
-          ? "只显示当前窗口上涨（置顶 / 通知 / 自动盯；持有始终显示）"
-          : "显示全部（置顶 / 通知 / 自动盯）";
+        const switches = document.querySelectorAll(".nail-rising-switch");
+        switches.forEach((sw) => {
+          sw.setAttribute("aria-checked", nailRisingFilterOn ? "true" : "false");
+          sw.title = nailRisingFilterOn
+            ? "只显示当前窗口上涨（置顶 / 通知 / 自动盯；持有始终显示）"
+            : "显示全部（置顶 / 通知 / 自动盯）";
+        });
       }
 
       function syncNailSelectUi() {
@@ -42450,53 +42498,23 @@
             .trim()
             .toUpperCase();
         const hideTip = () => {
-          const hit = canvas.__flatGainHit;
-          if (hit) hit.hoverIndex = -1;
+          const h = canvas.__flatGainHit;
+          if (!h) return;
+          h.hoverIndex = -1;
+          h.pinnedIndex = -1;
           const tip =
             canvas.parentElement &&
             canvas.parentElement.querySelector(".nail-flat-gain-tip");
           if (tip) tip.classList.remove("is-on");
-          if (hit && hit.entry) {
-            drawFlatObserveGainChart(canvas, hit.entry, flatGainSymbol(), -1);
+          if (h.entry) {
+            drawFlatObserveGainChart(canvas, h.entry, flatGainSymbol(), -1);
           }
         };
-        canvas.addEventListener("pointerleave", hideTip);
-        canvas.addEventListener("pointermove", (event) => {
-          const hit = canvas.__flatGainHit;
-          if (!hit || !hit.points || !hit.points.length) {
-            hideTip();
-            return;
-          }
-          const rect = canvas.getBoundingClientRect();
-          const cssX = event.clientX - rect.left;
-          let best = 0;
-          let bestDist = Infinity;
-          hit.points.forEach((pt, i) => {
-            const d = Math.abs(pt.cssX - cssX);
-            if (d < bestDist) {
-              bestDist = d;
-              best = i;
-            }
-          });
-          // 点太稀时仍按最近 x；过远则不提示
-          if (bestDist > Math.max(28, rect.width / Math.max(2, hit.points.length))) {
-            hideTip();
-            return;
-          }
-          const pt = hit.points[best];
-          if (!pt) {
-            hideTip();
-            return;
-          }
-          if (hit.hoverIndex !== best) {
-            hit.hoverIndex = best;
-            drawFlatObserveGainChart(
-              canvas,
-              hit.entry,
-              flatGainSymbol(),
-              best,
-            );
-          }
+        const showTip = (h, best) => {
+          h.hoverIndex = best;
+          drawFlatObserveGainChart(canvas, h.entry, flatGainSymbol(), best);
+          const pt = h.points[best];
+          if (!pt) return;
           const tip = ensureFlatObserveGainTip(canvas.parentElement);
           if (!tip) return;
           const timeTxt = formatFlatObserveSampleTime(pt.at);
@@ -42511,6 +42529,7 @@
           else if (timeTxt) parts.push(timeTxt);
           if (priceTxt) parts.push(priceTxt);
           tip.textContent = parts.join(" · ");
+          const rect = canvas.getBoundingClientRect();
           const tipW = tip.offsetWidth || 48;
           const left = Math.min(
             Math.max(tipW / 2 + 2, pt.cssX),
@@ -42523,6 +42542,34 @@
             ? "translate(-50%, 8px)"
             : "translate(-50%, calc(-100% - 6px))";
           tip.classList.add("is-on");
+        };
+        // 点击切换：点某个点常显提示，再点同一点关闭；点其它点则切到该点。
+        canvas.addEventListener("click", (event) => {
+          const h = canvas.__flatGainHit;
+          if (!h || !h.points || !h.points.length) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const rect = canvas.getBoundingClientRect();
+          const cssX = event.clientX - rect.left;
+          let best = 0;
+          let bestDist = Infinity;
+          h.points.forEach((pt, i) => {
+            const d = Math.abs(pt.cssX - cssX);
+            if (d < bestDist) {
+              bestDist = d;
+              best = i;
+            }
+          });
+          if (bestDist > Math.max(28, rect.width / Math.max(2, h.points.length))) {
+            hideTip();
+            return;
+          }
+          if (h.pinnedIndex === best) {
+            hideTip();
+            return;
+          }
+          h.pinnedIndex = best;
+          showTip(h, best);
         });
       }
 
@@ -42608,18 +42655,22 @@
             flatObserveState.entries[key];
           const liveGain = flatObserveLiveGain(entry, key);
           const paintSig = flatObservePaintSignature(entry, liveGain);
+          const h0 = canvas.__flatGainHit;
+          const pinned =
+            h0 &&
+            Number.isFinite(h0.pinnedIndex) &&
+            h0.pinnedIndex >= 0;
           const hovering =
-            canvas.__flatGainHit &&
-            Number.isFinite(canvas.__flatGainHit.hoverIndex) &&
-            canvas.__flatGainHit.hoverIndex >= 0;
-          // 无数据变化且未在悬停：跳过 canvas 重绘，减少 5s/8s 闪一下
-          if (!force && !hovering && canvas.__flatGainPaintSig === paintSig) {
+            h0 && Number.isFinite(h0.hoverIndex) && h0.hoverIndex >= 0;
+          // 无数据变化且未固定/悬停：跳过 canvas 重绘，减少 5s/8s 闪一下
+          if (!force && !hovering && !pinned && canvas.__flatGainPaintSig === paintSig) {
             return;
           }
           canvas.__flatGainPaintSig = paintSig;
           bindFlatObserveGainHover(canvas);
-          drawFlatObserveGainChart(canvas, entry, key, hovering ? undefined : -1);
-          if (!hovering) {
+          if (pinned) h0.hoverIndex = h0.pinnedIndex;
+          drawFlatObserveGainChart(canvas, entry, key, hovering || pinned ? undefined : -1);
+          if (!hovering && !pinned) {
             const tip =
               canvas.parentElement &&
               canvas.parentElement.querySelector(".nail-flat-gain-tip");
@@ -42681,7 +42732,12 @@
           ctx.moveTo(padX, h / 2);
           ctx.lineTo(w - padX, h / 2);
           ctx.stroke();
-          canvas.__flatGainHit = { entry, points: [], hoverIndex: -1 };
+          canvas.__flatGainHit = {
+            entry,
+            points: [],
+            hoverIndex: -1,
+            pinnedIndex: -1,
+          };
           return;
         }
         let minG = 0;
@@ -42803,10 +42859,18 @@
             cssY: y / dpr,
           };
         });
+        const prevPinned =
+          canvas.__flatGainHit &&
+          Number.isFinite(canvas.__flatGainHit.pinnedIndex) &&
+          canvas.__flatGainHit.pinnedIndex >= 0 &&
+          canvas.__flatGainHit.pinnedIndex < points.length
+            ? canvas.__flatGainHit.pinnedIndex
+            : -1;
         canvas.__flatGainHit = {
           entry,
           points,
           hoverIndex: active,
+          pinnedIndex: prevPinned,
         };
       }
 
@@ -46066,13 +46130,12 @@
           if (btn) setNailViewMode("notice", btn.getAttribute("data-notice-view"));
         });
       }
-      const nailRisingFilter = document.getElementById("nailRisingFilter");
-      if (nailRisingFilter) {
+      document.querySelectorAll(".nail-rising-switch").forEach((sw) => {
         syncNailRisingFilterUi();
-        nailRisingFilter.addEventListener("click", () => {
+        sw.addEventListener("click", () => {
           setNailRisingFilter(!nailRisingFilterOn);
         });
-      }
+      });
       const nailShowBstockSwitch = document.getElementById(
         "nailShowBstockSwitch",
       );
@@ -46237,8 +46300,7 @@
           );
         });
       }
-      if (nailAutoPinList) {
-        nailAutoPinList.addEventListener("click", (event) => {
+      const handleNailAutoPinClick = (event) => {
           const overlookToggleBtn = event.target.closest(
             "[data-overlook-select-toggle]",
           );
@@ -46365,7 +46427,13 @@
           if (!button) return;
           void setNailAutoPinPopoverOpen(false);
           openNailDrawerAtSymbol(button.getAttribute("data-nail-auto-symbol"));
-        });
+      };
+      if (nailAutoPinList) {
+        nailAutoPinList.addEventListener("click", handleNailAutoPinClick);
+      }
+      const overlookWrapEl = document.getElementById("nailNoticeList");
+      if (overlookWrapEl) {
+        overlookWrapEl.addEventListener("click", handleNailAutoPinClick);
       }
       const nailRadarBtn = document.getElementById("nailRadarBtn");
       const nailRadarPopover = document.getElementById("nailRadarPopover");
