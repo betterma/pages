@@ -42526,6 +42526,19 @@
         });
       }
 
+      /** 末点涨幅：与云点统一用观察条目冻结的 note 水位做基准；条目缺 note 时回退便签水位。 */
+      function flatObserveLiveGain(entry, symbol) {
+        const key = String(symbol || "")
+          .trim()
+          .toUpperCase();
+        const spot = Number(marketMap[key] && marketMap[key].price);
+        const base = Number(entry && entry.note);
+        if (Number.isFinite(spot) && spot > 0 && Number.isFinite(base) && base > 0) {
+          return spot / base - 1;
+        }
+        return nailNoteGainPercent(key);
+      }
+
       /** 云端 15m 点 + 页面现价末点（不落盘），避免曲线文案/尖端落后实时签幅。 */
       function flatObserveDisplaySamples(entry, symbol) {
         const cloud =
@@ -42542,7 +42555,7 @@
         const key = String(symbol || "")
           .trim()
           .toUpperCase();
-        const liveGain = nailNoteGainPercent(key);
+        const liveGain = flatObserveLiveGain(entry, key);
         if (!Number.isFinite(liveGain)) return cloud;
         const spot = Number(marketMap[key] && marketMap[key].price);
         const live = {
@@ -42593,7 +42606,7 @@
             flatObserveState &&
             flatObserveState.entries &&
             flatObserveState.entries[key];
-          const liveGain = nailNoteGainPercent(key);
+          const liveGain = flatObserveLiveGain(entry, key);
           const paintSig = flatObservePaintSignature(entry, liveGain);
           const hovering =
             canvas.__flatGainHit &&
