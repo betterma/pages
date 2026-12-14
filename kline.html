@@ -3255,6 +3255,17 @@
         padding-left: 8px;
         padding-right: 10px;
       }
+      .nail-auto-pin-table th:nth-child(4),
+      .nail-auto-pin-table td:nth-child(4) {
+        width: 34px;
+        min-width: 34px;
+        text-align: center;
+        padding-left: 2px;
+        padding-right: 8px;
+      }
+      .nail-auto-pin-ops {
+        white-space: nowrap;
+      }
       .nail-auto-pin-table .nail-auto-pin-kline {
         width: 168px;
         height: 62px;
@@ -17652,6 +17663,7 @@
           newTag,
           overPctText,
           pinBtn,
+          `<button type="button" class="nail-zoom" data-kline-zoom="${escapeHtml(key)}" title="放大 K 线" aria-label="放大 K 线">${KLINE_ZOOM_ICON_SVG}</button>`,
           `<span class="nail-auto-pin-card-time">${escapeHtml(formatActionLogTime(at))}</span>`,
           `</div>`,
           `<div class="nail-auto-pin-card-prices">`,
@@ -17712,6 +17724,7 @@
           `<td>${check}<button type="button" class="nail-auto-pin-card-name" data-nail-auto-symbol="${escapeHtml(key)}">${label}</button>${newTag}${meta}</td>`,
           `<td><canvas class="nail-auto-pin-kline is-loading" data-kline="${escapeHtml(key)}" data-autopin-chart="${escapeHtml(key)}"></canvas></td>`,
           `<td class="${chCls}">${escapeHtml(formatPercent(change24h))}</td>`,
+          `<td class="nail-auto-pin-ops"><button type="button" class="nail-zoom" data-kline-zoom="${escapeHtml(key)}" title="放大 K 线" aria-label="放大 K 线">${KLINE_ZOOM_ICON_SVG}</button></td>`,
           `</tr>`,
         ].join("");
       }
@@ -17820,9 +17833,9 @@
             overlookHtml = [
               `<div class="nail-auto-pin-table-wrap">`,
               `<table class="nail-auto-pin-table">`,
-              `<thead><tr><th>币</th><th>K线</th><th>24h</th></tr></thead>`,
+              `<thead><tr><th>币</th><th>K线</th><th>24h</th><th>操作</th></tr></thead>`,
               `<tbody class="nail-auto-pin-overlook-tbody${nailAutoPinOverlookCollapsed ? " is-collapsed" : ""}" data-autopin-overlook-block>`,
-              `<tr class="nail-auto-pin-sep is-overlook is-group-toggle" id="nailAutoPinOverlookSection" data-autopin-overlook-toggle title="点击展开/收起"><td colspan="3"><span class="nail-auto-pin-sep-inner">${overlookSectionHeadHtml(overlookFocusRows.length)}</span></td></tr>`,
+              `<tr class="nail-auto-pin-sep is-overlook is-group-toggle" id="nailAutoPinOverlookSection" data-autopin-overlook-toggle title="点击展开/收起"><td colspan="4"><span class="nail-auto-pin-sep-inner">${overlookSectionHeadHtml(overlookFocusRows.length)}</span></td></tr>`,
               overlookRows,
               `</tbody>`,
               `</table>`,
@@ -17846,13 +17859,13 @@
           const restRows = [];
           if (cards.length) {
             restRows.push(
-              `<tr class="nail-auto-pin-sep"><td colspan="3">近 8 小时 · ${cards.length} 个币</td></tr>`,
+              `<tr class="nail-auto-pin-sep"><td colspan="4">近 8 小时 · ${cards.length} 个币</td></tr>`,
             );
             cards.forEach((row) => restRows.push(buildItem(row.symbol, row.at)));
           }
           if (olderCards.length) {
             restRows.push(
-              `<tr class="nail-auto-pin-sep"><td colspan="3">更早（近 3 天）· ${olderCards.length} 个币</td></tr>`,
+              `<tr class="nail-auto-pin-sep"><td colspan="4">更早（近 3 天）· ${olderCards.length} 个币</td></tr>`,
             );
             olderCards.forEach((row) => {
               restRows.push(buildItem(row.symbol, row.at, row.count));
@@ -17871,7 +17884,7 @@
             list.innerHTML = [
               `<div class="nail-auto-pin-table-wrap">`,
               `<table class="nail-auto-pin-table">`,
-              `<thead><tr><th>币</th><th>K线</th><th>24h</th></tr></thead>`,
+              `<thead><tr><th>币</th><th>K线</th><th>24h</th><th>操作</th></tr></thead>`,
               `<tbody>${restRows.join("")}</tbody>`,
               `</table>`,
               more,
@@ -33300,6 +33313,12 @@
           ) ||
           document.querySelector(
             `#nailList .nail-prow-tbody[data-nail-symbol="${esc}"]`,
+          ) ||
+          document.querySelector(
+            `#nailAutoPinList [data-autopin-card="${esc}"]`,
+          ) ||
+          document.querySelector(
+            `#nailNoticeList [data-autopin-overlook][data-autopin-card="${esc}"]`,
           );
         if (!anchor) return;
         const rect = anchor.getBoundingClientRect();
@@ -33330,7 +33349,11 @@
         const mask = document.getElementById("nailRowFloatMask");
         const menu = document.getElementById("nailRowFloatMenu");
         if (!mask || !menu || !key) return;
-        if (nailSegment !== "pinned" || !isNailDrawerOpen() || pinSelectMode) {
+        if (
+          (nailSegment !== "pinned" && nailSegment !== "autopin") ||
+          !isNailDrawerOpen() ||
+          pinSelectMode
+        ) {
           closeNailRowFloatMenu();
           return;
         }
@@ -46389,7 +46412,117 @@
           );
         });
       }
+      // 自动盯手势：单击高亮 / 双击刷新 / 长按唤起买入浮层（对齐置顶分栏）。
+      const AP_DOUBLE_TAP_MS = 300;
+      const AP_LONG_PRESS_MS = 450;
+      let apLastTapKey = "";
+      let apLastTapAt = 0;
+      let apLongPressTimer = 0;
+      let apLongPressKey = "";
+      let apLongPressFired = false;
+      let apStartX = 0;
+      let apStartY = 0;
+      let apMoved = false;
+      const apClearLongPress = () => {
+        if (apLongPressTimer) {
+          window.clearTimeout(apLongPressTimer);
+          apLongPressTimer = 0;
+        }
+        apLongPressKey = "";
+      };
+      const apCardHit = (event) => {
+        const card = event.target.closest("[data-autopin-card]");
+        if (!card) return null;
+        const key = String(card.getAttribute("data-autopin-card") || "")
+          .trim()
+          .toUpperCase();
+        return key ? { card, key } : null;
+      };
+      const bindAutoPinGesture = (root) => {
+        if (!root || root.__apGestureBound) return;
+        root.__apGestureBound = true;
+        root.addEventListener(
+          "pointerdown",
+          (event) => {
+            if (event.pointerType === "mouse" && event.button !== 0) return;
+            if (
+              event.target.closest(
+                "button, a, input, label, .nail-row-float-menu",
+              )
+            ) {
+              apClearLongPress();
+              return;
+            }
+            const hit = apCardHit(event);
+            if (!hit) {
+              apClearLongPress();
+              return;
+            }
+            apStartX = event.clientX;
+            apStartY = event.clientY;
+            apMoved = false;
+            apLongPressFired = false;
+            apClearLongPress();
+            apLongPressKey = hit.key;
+            apLongPressTimer = window.setTimeout(() => {
+              apLongPressTimer = 0;
+              if (apMoved || apLongPressKey !== hit.key) return;
+              apLongPressFired = true;
+              apLastTapAt = 0;
+              setFocusActionSymbol(hit.key, "autopin");
+              openNailRowFloatMenu(hit.key);
+            }, AP_LONG_PRESS_MS);
+          },
+          { passive: true },
+        );
+        root.addEventListener(
+          "pointermove",
+          (event) => {
+            const dx = event.clientX - apStartX;
+            const dy = event.clientY - apStartY;
+            if (dx * dx + dy * dy > 64) {
+              apMoved = true;
+              apClearLongPress();
+            }
+          },
+          { passive: true },
+        );
+        const apEndPress = () => apClearLongPress();
+        root.addEventListener("pointerup", apEndPress);
+        root.addEventListener("pointercancel", apEndPress);
+        root.addEventListener("contextmenu", (event) => {
+          if (event.target.closest("[data-autopin-card]")) {
+            event.preventDefault();
+          }
+        });
+      };
       const handleNailAutoPinClick = (event) => {
+          // 长按已唤起浮层：吞掉紧随的 click，避免误触单击高亮。
+          if (apLongPressFired) {
+            apLongPressFired = false;
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
+          // 双击同一币：只刷新，不展开菜单。
+          const apHit = apCardHit(event);
+          if (apHit && !event.target.closest("[data-nail-auto-symbol]")) {
+            const now = Date.now();
+            const isDouble =
+              apHit.key === apLastTapKey && now - apLastTapAt <= AP_DOUBLE_TAP_MS;
+            if (isDouble) {
+              closeNailRowFloatMenu();
+              setFocusActionSymbol(apHit.key, "autopin");
+              void runFocusBarAction("refresh");
+              apLastTapKey = "";
+              apLastTapAt = 0;
+              event.preventDefault();
+              event.stopPropagation();
+              return;
+            }
+            apLastTapKey = apHit.key;
+            apLastTapAt = now;
+          }
           const overlookToggleBtn = event.target.closest(
             "[data-overlook-select-toggle]",
           );
@@ -46518,10 +46651,12 @@
           openNailDrawerAtSymbol(button.getAttribute("data-nail-auto-symbol"));
       };
       if (nailAutoPinList) {
+        bindAutoPinGesture(nailAutoPinList);
         nailAutoPinList.addEventListener("click", handleNailAutoPinClick);
       }
       const overlookWrapEl = document.getElementById("nailNoticeList");
       if (overlookWrapEl) {
+        bindAutoPinGesture(overlookWrapEl);
         overlookWrapEl.addEventListener("click", handleNailAutoPinClick);
       }
       const nailRadarBtn = document.getElementById("nailRadarBtn");
