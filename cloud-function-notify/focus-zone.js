@@ -33,6 +33,11 @@ const CONCURRENCY = Math.max(
   1,
   Number(process.env.FOCUS_ZONE_CONCURRENCY || 6),
 );
+// B 池回溯窗口：与前端自动盯 3 天口径一致；超窗的陈旧盯价不进重点区快照。
+const LOOKBACK_MS = Math.max(
+  0,
+  Number(process.env.FOCUS_ZONE_LOOKBACK_MS || 3 * 24 * 3600 * 1000),
+);
 const AUTO_PIN_SOURCES = new Set([
   'auto-rising',
   'auto-cloud',
@@ -153,6 +158,7 @@ async function runFocusZone(opts) {
     members: 0,
     aCount: 0,
     bCount: 0,
+    bStale: 0,
     newcomers: [],
     sent: 0,
     errors: [],
@@ -195,11 +201,22 @@ async function runFocusZone(opts) {
   const pinList = Array.isArray(options.pins) ? options.pins : [];
   const pinBySymbol = new Map();
   const autoPins = [];
+  let bStale = 0;
   pinList.forEach((pin) => {
     if (!pin || !pin.symbol) return;
     const symbol = normalizeSymbol(pin.symbol);
     if (!symbol) return;
     pinBySymbol.set(symbol, pin);
+    // 超 3 天回溯窗口的陈旧盯价不进重点区；缺时间戳的旧记录保留兜底。
+    const pinnedAt = Number(pin.pinnedAt || pin.at) || 0;
+    if (
+      LOOKBACK_MS > 0 &&
+      pinnedAt > 0 &&
+      now - pinnedAt > LOOKBACK_MS
+    ) {
+      bStale += 1;
+      return;
+    }
     if (AUTO_PIN_SOURCES.has(String(pin.source || ''))) autoPins.push(pin);
   });
 
@@ -326,6 +343,7 @@ async function runFocusZone(opts) {
   result.members = Object.keys(current).length;
   result.aCount = aSymbols.size;
   result.bCount = bRows.length;
+  result.bStale = bStale;
   result.newcomers = newcomers.slice();
 
   // 先落快照再推送，避免企微失败导致下一轮重复新进刷屏。
