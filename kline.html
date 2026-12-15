@@ -2211,6 +2211,70 @@
       .nail-switch[aria-checked="true"]::after {
         transform: translateX(18px);
       }
+      .nail-layout-section {
+        border-bottom: 0.5px solid var(--separator);
+      }
+      .nail-layout-head {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 10px 14px 2px;
+      }
+      .nail-layout-head span {
+        font-size: 13px;
+        font-weight: 650;
+        color: var(--label);
+      }
+      .nail-layout-head small {
+        font-size: 10px;
+        color: var(--secondary);
+      }
+      .nail-layout-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 8px 14px;
+      }
+      .nail-layout-label {
+        font-size: 13px;
+        font-weight: 650;
+        color: var(--label);
+      }
+      .nail-layout-ctl {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .nail-layout-arrow {
+        width: 28px;
+        height: 28px;
+        border: 1px solid var(--separator);
+        border-radius: 8px;
+        background: var(--fill);
+        color: var(--label);
+        font-size: 14px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+      }
+      .nail-layout-arrow:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      .nail-layout-ctl .nail-switch {
+        width: 40px;
+        height: 24px;
+      }
+      .nail-layout-ctl .nail-switch::after {
+        width: 18px;
+        height: 18px;
+      }
+      .nail-layout-ctl .nail-switch[aria-checked="true"]::after {
+        transform: translateX(16px);
+      }
       .nail-drawer {
         position: fixed;
         inset: 0;
@@ -11871,6 +11935,13 @@
                 </button>
               </div>
             </div>
+            <div class="nail-layout-section">
+              <div class="nail-layout-head">
+                <span>分栏显示与顺序</span>
+                <small>隐藏后顶部不显示；顺序按此处排列，跨设备同步</small>
+              </div>
+              <div id="nailLayoutSettings"></div>
+            </div>
             <div class="nail-auto-refresh-block">
               <div class="nail-rising-row">
                 <div class="nail-auto-refresh-label">
@@ -13475,11 +13546,24 @@
       const NAIL_SEGMENTS = ["pinned", "focus", "autopin", "notice", "radar"];
       const NAIL_SEG_LABELS = {
         pinned: "置顶",
-        focus: "重点观察",
-        notice: "通知",
+        focus: "重点",
         autopin: "自动盯",
+        notice: "通知",
         radar: "雷达",
       };
+      const NAIL_SEG_BADGE = {
+        focus: "nailSegFocusBadge",
+        autopin: "nailSegAutoPinBadge",
+        notice: "nailSegNoticeBadge",
+      };
+      // 分栏布局（显隐 + 顺序）：本地镜像 + GitHub 共享文件跨设备同步。
+      const NAIL_LAYOUT_LOCAL_KEY = "kline-nail-layout-v1";
+      const __initNailLayout = readLocalNailLayout();
+      let nailLayoutOrder = __initNailLayout ? __initNailLayout.order : NAIL_SEGMENTS.slice();
+      let nailLayoutHidden = new Set(__initNailLayout ? __initNailLayout.hidden : []);
+      let nailLayoutUpdatedAt = __initNailLayout ? __initNailLayout.updatedAt : 0;
+      let nailLayoutSaveTimer = 0;
+      let nailLayoutSaving = false;
       let nailSegment = "pinned";
       let nailSegmentsReady = false;
       /** 连续点分栏时作废过期的异步打开，避免内容错位。 */
@@ -26716,6 +26800,9 @@
           soft("rankPrefs", "排序偏好", async () => {
             await loadNotesRankPrefsShared();
           }),
+          soft("nailLayout", "分栏布局", async () => {
+            await loadNailLayoutCloud();
+          }),
           soft("focusPrefs", "重点区偏好", async () => {
             await loadFocusPrefsCloud();
           }),
@@ -37909,11 +37996,221 @@
         if (radarPanel && radar) radarPanel.appendChild(radar);
       }
 
+      // ---- 分栏布局（显隐 / 顺序）----
+      const NAIL_SEG_TITLES = {
+        pinned: "",
+        focus: "重点观察区（A 潜力 ∪ B 自动盯，新进优先）",
+        autopin: "自动盯记录（近 8h 带 K 线）",
+        notice: "天平·直拉命中（近 24h）",
+        radar: "冲榜雷达（24h 排名）",
+      };
+      function visibleSegmentOrder() {
+        const list = nailLayoutOrder.filter((id) => !nailLayoutHidden.has(id));
+        return list.length ? list : ["pinned"];
+      }
+      function readLocalNailLayout() {
+        try {
+          const raw = localStorage.getItem(NAIL_LAYOUT_LOCAL_KEY);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== "object") return null;
+          if (WatchFavorites && typeof WatchFavorites.normalizeNailLayout === "function") {
+            return WatchFavorites.normalizeNailLayout(parsed);
+          }
+          return { order: NAIL_SEGMENTS.slice(), hidden: [], updatedAt: 0 };
+        } catch (_) {
+          return null;
+        }
+      }
+      function persistNailLayoutLocal(order, hidden, updatedAt) {
+        try {
+          localStorage.setItem(
+            NAIL_LAYOUT_LOCAL_KEY,
+            JSON.stringify({ order, hidden: [...hidden], updatedAt }),
+          );
+        } catch (_) {
+          /* ignore */
+        }
+      }
+      function reconcileActiveSegment() {
+        const visible = visibleSegmentOrder();
+        if (!visible.includes(nailSegment)) {
+          nailSegment = visible[0];
+          return true;
+        }
+        return false;
+      }
+      function applyNailLayout(order, hidden, updatedAt, opts) {
+        const o = opts || {};
+        let norm;
+        if (WatchFavorites && typeof WatchFavorites.normalizeNailLayout === "function") {
+          norm = WatchFavorites.normalizeNailLayout({
+            order,
+            hidden: [...hidden],
+            updatedAt,
+          });
+        } else {
+          norm = { order: order.slice(), hidden: [...hidden], updatedAt: Number(updatedAt) || 0 };
+        }
+        const prevSegment = nailSegment;
+        nailLayoutOrder = norm.order;
+        nailLayoutHidden = new Set(norm.hidden);
+        nailLayoutUpdatedAt = Number(updatedAt) || norm.updatedAt || Date.now();
+        persistNailLayoutLocal(nailLayoutOrder, nailLayoutHidden, nailLayoutUpdatedAt);
+        const reconciled = reconcileActiveSegment();
+        renderNailSegmentTabs();
+        applyNailSegmentUi();
+        if (!o.skipSettings) renderNailLayoutSettings();
+        if (reconciled || nailSegment !== prevSegment) {
+          void setNailSegment(nailSegment, { force: true });
+        }
+        if (o.persist) persistNailLayoutCloud();
+      }
+      function renderNailSegmentTabs() {
+        const host = document.getElementById("nailSegments");
+        if (!host) return;
+        const html = nailLayoutOrder
+          .map((id) => {
+            if (nailLayoutHidden.has(id)) return "";
+            const label = NAIL_SEG_LABELS[id] || id;
+            const badgeId = NAIL_SEG_BADGE[id];
+            const badge = badgeId
+              ? `<span class="nail-seg-badge" id="${badgeId}" hidden></span>`
+              : "";
+            const title = NAIL_SEG_TITLES[id] || "";
+            return `<button type="button" class="nail-seg-tab" data-nail-seg="${id}" role="tab" aria-selected="false" title="${title}">${label}${badge}</button>`;
+          })
+          .join("");
+        host.innerHTML = html;
+        host.querySelectorAll("[data-nail-seg]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const seg = btn.getAttribute("data-nail-seg");
+            if (seg === nailSegment) return;
+            void setNailSegment(seg);
+          });
+        });
+      }
+      function persistNailLayoutCloud() {
+        if (
+          typeof WatchFavorites === "undefined" ||
+          !WatchFavorites.patchNailLayout
+        ) {
+          return;
+        }
+        if (nailLayoutSaveTimer) window.clearTimeout(nailLayoutSaveTimer);
+        nailLayoutSaveTimer = window.setTimeout(() => {
+          nailLayoutSaveTimer = 0;
+          void flushNailLayoutCloud();
+        }, 400);
+      }
+      async function flushNailLayoutCloud() {
+        if (nailLayoutSaving) return;
+        nailLayoutSaving = true;
+        try {
+          await WatchFavorites.patchNailLayout({
+            repo: CONFIG.GITHUB_REPO,
+            path: WatchFavorites.NAIL_LAYOUT_PATH || "watch-nail-layout.json",
+            message: `Nail layout ${nailLayoutOrder.join("/")} hidden=${[...nailLayoutHidden].join(",") || "-"}`,
+            mutate: () => ({
+              order: nailLayoutOrder,
+              hidden: [...nailLayoutHidden],
+              updatedAt: Date.now(),
+            }),
+          });
+        } catch (error) {
+          console.warn("persist nail layout failed", error);
+        } finally {
+          nailLayoutSaving = false;
+        }
+      }
+      async function loadNailLayoutCloud() {
+        const local = readLocalNailLayout();
+        if (local) {
+          applyNailLayout(local.order, local.hidden, local.updatedAt, {});
+        }
+        if (
+          typeof WatchFavorites === "undefined" ||
+          !WatchFavorites.loadNailLayoutRaw
+        ) {
+          return;
+        }
+        try {
+          const remote = await WatchFavorites.loadNailLayoutRaw({
+            repo: CONFIG.GITHUB_REPO,
+            path: WatchFavorites.NAIL_LAYOUT_PATH || "watch-nail-layout.json",
+          });
+          if (remote && remote.layout) {
+            const remoteAt = Number(remote.layout.updatedAt) || 0;
+            const localAt = Number(nailLayoutUpdatedAt) || 0;
+            if (remoteAt >= localAt) {
+              applyNailLayout(remote.layout.order, remote.layout.hidden, remoteAt, {});
+            } else if (localAt > remoteAt) {
+              persistNailLayoutCloud();
+            }
+          }
+        } catch (error) {
+          console.warn("load nail layout failed", error);
+        }
+      }
+
+      function renderNailLayoutSettings() {
+        const host = document.getElementById("nailLayoutSettings");
+        if (!host) return;
+        const rows = nailLayoutOrder
+          .map((id, idx) => {
+            const label = NAIL_SEG_LABELS[id] || id;
+            const hidden = nailLayoutHidden.has(id);
+            const upDisabled = idx === 0 ? "disabled" : "";
+            const downDisabled =
+              idx === nailLayoutOrder.length - 1 ? "disabled" : "";
+            return [
+              `<div class="nail-layout-row">`,
+              `<span class="nail-layout-label">${label}</span>`,
+              `<span class="nail-layout-ctl">`,
+              `<button type="button" class="nail-layout-arrow" data-layout-move="${id}" data-dir="-1" ${upDisabled} aria-label="上移 ${label}" title="上移">↑</button>`,
+              `<button type="button" class="nail-layout-arrow" data-layout-move="${id}" data-dir="1" ${downDisabled} aria-label="下移 ${label}" title="下移">↓</button>`,
+              `<button type="button" class="nail-switch" data-layout-toggle="${id}" role="switch" aria-checked="${!hidden}" aria-label="显示 ${label}"></button>`,
+              `</span>`,
+              `</div>`,
+            ].join("");
+          })
+          .join("");
+        host.innerHTML = rows;
+        host.querySelectorAll("[data-layout-move]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-layout-move");
+            const dir = Number(btn.getAttribute("data-dir"));
+            const order = nailLayoutOrder.slice();
+            const i = order.indexOf(id);
+            const j = i + dir;
+            if (i < 0 || j < 0 || j >= order.length) return;
+            [order[i], order[j]] = [order[j], order[i]];
+            applyNailLayout(order, [...nailLayoutHidden], Date.now(), {
+              persist: true,
+            });
+          });
+        });
+        host.querySelectorAll("[data-layout-toggle]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-layout-toggle");
+            const hidden = new Set(nailLayoutHidden);
+            if (hidden.has(id)) hidden.delete(id);
+            else hidden.add(id);
+            applyNailLayout([...nailLayoutOrder], hidden, Date.now(), {
+              persist: true,
+            });
+          });
+        });
+      }
+
       function applyNailSegmentUi() {
+        const visible = visibleSegmentOrder();
         document.querySelectorAll("[data-nail-seg]").forEach((btn) => {
-          const on = btn.getAttribute("data-nail-seg") === nailSegment;
+          const id = btn.getAttribute("data-nail-seg");
+          const on = id === nailSegment;
           btn.classList.toggle("is-active", on);
           btn.setAttribute("aria-selected", on ? "true" : "false");
+          btn.hidden = !visible.includes(id);
         });
         document.querySelectorAll("[data-nail-seg-panel]").forEach((panel) => {
           panel.hidden =
@@ -38857,25 +39154,20 @@
 
       /** 左右滑切分栏；越过两端不退出回行情（避免置顶右滑 / 雷达左滑误触）。 */
       function nailSwipeSegment(dir) {
-        const idx = NAIL_SEGMENTS.indexOf(nailSegment);
+        const visible = visibleSegmentOrder();
+        const idx = visible.indexOf(nailSegment);
         const next = idx + (dir > 0 ? 1 : -1);
-        if (next < 0 || next >= NAIL_SEGMENTS.length) {
+        if (next < 0 || next >= visible.length) {
           return false;
         }
-        void setNailSegment(NAIL_SEGMENTS[next]);
+        void setNailSegment(visible[next]);
         return true;
       }
 
       function bindNailSegments() {
         initNailSegments();
+        renderNailSegmentTabs();
         applyNailSegmentUi();
-        document.querySelectorAll("[data-nail-seg]").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            const seg = btn.getAttribute("data-nail-seg");
-            if (seg === nailSegment) return;
-            void setNailSegment(seg);
-          });
-        });
         const digestStack = document.getElementById("nailDigestStack");
         const digestLights = document.getElementById("nailDigestLights");
         // 红绿灯已挪到标题行，需单独绑定；摘要条仍在 stack 上。
@@ -39084,6 +39376,9 @@
         const next = !!open;
         pop.hidden = !next;
         if (btn) btn.setAttribute("aria-expanded", next ? "true" : "false");
+        if (next && typeof renderNailLayoutSettings === "function") {
+          renderNailLayoutSettings();
+        }
       }
 
       function nailJumpRevealKey() {

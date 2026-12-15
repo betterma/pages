@@ -2741,6 +2741,86 @@
     throw lastError || new Error("保存重点区偏好失败");
   }
 
+  // —— 钉子分栏布局（显隐 + 顺序），跨设备共享 ——
+  const NAIL_LAYOUT_PATH = "watch-nail-layout.json";
+  const NAIL_SEGMENT_IDS = ["pinned", "focus", "autopin", "notice", "radar"];
+
+  function normalizeNailLayout(raw) {
+    const d = { order: [], hidden: [], updatedAt: 0 };
+    if (!raw || typeof raw !== "object") {
+      d.order = NAIL_SEGMENT_IDS.slice();
+      return d;
+    }
+    const ids = new Set(NAIL_SEGMENT_IDS);
+    const order = Array.isArray(raw.order) ? raw.order : [];
+    const seen = new Set();
+    order.forEach((id) => {
+      const key = String(id || "").trim();
+      if (ids.has(key) && !seen.has(key)) {
+        seen.add(key);
+        d.order.push(key);
+      }
+    });
+    // 补齐缺失的分栏（按默认顺序追加）
+    NAIL_SEGMENT_IDS.forEach((id) => {
+      if (!seen.has(id)) d.order.push(id);
+    });
+    const hidden = Array.isArray(raw.hidden) ? raw.hidden : [];
+    const hiddenSet = new Set();
+    hidden.forEach((id) => {
+      const key = String(id || "").trim();
+      if (ids.has(key)) hiddenSet.add(key);
+    });
+    d.hidden = [...hiddenSet];
+    d.updatedAt = Number(raw.updatedAt) || 0;
+    return d;
+  }
+
+  async function loadNailLayoutRaw(options) {
+    const repo = (options && options.repo) || DEFAULT_REPO;
+    const path = (options && options.path) || NAIL_LAYOUT_PATH;
+    try {
+      const current = await fetchJsonFile({ repo, path, token: options && options.token });
+      if (current.data) {
+        return { layout: normalizeNailLayout(current.data), source: "api" };
+      }
+    } catch (error) {
+      console.warn("load nail layout via API failed", error);
+    }
+    return { layout: normalizeNailLayout(null), source: "default" };
+  }
+
+  async function patchNailLayout(options) {
+    const repo = (options && options.repo) || DEFAULT_REPO;
+    const path = (options && options.path) || NAIL_LAYOUT_PATH;
+    const maxAttempts = (options && options.maxAttempts) || 3;
+    let lastError = null;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        const current = await fetchJsonFile({ repo, path, token: options && options.token });
+        const base = normalizeNailLayout(current.data);
+        let next = base;
+        if (typeof options.mutate === "function") {
+          next = normalizeNailLayout(options.mutate({ ...base }) || base);
+        }
+        const nextData = { ...next, updatedAt: Date.now() };
+        await writeJsonFile({
+          repo,
+          path,
+          token: options && options.token,
+          data: nextData,
+          sha: current.sha,
+          message: options.message || "Update nail segment layout",
+        });
+        return { layout: nextData };
+      } catch (error) {
+        lastError = error;
+        if (error.code !== "conflict") throw error;
+      }
+    }
+    throw lastError || new Error("保存分栏布局失败");
+  }
+
   function normalizeHomePref(value) {
     return String(value || "").trim().toLowerCase() === "nails"
       ? "nails"
@@ -6606,6 +6686,11 @@
     normalizeFocusPrefs,
     loadFocusPrefsRaw,
     patchFocusPrefs,
+    NAIL_LAYOUT_PATH,
+    NAIL_SEGMENT_IDS,
+    normalizeNailLayout,
+    loadNailLayoutRaw,
+    patchNailLayout,
     NOTES_RANK_PREFS_PATH,
     NOTES_RANK_PREFS_DEFAULT,
     normalizeNotesRankPrefs,
