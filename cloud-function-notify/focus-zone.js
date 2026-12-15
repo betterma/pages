@@ -159,6 +159,7 @@ async function runFocusZone(opts) {
     aCount: 0,
     bCount: 0,
     bStale: 0,
+    bBstock: 0,
     newcomers: [],
     sent: 0,
     errors: [],
@@ -201,12 +202,19 @@ async function runFocusZone(opts) {
   const pinList = Array.isArray(options.pins) ? options.pins : [];
   const pinBySymbol = new Map();
   const autoPins = [];
+  const bstockSet = options.bstockSet instanceof Set ? options.bstockSet : null;
   let bStale = 0;
+  let bBstock = 0;
   pinList.forEach((pin) => {
     if (!pin || !pin.symbol) return;
     const symbol = normalizeSymbol(pin.symbol);
     if (!symbol) return;
     pinBySymbol.set(symbol, pin);
+    // bStock（代币化美股）服务端排除，与前端开关口径对齐。
+    if (bstockSet && bstockSet.has(symbol)) {
+      bBstock += 1;
+      return;
+    }
     // 超 3 天回溯窗口的陈旧盯价不进重点区；缺时间戳的旧记录保留兜底。
     const pinnedAt = Number(pin.pinnedAt || pin.at) || 0;
     if (
@@ -344,6 +352,7 @@ async function runFocusZone(opts) {
   result.aCount = aSymbols.size;
   result.bCount = bRows.length;
   result.bStale = bStale;
+  result.bBstock = bBstock;
   result.newcomers = newcomers.slice();
 
   // 先落快照再推送，避免企微失败导致下一轮重复新进刷屏。

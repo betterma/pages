@@ -153,13 +153,19 @@ async function fetchBinanceUsdtTradingMeta() {
       }
       const data = JSON.parse(response.text());
       const trading = new Set();
+      const bstock = new Set();
       (data.symbols || []).forEach((row) => {
         if (!row || row.status !== 'TRADING' || row.quoteAsset !== 'USDT') return;
         const symbol = String(row.symbol || '').toUpperCase();
         if (!symbol) return;
         trading.add(symbol);
+        // bStock（代币化美股）：permissionSets 含 TRD_GRP_261，与前端口径一致。
+        const sets = Array.isArray(row.permissionSets) ? row.permissionSets : [];
+        if (sets.some((g) => Array.isArray(g) && g.includes('TRD_GRP_261'))) {
+          bstock.add(symbol);
+        }
       });
-      if (trading.size) return { trading };
+      if (trading.size) return { trading, bstock };
       lastError = new Error('Binance exchangeInfo empty USDT TRADING set');
     } catch (error) {
       lastError = error;

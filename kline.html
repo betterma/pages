@@ -5980,6 +5980,8 @@
         font-size: 10px;
       }
       .nail-focus-table thead th:nth-child(3) { text-align: right; }
+      .nail-focus-table thead th:nth-child(4) { text-align: right; }
+      .nail-focus-ops-th { width: 44px; }
       /* 第一次进通知的卡（区别于被新命中顶上来的）：淡绿底 + 绿边。 */
       .nail-notice-card.is-first {
         background: color-mix(
@@ -6736,6 +6738,12 @@
         }
       }
       .nail-name.is-refresh-flash {
+        border-radius: 4px;
+        animation:
+          nail-name-refresh-flash 0.85s ease-in-out 1,
+          nail-name-refresh-shake 0.62s cubic-bezier(0.36, 0.07, 0.19, 0.97) 1;
+      }
+      .nail-focus-name.is-refresh-flash {
         border-radius: 4px;
         animation:
           nail-name-refresh-flash 0.85s ease-in-out 1,
@@ -17895,6 +17903,15 @@
         return `<div class="nail-info-grid auto-pin-info"><div class="nail-info-left">${rows}</div></div>`;
       }
 
+      /** 双击币名：闪动 + 原地轻抖一下（复用刷新动效）。 */
+      function flashFocusName(btn) {
+        if (!btn) return;
+        btn.classList.remove("is-refresh-flash");
+        void btn.offsetWidth;
+        btn.classList.add("is-refresh-flash");
+        window.setTimeout(() => btn.classList.remove("is-refresh-flash"), 900);
+      }
+
       /** 行情刷新后，就地更新自动盯卡片/行里的盯幅、签幅文字。可只刷单张卡片。 */
       function syncNailAutoPinInfo(rootScope) {
         const roots = rootScope
@@ -18104,7 +18121,7 @@
           return;
         }
         const parts = [
-          '<table class="nail-notice-table nail-focus-table"><thead><tr><th>币</th><th>K线</th><th>24h</th></tr></thead>',
+          '<table class="nail-notice-table nail-focus-table"><thead><tr><th>币</th><th>K线</th><th>24h</th><th class="nail-focus-ops-th">放大</th></tr></thead>',
         ];
         rows.forEach(({ symbol, row }) => {
           const label = symbol.replace(/USDT$/i, "");
@@ -18121,18 +18138,14 @@
                 ? "is-up"
                 : "is-down"
               : "";
-          const pinPrice = row.pinPrice;
           const badge = focusBadgesHtml(row.sources);
-          const pinText =
-            pinPrice != null && Number.isFinite(Number(pinPrice))
-              ? escapeHtml(formatPinPrice(Number(pinPrice)))
-              : "--";
+          const gainRows = autoPinGainRowsHtml(symbol);
           const timeText = focusTimeText(row.enteredAt);
           parts.push(
-            `<tbody class="nail-notice-tbody" data-autopin-card="${escapeHtml(symbol)}" data-focus-card="${escapeHtml(symbol)}">`,
-            `<tr class="nail-notice-card nail-notice-row">`,
+            `<tbody class="nail-notice-tbody">`,
+            `<tr class="nail-notice-card nail-notice-row" data-autopin-card="${escapeHtml(symbol)}" data-focus-card="${escapeHtml(symbol)}">`,
             `<td class="nail-notice-row-name">`,
-            `<button type="button" class="nail-notice-name" data-focus-jump="${escapeHtml(symbol)}">${escapeHtml(label)}</button>`,
+            `<button type="button" class="nail-notice-name nail-focus-name" data-focus-jump="${escapeHtml(symbol)}">${escapeHtml(label)}</button>`,
             timeText
               ? `<span class="nail-focus-time">${escapeHtml(timeText)}</span>`
               : "",
@@ -18141,21 +18154,26 @@
             `<canvas class="nail-auto-pin-kline is-loading" data-kline="${escapeHtml(symbol)}" data-autopin-chart="${escapeHtml(symbol)}" data-price-label="1"></canvas>`,
             `</td>`,
             `<td class="nail-notice-row-chg ${chCls}">${escapeHtml(Number.isFinite(change) ? formatPercent(change) : "--")}</td>`,
+            `<td class="nail-auto-pin-ops"><button type="button" class="nail-zoom" data-kline-zoom="${escapeHtml(symbol)}" title="放大 K 线" aria-label="放大 K 线">${KLINE_ZOOM_ICON_SVG}</button></td>`,
             `</tr>`,
-            `<tr class="nail-auto-pin-sub nail-focus-sub">`,
-            `<td></td>`,
-            `<td colspan="2"><div class="auto-pin-info nail-focus-info">${badge}<span class="nail-focus-pin">盯 <b>${pinText}</b></span><button type="button" class="nail-zoom" data-kline-zoom="${escapeHtml(symbol)}" title="放大 K 线" aria-label="放大 K 线">${KLINE_ZOOM_ICON_SVG}</button></div></td>`,
-            `</tr>`,
+            `<tr class="nail-auto-pin-sub nail-focus-sub"><td></td><td colspan="3"><div class="nail-info-grid auto-pin-info nail-focus-info"><div class="nail-info-left">${badge}${gainRows}</div></div></td></tr>`,
             `</tbody>`,
           );
         });
         parts.push("</table>");
         listEl.innerHTML = parts.join("");
         listEl.querySelectorAll("[data-focus-jump]").forEach((btn) => {
+          const sym = btn.getAttribute("data-focus-jump");
           btn.addEventListener("click", (event) => {
             event.preventDefault();
             event.stopPropagation();
-            jumpNailNoticeToSymbol(btn.getAttribute("data-focus-jump"));
+            jumpNailNoticeToSymbol(sym);
+          });
+          btn.addEventListener("dblclick", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            flashFocusName(btn);
+            void refreshNailAutoPinChart(sym);
           });
         });
         syncNailSegBadges();
@@ -33772,13 +33790,25 @@
             `#nailAutoPinList [data-autopin-card="${esc}"]`,
           ) ||
           document.querySelector(
-            `#nailFocusList [data-autopin-card="${esc}"]`,
+            `#nailFocusList [data-autopin-card="${esc}"], #nailFocusList [data-focus-card="${esc}"]`,
           ) ||
           document.querySelector(
             `#nailNoticeList [data-autopin-overlook][data-autopin-card="${esc}"]`,
           );
-        if (!anchor) return;
-        const rect = anchor.getBoundingClientRect();
+        let rect = anchor ? anchor.getBoundingClientRect() : null;
+        // 找不到锚点时兜底到长按按压点（再不行居中），避免菜单落回屏幕左上角。
+        if (!rect) {
+          const px =
+            typeof apStartX !== "undefined" && apStartX > 0 ? apStartX : 0;
+          const py =
+            typeof apStartY !== "undefined" && apStartY > 0 ? apStartY : 0;
+          rect = {
+            left: px || window.innerWidth / 2,
+            top: py || window.innerHeight / 2,
+            width: 0,
+            height: 0,
+          };
+        }
         const pad = 8;
         // 先放到视野内再量自身尺寸
         menu.style.left = "0px";

@@ -4,6 +4,7 @@ const {
   loadJson,
   saveJson,
   fetchBinanceTickers,
+  fetchBinanceUsdtTradingMeta,
   sendWecomText,
   sendWecomImage,
   sendPushPlus,
@@ -281,6 +282,11 @@ const CONFIG = {
   NOTIFY_DEBOUNCE_MS: Number(process.env.NOTIFY_DEBOUNCE_MS || 90 * 1000),
   // Parallel symbol fetches for 5m/15m momentum (each symbol = 2 kline calls).
   MOMENTUM_CONCURRENCY: Number(process.env.MOMENTUM_CONCURRENCY || 5),
+  // 盯价回溯窗口：超 3 天的陈旧盯价不进热度信号/重点区，与前端口径一致。
+  PIN_LOOKBACK_MS: Math.max(
+    0,
+    Number(process.env.PIN_LOOKBACK_MS || 3 * 24 * 3600 * 1000),
+  ),
   PUSHPLUS_TOKEN: String(process.env.PUSHPLUS_TOKEN || '').trim(),
   // 新自动盯默认不再推送；天平命中才发企微（见 balance-alert）。
   AUTO_PIN_PUSHPLUS:
@@ -1953,6 +1959,14 @@ async function main(event, context) {
   ];
   const tickers = await fetchBinanceTickers(symbols);
 
+  // exchangeInfo 权限组：bStock（代币化美股）服务端排除，拉取失败退回空集（不阻断主流程）。
+  const marketMeta = await fetchBinanceUsdtTradingMeta().catch(() => ({
+    trading: new Set(),
+    bstock: new Set(),
+  }));
+  const bstockSet =
+    marketMeta.bstock instanceof Set ? marketMeta.bstock : new Set();
+
   const sent = [];
   const sendErrors = [];
 
@@ -2012,6 +2026,19 @@ async function main(event, context) {
   }
 
   let pinRows = listPinCandidateRows(pins, tickers);
+  // 服务端对齐前端：剔除 bStock（代币化美股）与超 3 天的陈旧盯价，不进报告/热度信号。
+  pinRows = pinRows.filter((row) => {
+    if (bstockSet.has(row.symbol)) return false;
+    const pinnedAt = Number(row.pinnedAt) || 0;
+    if (
+      CONFIG.PIN_LOOKBACK_MS > 0 &&
+      pinnedAt > 0 &&
+      now - pinnedAt > CONFIG.PIN_LOOKBACK_MS
+    ) {
+      return false;
+    }
+    return true;
+  });
   if (pinRows.length) {
     await attachPinWindowGain(pinRows);
     pinRows = filterPinWindowUp(pinRows);
@@ -2086,6 +2113,7 @@ async function main(event, context) {
       pins,
       loadJson,
       saveJson,
+      bstockSet,
       webhook: CONFIG.WECOM_WEBHOOK_PINS || CONFIG.WECOM_WEBHOOK_POSITIONS,
     });
     if (Array.isArray(focusZone.newcomers) && focusZone.newcomers.length) {
