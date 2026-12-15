@@ -2266,6 +2266,7 @@ async function main(event, context) {
       balanceAlert,
       overlookDetect,
       staleNailPrune: staleNailPruneSummary,
+      focusZone,
       sendErrors,
     }),
   );
@@ -2290,6 +2291,7 @@ async function main(event, context) {
     pullbackVolume,
     overlookDetect,
     staleNailPrune: staleNailPruneSummary,
+    focusZone,
     sendErrors,
   };
 }
