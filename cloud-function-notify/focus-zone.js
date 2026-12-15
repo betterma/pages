@@ -185,6 +185,8 @@ async function runFocusZone(opts) {
   const oldMembers = normalizeMembers(zoneFile && zoneFile.data);
 
   // —— A：平简池内 potential 标签 ——
+  const bstockSet =
+    options.bstockSet instanceof Set ? options.bstockSet : null;
   const aSymbols = new Set();
   const insights =
     flatFile && flatFile.data && flatFile.data.insights;
@@ -195,14 +197,16 @@ async function runFocusZone(opts) {
   Object.keys(bySymbol).forEach((key) => {
     const row = bySymbol[key];
     const symbol = normalizeSymbol((row && row.symbol) || key);
-    if (symbol && row && row.tag === 'potential') aSymbols.add(symbol);
+    if (!symbol || !row || row.tag !== 'potential') return;
+    // bStock（代币化美股）服务端排除，与 B 池口径一致，避免 A 潜力池漏网。
+    if (bstockSet && bstockSet.has(symbol)) return;
+    aSymbols.add(symbol);
   });
 
   // —— B：自动盯来源池，按偏好开关筛选 ——
   const pinList = Array.isArray(options.pins) ? options.pins : [];
   const pinBySymbol = new Map();
   const autoPins = [];
-  const bstockSet = options.bstockSet instanceof Set ? options.bstockSet : null;
   let bStale = 0;
   let bBstock = 0;
   pinList.forEach((pin) => {
