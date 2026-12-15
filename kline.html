@@ -17996,6 +17996,17 @@
         window.setTimeout(() => btn.classList.remove("is-refresh-flash"), 900);
       }
 
+      /** 按币名在重点分栏里找回刚刷新的那一行并闪动（重绘后兜底重闪）。 */
+      function flashFocusNameByKey(symbol) {
+        const key = String(symbol || "").trim().toUpperCase();
+        if (!key) return;
+        const esc = CSS.escape ? CSS.escape(key) : key;
+        const btn =
+          document.querySelector(`#nailFocusList [data-focus-card="${esc}"] .nail-focus-name`) ||
+          document.querySelector(`#nailFocusList [data-focus-jump="${esc}"]`);
+        flashFocusName(btn);
+      }
+
       /** 行情刷新后，就地更新自动盯卡片/行里的盯幅、签幅文字。可只刷单张卡片。 */
       function syncNailAutoPinInfo(rootScope) {
         const roots = rootScope
@@ -18255,7 +18266,10 @@
             event.preventDefault();
             event.stopPropagation();
             flashFocusName(btn);
-            void refreshNailAutoPinChart(sym);
+            void (async () => {
+              await refreshNailAutoPinChart(sym);
+              flashFocusNameByKey(sym);
+            })();
           });
         });
         syncNailSegBadges();
@@ -47374,6 +47388,10 @@
                   showToast("自动盯列表找不到这张 K 线");
                   return;
                 }
+                const focusName =
+                  apHit.card && apHit.card.querySelector(".nail-focus-name");
+                if (focusName) flashFocusName(focusName);
+                flashFocusNameByKey(dblKey);
                 const px = Number(marketMap[dblKey] && marketMap[dblKey].price);
                 showToast(
                   Number.isFinite(px) && px > 0
