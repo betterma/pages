@@ -5937,6 +5937,43 @@
       .nail-notice-row-chg.is-up { color: var(--up); }
       .nail-notice-row-chg.is-down { color: var(--down); }
       .nail-notice-sub td { padding-top: 0; padding-bottom: 5px; }
+      /* 重点观察区分栏：对齐通知表样式，A/B 徽章 + 盯价列。 */
+      .nail-focus-wrap {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+      }
+      .nail-focus-table .nail-auto-pin-kline {
+        width: 168px;
+        height: 62px;
+      }
+      .nail-focus-kind { white-space: nowrap; }
+      .nail-focus-tag {
+        display: inline-block;
+        font-size: 10px;
+        padding: 1px 6px;
+        border-radius: 999px;
+        margin-right: 3px;
+      }
+      .nail-focus-tag.is-a {
+        color: var(--warn);
+        background: color-mix(in srgb, var(--warn) 14%, transparent);
+      }
+      .nail-focus-tag.is-b {
+        color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 14%, transparent);
+      }
+      .nail-focus-time {
+        color: var(--secondary);
+        font-size: 10.5px;
+        margin-left: 6px;
+      }
+      .nail-focus-pin {
+        color: var(--secondary);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .nail-focus-table thead th:nth-child(4) { text-align: right; }
       /* 第一次进通知的卡（区别于被新命中顶上来的）：淡绿底 + 绿边。 */
       .nail-notice-card.is-first {
         background: color-mix(
@@ -11921,6 +11958,20 @@
           <button
             type="button"
             class="nail-seg-tab"
+            data-nail-seg="focus"
+            role="tab"
+            aria-selected="false"
+            title="重点观察区（A 潜力 ∪ B 自动盯，新进优先）"
+          >
+            重点<span
+              class="nail-seg-badge"
+              id="nailSegFocusBadge"
+              hidden
+            ></span>
+          </button>
+          <button
+            type="button"
+            class="nail-seg-tab"
             data-nail-seg="autopin"
             role="tab"
             aria-selected="false"
@@ -12059,6 +12110,14 @@
                 </button>
               </div>
             </div>
+          </div>
+          <div
+            class="nail-seg-panel"
+            id="nailSegFocusPanel"
+            data-nail-seg-panel="focus"
+            hidden
+          >
+            <div class="nail-focus-wrap" id="nailFocusList"></div>
           </div>
           <div
             class="nail-seg-panel"
@@ -13110,6 +13169,8 @@
         BALANCE_NOTICES_PATH:
           KLINE_PATHS.BALANCE_NOTICES_PATH || "watch-balance-notices.json",
         OVERLOOK_PATH: KLINE_PATHS.OVERLOOK_PATH || "watch-overlook.json",
+        FOCUS_ZONE_PATH:
+          KLINE_PATHS.FOCUS_ZONE_PATH || "watch-focus-zone.json",
         FLAT_OBSERVE_PATH:
           KLINE_PATHS.FLAT_OBSERVE_PATH || "watch-flat-observe.json",
         FLAT_OBSERVE_ARCHIVE_PATH:
@@ -13243,6 +13304,150 @@
       } catch (_) {
         nailAbovePinFilterOn = false;
       }
+      // 两开关偏好上云：后端重点观察区 B 筛选照此偏好执行。
+      const FOCUS_PREFS_PATH = "watch-focus-prefs.json";
+      // 重点观察区快照（后端 watch-focus-zone.json）：members 按 enteredAt 倒序展示。
+      let focusZoneMembers = {};
+      let focusZoneLoadedAt = 0;
+      let focusPrefsSaveTimer = 0;
+      let focusPrefsSaving = false;
+      function persistFocusPrefsCloud() {
+        if (
+          typeof WatchFavorites === "undefined" ||
+          !WatchFavorites.patchFocusPrefs
+        ) {
+          return;
+        }
+        if (focusPrefsSaveTimer) window.clearTimeout(focusPrefsSaveTimer);
+        focusPrefsSaveTimer = window.setTimeout(() => {
+          focusPrefsSaveTimer = 0;
+          void flushFocusPrefsCloud();
+        }, 400);
+      }
+      async function flushFocusPrefsCloud() {
+        if (focusPrefsSaving) return;
+        focusPrefsSaving = true;
+        try {
+          await WatchFavorites.patchFocusPrefs({
+            repo: CONFIG.GITHUB_REPO,
+            path: FOCUS_PREFS_PATH,
+            message: `Focus prefs rising=${nailRisingFilterOn ? 1 : 0} above=${nailAbovePinFilterOn ? 1 : 0}`,
+            mutate: () => ({
+              rising: nailRisingFilterOn,
+              abovePin: nailAbovePinFilterOn,
+            }),
+          });
+        } catch (error) {
+          console.warn("persist focus prefs failed", error);
+        } finally {
+          focusPrefsSaving = false;
+        }
+      }
+      async function loadFocusPrefsCloud() {
+        if (
+          typeof WatchFavorites === "undefined" ||
+          !WatchFavorites.loadFocusPrefsRaw
+        ) {
+          return;
+        }
+        try {
+          const remote = await WatchFavorites.loadFocusPrefsRaw({
+            repo: CONFIG.GITHUB_REPO,
+            path: FOCUS_PREFS_PATH,
+          });
+          const prefs = remote && remote.prefs;
+          if (!prefs) return;
+          let changed = false;
+          if (prefs.rising !== nailRisingFilterOn) {
+            nailRisingFilterOn = prefs.rising;
+            changed = true;
+          }
+          if (prefs.abovePin !== nailAbovePinFilterOn) {
+            nailAbovePinFilterOn = prefs.abovePin;
+            changed = true;
+          }
+          try {
+            localStorage.setItem(
+              NAIL_RISING_FILTER_KEY,
+              nailRisingFilterOn ? "1" : "0",
+            );
+            localStorage.setItem(
+              NAIL_ABOVE_PIN_FILTER_KEY,
+              nailAbovePinFilterOn ? "1" : "0",
+            );
+          } catch (_) {
+            /* ignore */
+          }
+          syncNailRisingFilterUi();
+          syncNailAbovePinFilterUi();
+          if (changed) {
+            if (typeof renderNailDrawer === "function") renderNailDrawer();
+            if (typeof renderNailAutoPinList === "function") renderNailAutoPinList();
+            if (typeof renderNailNoticeList === "function") renderNailNoticeList();
+          }
+        } catch (error) {
+          console.warn("load focus prefs failed", error);
+        }
+      }
+      function normalizeFocusMembers(raw) {
+        const out = {};
+        const src =
+          raw && raw.members && typeof raw.members === "object"
+            ? raw.members
+            : {};
+        Object.keys(src).forEach((key) => {
+          const symbol = String(key || "")
+            .trim()
+            .toUpperCase()
+            .replace(/\s+/g, "");
+          if (!symbol || symbol === "USDT") return;
+          if (!symbol.endsWith("USDT")) return;
+          const row = src[key];
+          if (!row || typeof row !== "object") return;
+          const sources = Array.isArray(row.sources)
+            ? row.sources.filter((s) => s === "A" || s === "B")
+            : row.source === "A" || row.source === "B"
+              ? [row.source]
+              : [];
+          out[symbol] = {
+            sources,
+            enteredAt: Number(row.enteredAt) || 0,
+            lastSeenAt: Number(row.lastSeenAt) || 0,
+            price: Number(row.price) || null,
+            change24h: Number.isFinite(Number(row.change24h))
+              ? Number(row.change24h)
+              : null,
+            pinPrice: Number.isFinite(Number(row.pinPrice))
+              ? Number(row.pinPrice)
+              : null,
+            windowUp: !!row.windowUp,
+          };
+        });
+        return out;
+      }
+      async function loadFocusZoneShared(force) {
+        if (
+          typeof WatchFavorites === "undefined" ||
+          !WatchFavorites.fetchJsonFile
+        ) {
+          return;
+        }
+        const now = Date.now();
+        if (!force && focusZoneLoadedAt > 0 && now - focusZoneLoadedAt < 60 * 1000) {
+          return;
+        }
+        try {
+          const file = await WatchFavorites.fetchJsonFile({
+            repo: CONFIG.GITHUB_REPO,
+            path: CONFIG.FOCUS_ZONE_PATH,
+          });
+          focusZoneMembers = normalizeFocusMembers(file && file.data);
+          focusZoneLoadedAt = now;
+          if (typeof renderNailFocusList === "function") renderNailFocusList();
+        } catch (error) {
+          console.warn("load focus zone failed", error);
+        }
+      }
       const NAIL_PINNED_ONLY_KEY = "kline-nail-pinned-only-v1";
       let nailPinnedOnlyOn = true;
       try {
@@ -13253,9 +13458,10 @@
       /** 从其它分栏跳到置顶时：临时露出目标币，不改筛选开关。guest=不在钉子名单。 */
       let nailJumpReveal = null;
       /* 钉子页分栏：置顶 / 自动盯 / 通知 / 雷达，同一层平铺切换。 */
-      const NAIL_SEGMENTS = ["pinned", "autopin", "notice", "radar"];
+      const NAIL_SEGMENTS = ["pinned", "focus", "autopin", "notice", "radar"];
       const NAIL_SEG_LABELS = {
         pinned: "置顶",
+        focus: "重点观察",
         notice: "通知",
         autopin: "自动盯",
         radar: "雷达",
@@ -17836,6 +18042,101 @@
         ].join("");
       }
 
+      function focusMemberRows() {
+        return Object.keys(focusZoneMembers)
+          .map((symbol) => ({ symbol, row: focusZoneMembers[symbol] }))
+          .sort(
+            (a, b) =>
+              (Number(b.row.enteredAt) || 0) - (Number(a.row.enteredAt) || 0),
+          );
+      }
+
+      function focusBadgesHtml(sources) {
+        const bits = [];
+        if (Array.isArray(sources) && sources.includes("A")) {
+          bits.push('<span class="nail-focus-tag is-a">A 潜力</span>');
+        }
+        if (Array.isArray(sources) && sources.includes("B")) {
+          bits.push('<span class="nail-focus-tag is-b">B 自动盯</span>');
+        }
+        return bits.join("");
+      }
+
+      function focusTimeText(enteredAt) {
+        const at = Number(enteredAt) || 0;
+        if (!(at > 0)) return "";
+        try {
+          return new Date(at).toLocaleTimeString("zh-CN", {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          });
+        } catch (_) {
+          return "";
+        }
+      }
+
+      function renderNailFocusList() {
+        const listEl = document.getElementById("nailFocusList");
+        if (!listEl) return;
+        const rows = focusMemberRows();
+        if (!rows.length) {
+          listEl.innerHTML =
+            '<div class="nail-notice-empty">重点观察区暂无币种</div>';
+          syncNailSegBadges();
+          return;
+        }
+        const parts = [
+          '<table class="nail-notice-table nail-focus-table"><thead><tr><th>币</th><th>类型</th><th>K线</th><th>24h</th><th>盯价</th></tr></thead>',
+        ];
+        rows.forEach(({ symbol, row }) => {
+          const label = symbol.replace(/USDT$/i, "");
+          const ticker = marketMap[symbol] || {};
+          const livePrice = Number(ticker.price);
+          const price = Number.isFinite(livePrice) && livePrice > 0 ? livePrice : row.price;
+          const changeRaw = Number(ticker.change24h);
+          const change = Number.isFinite(changeRaw)
+            ? changeRaw
+            : row.change24h;
+          const chCls =
+            Number.isFinite(change) && change !== 0
+              ? change > 0
+                ? "is-up"
+                : "is-down"
+              : "";
+          const pinPrice = row.pinPrice;
+          const timeText = focusTimeText(row.enteredAt);
+          parts.push(
+            `<tbody class="nail-notice-tbody" data-focus-card="${escapeHtml(symbol)}">`,
+            `<tr class="nail-notice-card nail-notice-row">`,
+            `<td class="nail-notice-row-name">`,
+            `<button type="button" class="nail-notice-name" data-focus-jump="${escapeHtml(symbol)}">${escapeHtml(label)}</button>`,
+            timeText
+              ? `<span class="nail-focus-time">${escapeHtml(timeText)}</span>`
+              : "",
+            `</td>`,
+            `<td class="nail-focus-kind">${focusBadgesHtml(row.sources)}</td>`,
+            `<td class="nail-notice-row-kline-cell">`,
+            `<canvas class="nail-auto-pin-kline is-loading" data-autopin-chart="${escapeHtml(symbol)}" data-price-label="1"></canvas>`,
+            `</td>`,
+            `<td class="nail-notice-row-chg ${chCls}">${escapeHtml(Number.isFinite(change) ? formatPercent(change) : "--")}</td>`,
+            `<td class="nail-focus-pin">${pinPrice != null ? escapeHtml(formatPinPrice(pinPrice)) : "--"}</td>`,
+            `</tr>`,
+            `</tbody>`,
+          );
+        });
+        parts.push("</table>");
+        listEl.innerHTML = parts.join("");
+        listEl.querySelectorAll("[data-focus-jump]").forEach((btn) => {
+          btn.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            jumpNailNoticeToSymbol(btn.getAttribute("data-focus-jump"));
+          });
+        });
+        syncNailSegBadges();
+      }
+
       function renderNailAutoPinList() {
         const list = document.getElementById("nailAutoPinList");
         if (!list) return;
@@ -18144,11 +18445,15 @@
       async function paintNailAutoPinCharts() {
         const list = document.getElementById("nailAutoPinList");
         const overlookWrap = document.getElementById("nailNoticeList");
-        if (!list && !overlookWrap) return;
+        const focusWrap = document.getElementById("nailFocusList");
+        if (!list && !overlookWrap && !focusWrap) return;
         const canvases = [
           ...(list ? list.querySelectorAll("canvas[data-autopin-chart]") : []),
           ...(overlookWrap
             ? overlookWrap.querySelectorAll("canvas[data-autopin-chart]")
+            : []),
+          ...(focusWrap
+            ? focusWrap.querySelectorAll("canvas[data-autopin-chart]")
             : []),
         ];
         if (!canvases.length) return;
@@ -26368,6 +26673,12 @@
           soft("rankPrefs", "排序偏好", async () => {
             await loadNotesRankPrefsShared();
           }),
+          soft("focusPrefs", "重点区偏好", async () => {
+            await loadFocusPrefsCloud();
+          }),
+          soft("focusZone", "重点观察区", async () => {
+            await loadFocusZoneShared(false);
+          }),
           soft("homePrefs", "首页偏好", async () => {
             await loadHomePrefsShared();
           }),
@@ -27150,6 +27461,7 @@
                   () => { if (typeof renderNailAutoPinList === "function") renderNailAutoPinList(); },
                   () => { if (typeof renderNailRadarTable === "function") renderNailRadarTable(); },
                   () => { if (typeof renderNailNoticeList === "function") renderNailNoticeList(); },
+                  () => { if (typeof renderNailFocusList === "function") renderNailFocusList(); },
                   () => { if (typeof renderNailDrawer === "function") renderNailDrawer(); },
                 ].forEach((fn) => { try { fn(); } catch (_) { /* 单栏失败不阻断 */ } });
               };
@@ -38401,6 +38713,10 @@
           document.getElementById("nailSegAutoPinBadge"),
           nailAutoPinUnreadCount(),
         );
+        nailSegBadge(
+          document.getElementById("nailSegFocusBadge"),
+          Object.keys(focusZoneMembers).length,
+        );
         syncNailDigest();
       }
 
@@ -38463,6 +38779,10 @@
           // 俯瞰置顶块已迁到通知分栏：这里先算其 HTML，再重渲通知列表并补画 K 线。
           renderNailAutoPinList();
           renderNailNoticeList();
+          void paintNailAutoPinCharts();
+        } else if (next === "focus") {
+          await loadFocusZoneShared(true);
+          renderNailFocusList();
           void paintNailAutoPinCharts();
         } else if (next === "autopin") {
           await setNailAutoPinPopoverOpen(true);
@@ -40302,6 +40622,7 @@
         } catch (_) {
           /* ignore */
         }
+        persistFocusPrefsCloud();
         syncNailRisingFilterUi();
         // 打开上涨过滤时：对缺 history 窗价的钉子预拉 4h open，避免「未画 K → 无缓存 → 永远滤掉」
         if (nailRisingFilterOn) {
@@ -40342,6 +40663,7 @@
         } catch (_) {
           /* ignore */
         }
+        persistFocusPrefsCloud();
         syncNailAbovePinFilterUi();
         if (typeof renderNailAutoPinList === "function") {
           renderNailAutoPinList();

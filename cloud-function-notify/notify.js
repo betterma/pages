@@ -151,6 +151,19 @@ try {
   );
 }
 
+let runFocusZone = async () => ({
+  skipped: true,
+  reason: 'module-missing',
+});
+try {
+  runFocusZone = require('./focus-zone').runFocusZone;
+} catch (error) {
+  console.warn(
+    'focus-zone module missing — 请整包上传 cloud-function-notify',
+    error && error.message ? error.message : error,
+  );
+}
+
 let runHoldingsSync = async () => ({
   skipped: true,
   reason: 'module-missing',
@@ -1768,10 +1781,12 @@ async function main(event, context) {
 
   let balanceAlert = { skipped: true, reason: 'not-run', sent: 0, symbols: [] };
   try {
+    // 天平/直拉不再推企微（仅保留网页 notices 与冷却状态）；push 置 false 走不发分支。
     balanceAlert = await runBalanceAlerts({
       now,
       pins,
-      webhook: CONFIG.WECOM_WEBHOOK_PINS || CONFIG.WECOM_WEBHOOK_POSITIONS,
+      push: false,
+      webhook: '',
     });
     console.log('balance-alert', JSON.stringify(balanceAlert));
   } catch (error) {
@@ -2061,6 +2076,26 @@ async function main(event, context) {
     const message = error && error.message ? error.message : String(error);
     sendErrors.push(`flat-observe:${message}`);
     console.warn('flat-observe failed', message);
+  }
+
+  // 重点观察区（A 潜力 ∪ B 自动盯）：新进逐币图文推 PINS 群；非粘性 diff。
+  let focusZone = { skipped: true, reason: 'not-run', newcomers: [] };
+  try {
+    focusZone = await runFocusZone({
+      now,
+      pins,
+      loadJson,
+      saveJson,
+      webhook: CONFIG.WECOM_WEBHOOK_PINS || CONFIG.WECOM_WEBHOOK_POSITIONS,
+    });
+    if (Array.isArray(focusZone.newcomers) && focusZone.newcomers.length) {
+      sent.push(`focus:+${focusZone.newcomers.length}`);
+    }
+    console.log('focus-zone', JSON.stringify(focusZone));
+  } catch (error) {
+    const message = error && error.message ? error.message : String(error);
+    sendErrors.push(`focus-zone:${message}`);
+    console.warn('focus-zone failed', message);
   }
 
   // 先买卖成交记账（FIFO / addBuyLot），再 holdings 同步清卖光成本。

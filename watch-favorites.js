@@ -2675,6 +2675,72 @@
     throw lastError || new Error("保存排序偏好失败");
   }
 
+  const FOCUS_PREFS_PATH = "watch-focus-prefs.json";
+  const FOCUS_PREFS_DEFAULT = { rising: false, abovePin: false, updatedAt: 0 };
+
+  function normalizeFocusPrefs(raw) {
+    const d = { rising: false, abovePin: false, updatedAt: 0 };
+    if (!raw || typeof raw !== "object") return d;
+    d.rising = raw.rising === true;
+    d.abovePin = raw.abovePin === true;
+    d.updatedAt = Number(raw.updatedAt) || 0;
+    return d;
+  }
+
+  async function loadFocusPrefsRaw(options) {
+    const repo = (options && options.repo) || DEFAULT_REPO;
+    const path = (options && options.path) || FOCUS_PREFS_PATH;
+    try {
+      const current = await fetchJsonFile({
+        repo,
+        path,
+        token: options && options.token,
+      });
+      if (current.data) {
+        return { prefs: normalizeFocusPrefs(current.data), source: "api" };
+      }
+    } catch (error) {
+      console.warn("loadFocusPrefs via API failed", error);
+    }
+    return { prefs: normalizeFocusPrefs(FOCUS_PREFS_DEFAULT), source: "default" };
+  }
+
+  async function patchFocusPrefs(options) {
+    const repo = (options && options.repo) || DEFAULT_REPO;
+    const path = (options && options.path) || FOCUS_PREFS_PATH;
+    const maxAttempts = (options && options.maxAttempts) || 3;
+    let lastError = null;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        const current = await fetchJsonFile({
+          repo,
+          path,
+          token: options && options.token,
+        });
+        const base = normalizeFocusPrefs(current.data || FOCUS_PREFS_DEFAULT);
+        let nextPrefs = base;
+        if (typeof options.mutate === "function") {
+          const result = options.mutate({ ...base });
+          nextPrefs = normalizeFocusPrefs(result || base);
+        }
+        const nextData = { ...nextPrefs, updatedAt: Date.now() };
+        await writeJsonFile({
+          repo,
+          path,
+          token: options && options.token,
+          data: nextData,
+          sha: current.sha,
+          message: options.message || "Update focus-zone prefs",
+        });
+        return { prefs: nextData };
+      } catch (error) {
+        lastError = error;
+        if (error.code !== "conflict") throw error;
+      }
+    }
+    throw lastError || new Error("保存重点区偏好失败");
+  }
+
   function normalizeHomePref(value) {
     return String(value || "").trim().toLowerCase() === "nails"
       ? "nails"
@@ -6536,6 +6602,10 @@
     compareNotesRankSnaps,
     loadNotesRankSnapsRaw,
     patchNotesRankSnaps,
+    FOCUS_PREFS_PATH,
+    normalizeFocusPrefs,
+    loadFocusPrefsRaw,
+    patchFocusPrefs,
     NOTES_RANK_PREFS_PATH,
     NOTES_RANK_PREFS_DEFAULT,
     normalizeNotesRankPrefs,
