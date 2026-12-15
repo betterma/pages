@@ -18085,7 +18085,14 @@
       function renderNailFocusList() {
         const listEl = document.getElementById("nailFocusList");
         if (!listEl) return;
-        const rows = focusMemberRows();
+        // 可见性对齐自动盯：B（自动盯来源）走整套过滤（bStock 开关 + 窗上涨 + 高于盯价）；
+        // A（平简潜力池）只跟随 bStock 开关，不吃盯价/窗上涨闸门。
+        const rows = focusMemberRows().filter(({ symbol, row }) => {
+          if (!nailBstockVisible(symbol)) return false;
+          const isB = Array.isArray(row.sources) && row.sources.includes("B");
+          if (isB && !autoPinSymbolVisible(symbol)) return false;
+          return true;
+        });
         if (!rows.length) {
           listEl.innerHTML =
             '<div class="nail-notice-empty">重点观察区暂无币种</div>';
@@ -18118,7 +18125,7 @@
               : "--";
           const timeText = focusTimeText(row.enteredAt);
           parts.push(
-            `<tbody class="nail-notice-tbody" data-focus-card="${escapeHtml(symbol)}">`,
+            `<tbody class="nail-notice-tbody" data-autopin-card="${escapeHtml(symbol)}" data-focus-card="${escapeHtml(symbol)}">`,
             `<tr class="nail-notice-card nail-notice-row">`,
             `<td class="nail-notice-row-name">`,
             `<button type="button" class="nail-notice-name" data-focus-jump="${escapeHtml(symbol)}">${escapeHtml(label)}</button>`,
@@ -18127,13 +18134,13 @@
               : "",
             `</td>`,
             `<td class="nail-notice-row-kline-cell">`,
-            `<canvas class="nail-auto-pin-kline is-loading" data-autopin-chart="${escapeHtml(symbol)}" data-price-label="1"></canvas>`,
+            `<canvas class="nail-auto-pin-kline is-loading" data-kline="${escapeHtml(symbol)}" data-autopin-chart="${escapeHtml(symbol)}" data-price-label="1"></canvas>`,
             `</td>`,
             `<td class="nail-notice-row-chg ${chCls}">${escapeHtml(Number.isFinite(change) ? formatPercent(change) : "--")}</td>`,
             `</tr>`,
             `<tr class="nail-auto-pin-sub nail-focus-sub">`,
             `<td></td>`,
-            `<td colspan="2"><div class="auto-pin-info nail-focus-info">${badge}<span class="nail-focus-pin">盯 <b>${pinText}</b></span></div></td>`,
+            `<td colspan="2"><div class="auto-pin-info nail-focus-info">${badge}<span class="nail-focus-pin">盯 <b>${pinText}</b></span><button type="button" class="nail-zoom" data-kline-zoom="${escapeHtml(symbol)}" title="放大 K 线" aria-label="放大 K 线">${KLINE_ZOOM_ICON_SVG}</button></div></td>`,
             `</tr>`,
             `</tbody>`,
           );
@@ -18404,6 +18411,9 @@
           ) ||
           document.querySelector(
             `#nailNoticeList canvas[data-autopin-chart="${key}"]`,
+          ) ||
+          document.querySelector(
+            `#nailFocusList canvas[data-autopin-chart="${key}"]`,
           );
         if (!canvas) return false;
         const card = canvas.closest("[data-autopin-card]");
@@ -33758,6 +33768,9 @@
             `#nailAutoPinList [data-autopin-card="${esc}"]`,
           ) ||
           document.querySelector(
+            `#nailFocusList [data-autopin-card="${esc}"]`,
+          ) ||
+          document.querySelector(
             `#nailNoticeList [data-autopin-overlook][data-autopin-card="${esc}"]`,
           );
         if (!anchor) return;
@@ -33790,7 +33803,9 @@
         const menu = document.getElementById("nailRowFloatMenu");
         if (!mask || !menu || !key) return;
         if (
-          (nailSegment !== "pinned" && nailSegment !== "autopin") ||
+          (nailSegment !== "pinned" &&
+            nailSegment !== "autopin" &&
+            nailSegment !== "focus") ||
           !isNailDrawerOpen() ||
           pinSelectMode
         ) {
@@ -47171,6 +47186,11 @@
         bindAutoPinGesture(overlookWrapEl);
         overlookWrapEl.addEventListener("click", handleNailAutoPinClick);
       }
+      const focusWrapEl = document.getElementById("nailFocusList");
+      if (focusWrapEl) {
+        bindAutoPinGesture(focusWrapEl);
+        focusWrapEl.addEventListener("click", handleNailAutoPinClick);
+      }
       const nailRadarBtn = document.getElementById("nailRadarBtn");
       const nailRadarPopover = document.getElementById("nailRadarPopover");
       const nailRadarBody = document.getElementById("nailRadarBody");
@@ -48250,8 +48270,8 @@
           showToast("请先点选置顶区的币");
           return;
         }
-        if (focusActionScope !== "nail" || nailSegment !== "pinned") {
-          showToast("快捷买卖仅在置顶分栏可用");
+        if (!["pinned", "autopin", "focus"].includes(nailSegment)) {
+          showToast("快捷买卖仅在置顶 / 自动盯 / 重点分栏可用");
           return;
         }
         if (mode === "sell" && !nailSymbolCanSell(symbol)) {
