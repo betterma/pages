@@ -18057,6 +18057,17 @@
           );
       }
 
+      // 可见性对齐自动盯：B（自动盯来源）走整套过滤（bStock 开关 + 窗上涨 + 高于盯价）；
+      // A（平简潜力池）只跟随 bStock 开关，不吃盯价/窗上涨闸门。列表与角标计数共用。
+      function focusVisibleRows() {
+        return focusMemberRows().filter(({ symbol, row }) => {
+          if (!nailBstockVisible(symbol)) return false;
+          const isB = Array.isArray(row.sources) && row.sources.includes("B");
+          if (isB && !autoPinSymbolVisible(symbol)) return false;
+          return true;
+        });
+      }
+
       function focusBadgesHtml(sources) {
         const bits = [];
         if (Array.isArray(sources) && sources.includes("A")) {
@@ -18085,14 +18096,7 @@
       function renderNailFocusList() {
         const listEl = document.getElementById("nailFocusList");
         if (!listEl) return;
-        // 可见性对齐自动盯：B（自动盯来源）走整套过滤（bStock 开关 + 窗上涨 + 高于盯价）；
-        // A（平简潜力池）只跟随 bStock 开关，不吃盯价/窗上涨闸门。
-        const rows = focusMemberRows().filter(({ symbol, row }) => {
-          if (!nailBstockVisible(symbol)) return false;
-          const isB = Array.isArray(row.sources) && row.sources.includes("B");
-          if (isB && !autoPinSymbolVisible(symbol)) return false;
-          return true;
-        });
+        const rows = focusVisibleRows();
         if (!rows.length) {
           listEl.innerHTML =
             '<div class="nail-notice-empty">重点观察区暂无币种</div>';
@@ -38743,7 +38747,7 @@
         );
         nailSegBadge(
           document.getElementById("nailSegFocusBadge"),
-          Object.keys(focusZoneMembers).length,
+          focusVisibleRows().length,
         );
         syncNailDigest();
       }
