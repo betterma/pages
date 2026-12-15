@@ -33878,23 +33878,24 @@
           .trim()
           .toUpperCase();
         const esc = CSS.escape ? CSS.escape(key) : key;
-        const anchor =
-          document.querySelector(
-            `#nailList .nail-kcard[data-nail-symbol="${esc}"]`,
-          ) ||
-          document.querySelector(
-            `#nailList .nail-prow-tbody[data-nail-symbol="${esc}"]`,
-          ) ||
-          document.querySelector(
-            `#nailAutoPinList [data-autopin-card="${esc}"]`,
-          ) ||
-          document.querySelector(
-            `#nailFocusList [data-autopin-card="${esc}"], #nailFocusList [data-focus-card="${esc}"]`,
-          ) ||
-          document.querySelector(
-            `#nailNoticeList [data-autopin-overlook][data-autopin-card="${esc}"]`,
-          );
-        let rect = anchor ? anchor.getBoundingClientRect() : null;
+        const candidates = [
+          `#nailList .nail-kcard[data-nail-symbol="${esc}"]`,
+          `#nailList .nail-prow-tbody[data-nail-symbol="${esc}"]`,
+          `#nailAutoPinList [data-autopin-card="${esc}"]`,
+          `#nailFocusList [data-autopin-card="${esc}"], #nailFocusList [data-focus-card="${esc}"]`,
+          `#nailNoticeList [data-autopin-overlook][data-autopin-card="${esc}"]`,
+        ];
+        let rect = null;
+        for (const sel of candidates) {
+          const el = document.querySelector(sel);
+          if (!el) continue;
+          const r = el.getBoundingClientRect();
+          // 隐藏分栏里的同名卡片会给出 0×0 原点矩形，必须跳过，否则菜单落回左上角。
+          if (r && r.width > 0 && r.height > 0) {
+            rect = r;
+            break;
+          }
+        }
         // 找不到锚点时兜底到长按按压点（再不行居中），避免菜单落回屏幕左上角。
         if (!rect) {
           const px =
