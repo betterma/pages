@@ -5947,13 +5947,12 @@
         width: 168px;
         height: 62px;
       }
-      .nail-focus-kind { white-space: nowrap; }
       .nail-focus-tag {
         display: inline-block;
         font-size: 10px;
         padding: 1px 6px;
         border-radius: 999px;
-        margin-right: 3px;
+        margin-right: 6px;
       }
       .nail-focus-tag.is-a {
         color: var(--warn);
@@ -5968,12 +5967,19 @@
         font-size: 10.5px;
         margin-left: 6px;
       }
+      .nail-focus-info {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
       .nail-focus-pin {
         color: var(--secondary);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
+        font-size: 10px;
       }
-      .nail-focus-table thead th:nth-child(4) { text-align: right; }
+      .nail-focus-table thead th:nth-child(3) { text-align: right; }
       /* 第一次进通知的卡（区别于被新命中顶上来的）：淡绿底 + 绿边。 */
       .nail-notice-card.is-first {
         background: color-mix(
@@ -18087,7 +18093,7 @@
           return;
         }
         const parts = [
-          '<table class="nail-notice-table nail-focus-table"><thead><tr><th>币</th><th>类型</th><th>K线</th><th>24h</th><th>盯价</th></tr></thead>',
+          '<table class="nail-notice-table nail-focus-table"><thead><tr><th>币</th><th>K线</th><th>24h</th></tr></thead>',
         ];
         rows.forEach(({ symbol, row }) => {
           const label = symbol.replace(/USDT$/i, "");
@@ -18105,6 +18111,11 @@
                 : "is-down"
               : "";
           const pinPrice = row.pinPrice;
+          const badge = focusBadgesHtml(row.sources);
+          const pinText =
+            pinPrice != null && Number.isFinite(Number(pinPrice))
+              ? escapeHtml(formatPinPrice(Number(pinPrice)))
+              : "--";
           const timeText = focusTimeText(row.enteredAt);
           parts.push(
             `<tbody class="nail-notice-tbody" data-focus-card="${escapeHtml(symbol)}">`,
@@ -18115,12 +18126,14 @@
               ? `<span class="nail-focus-time">${escapeHtml(timeText)}</span>`
               : "",
             `</td>`,
-            `<td class="nail-focus-kind">${focusBadgesHtml(row.sources)}</td>`,
             `<td class="nail-notice-row-kline-cell">`,
             `<canvas class="nail-auto-pin-kline is-loading" data-autopin-chart="${escapeHtml(symbol)}" data-price-label="1"></canvas>`,
             `</td>`,
             `<td class="nail-notice-row-chg ${chCls}">${escapeHtml(Number.isFinite(change) ? formatPercent(change) : "--")}</td>`,
-            `<td class="nail-focus-pin">${pinPrice != null ? escapeHtml(formatPinPrice(pinPrice)) : "--"}</td>`,
+            `</tr>`,
+            `<tr class="nail-auto-pin-sub nail-focus-sub">`,
+            `<td></td>`,
+            `<td colspan="2"><div class="auto-pin-info nail-focus-info">${badge}<span class="nail-focus-pin">盯 <b>${pinText}</b></span></div></td>`,
             `</tr>`,
             `</tbody>`,
           );

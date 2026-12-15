@@ -58,6 +58,9 @@ async function afterSellFilled(task) {
   } catch (error) {
     console.warn('sell fill log failed', error && error.message);
   }
+  // 成交即挂常看并置顶到首位：独立于 FIFO / 盈亏落账是否成功，
+  // 避免 no-realized、持仓落账失败等分支把离场币漏在旧位置。
+  await addSymbolToAlwaysWatch(task.symbol);
   return fifo;
 }
 
@@ -204,8 +207,7 @@ async function recordSellFillFifo(task) {
     'sell fifo pnl',
     JSON.stringify({ symbol, source, pieces: realized.length, total }),
   );
-  // 自动 / 止损卖出成交后自动挂常看，离场币留在常看段复盘。
-  await addSymbolToAlwaysWatch(symbol);
+  // 挂常看已统一在 afterSellFilled 成交漏斗里做，这里不再重复置顶。
   return { ok: true, total, pieces: realized.length, source };
 }
 

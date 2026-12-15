@@ -328,6 +328,8 @@ async function applyBuyLedger(row, liveBalances) {
 }
 
 async function applySellLedger(row, liveBalances) {
+  // 成交即挂常看并置顶：先于持仓/盈亏落账，避免记账失败把离场币漏在旧位置。
+  await addSymbolToAlwaysWatch(row.symbol);
   await updateJson(HOLDINGS_PATH, `Flat-trade sell ${row.symbol}`, (data) => {
     const holdings = data && typeof data === 'object' ? data : {};
     const migrated = withMigratedLots(holdings);
@@ -356,7 +358,6 @@ async function applySellLedger(row, liveBalances) {
       lotId: row.lotId,
     },
   ]);
-  await addSymbolToAlwaysWatch(row.symbol);
   await appendActionLog('sell', row.symbol, row.price, row.qty, row.at);
 }
 
