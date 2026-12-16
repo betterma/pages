@@ -13474,6 +13474,37 @@
       let focusZoneLoadedAt = 0;
       // 重点区类型筛选：""=全部，"A"=仅潜力，"B"=仅自动盯；再点一次取消。
       let focusTypeFilter = "";
+      // 会话内是否已为重点区预热过 K 线缓存（后台低并发拉一次，进栏直接命中缓存）。
+      let focusKlineWarmed = false;
+
+      // 后台低并发把重点区成员的 K 线拉进缓存；失败不影响进栏，只是缓存没预热到。
+      function warmFocusKlineCache() {
+        if (focusKlineWarmed) return;
+        const symbols = Object.keys(focusZoneMembers);
+        if (!symbols.length) return;
+        focusKlineWarmed = true;
+        const iv = chartInterval();
+        const warmOne = async (sym) => {
+          try {
+            await fetchKlines(sym, iv);
+          } catch (_) {
+            /* 后台预热忽略失败 */
+          }
+        };
+        const concurrency = 3;
+        let cursor = 0;
+        const workers = Array.from(
+          { length: Math.min(concurrency, symbols.length) },
+          async () => {
+            while (cursor < symbols.length) {
+              const i = cursor;
+              cursor += 1;
+              await warmOne(symbols[i]);
+            }
+          },
+        );
+        void Promise.all(workers);
+      }
       let focusPrefsSaveTimer = 0;
       let focusPrefsSaving = false;
       function persistFocusPrefsCloud() {
@@ -13612,6 +13643,15 @@
           focusZoneMembers = normalizeFocusMembers(file && file.data);
           focusZoneLoadedAt = now;
           if (typeof renderNailFocusList === "function") renderNailFocusList();
+          if (typeof paintNailAutoPinCharts === "function") {
+            void paintNailAutoPinCharts();
+          }
+          // 快照到位后后台预热 K 线缓存，避免进栏首画才临时逐条拉。
+          const scheduleWarm =
+            typeof window.requestIdleCallback === "function"
+              ? (cb) => window.requestIdleCallback(cb, { timeout: 1500 })
+              : (cb) => window.setTimeout(cb, 1200);
+          scheduleWarm(() => warmFocusKlineCache());
         } catch (error) {
           console.warn("load focus zone failed", error);
         }
@@ -18870,14 +18910,20 @@
           typeof IntersectionObserver === "function" &&
           canvases.length > 40
         ) {
-          const scrollRoot =
-            (list &&
-              list.classList.contains("is-list-view") &&
-              list.querySelector(".nail-auto-pin-table-wrap")) ||
+          // root 必须取当前可见分栏自己的滚动容器，否则落在隐藏列表上，
+          // 视口判定永不触发、画布一直停在 loading。
+          const rootWrap =
+            (canvases[0] &&
+              canvases[0].closest(
+                "#nailFocusList, #nailAutoPinList, #nailNoticeList",
+              )) ||
             list ||
-            (overlookWrap &&
-              overlookWrap.querySelector(".nail-auto-pin-table-wrap")) ||
             overlookWrap ||
+            focusWrap ||
+            null;
+          const scrollRoot =
+            (rootWrap && rootWrap.querySelector(".nail-auto-pin-table-wrap")) ||
+            rootWrap ||
             null;
           const io = new IntersectionObserver(
             (observed) => {
@@ -39347,9 +39393,11 @@
           renderNailNoticeList();
           void paintNailAutoPinCharts();
         } else if (next === "focus") {
-          await loadFocusZoneShared(true);
+          // 先用已有成员渲染并作画，快照在后台刷新，回来再重渲；避免进栏被一次
+          // GitHub 读取卡在列表/K 线之前。
           renderNailFocusList();
           void paintNailAutoPinCharts();
+          void loadFocusZoneShared(true);
         } else if (next === "autopin") {
           await setNailAutoPinPopoverOpen(true);
         } else if (next === "radar") {
