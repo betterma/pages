@@ -110,25 +110,60 @@ async function recordSellFillFifo(task) {
       }),
     );
   }
-  const consumed = consumeSellFifo(holdings, {
-    symbol,
-    qty,
-    sellPrice,
-    fee: feeGuess,
-    source,
-    at,
-  });
-  const realized = (consumed && consumed.realizedEntries) || [];
+  const applyFifo = (state) => {
+    const migrated = migrateEntryLotsFromPrices(state);
+    return consumeSellFifo(migrated, {
+      symbol,
+      qty,
+      sellPrice,
+      fee: feeGuess,
+      source,
+      at,
+    });
+  };
+  let consumed = applyFifo(holdings);
+  let realized = (consumed && consumed.realizedEntries) || [];
   if (!realized.length) return { ok: false, reason: 'no-realized' };
-  try {
-    await saveJson(
-      HOLDINGS_PATH,
-      consumed.holdings,
-      holdingsFile.sha,
-      `FIFO sell lots ${symbol}`,
+  // 409 sha 冲突：函数执行较长，可能与上一轮/持仓同步重叠写入；
+  // 冲突时重新拉取最新持仓，在最新状态上重算 FIFO 再 PUT（口径对齐 focus-zone）。
+  let holdingsSha = holdingsFile.sha;
+  let holdingsSaveError = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await saveJson(
+        HOLDINGS_PATH,
+        consumed.holdings,
+        holdingsSha,
+        `FIFO sell lots ${symbol}`,
+      );
+      holdingsSaveError = null;
+      break;
+    } catch (error) {
+      holdingsSaveError = error;
+      const message = error && error.message ? error.message : String(error);
+      if (!/409|conflict|sha/i.test(message) || attempt >= 2) break;
+      try {
+        const latest = await loadJson(HOLDINGS_PATH);
+        holdingsSha = latest && latest.sha;
+        const fresh =
+          latest && latest.data && typeof latest.data === 'object'
+            ? { ...latest.data }
+            : {};
+        consumed = applyFifo(fresh);
+        realized = (consumed && consumed.realizedEntries) || [];
+        if (!realized.length) {
+          return { ok: false, reason: 'no-realized-on-retry' };
+        }
+      } catch (_) {
+        holdingsSha = null;
+      }
+    }
+  }
+  if (holdingsSaveError) {
+    console.warn(
+      'sell fifo holdings save failed',
+      holdingsSaveError && holdingsSaveError.message,
     );
-  } catch (error) {
-    console.warn('sell fifo holdings save failed', error && error.message);
     return { ok: false, reason: 'holdings-save' };
   }
 
@@ -767,21 +802,39 @@ async function runSellTasks(options) {
       return copy;
     }),
   };
-  try {
-    await saveJson(
-      SELL_TASKS_PATH,
-      next,
-      file.sha,
-      `Sell tasks sync live=${live ? 1 : 0} dry=${result.dryRun} place=${result.placed} fill=${result.filled} cancel=${result.canceled}`,
-    );
-  } catch (error) {
-    const message = error && error.message ? error.message : String(error);
+  let listSha = file.sha;
+  let listSaveError = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await saveJson(
+        SELL_TASKS_PATH,
+        next,
+        listSha,
+        `Sell tasks sync live=${live ? 1 : 0} dry=${result.dryRun} place=${result.placed} fill=${result.filled} cancel=${result.canceled}`,
+      );
+      listSaveError = null;
+      break;
+    } catch (error) {
+      listSaveError = error;
+      const message = error && error.message ? error.message : String(error);
+      if (!/409|conflict|sha/i.test(message) || attempt >= 2) break;
+      try {
+        const latest = await loadJson(SELL_TASKS_PATH);
+        listSha = latest && latest.sha;
+      } catch (_) {
+        listSha = null;
+      }
+    }
+  }
+  if (listSaveError) {
+    const message =
+      listSaveError && listSaveError.message ? listSaveError.message : String(listSaveError);
     if (/409|conflict|sha/i.test(message)) {
       result.skipped = true;
       result.reason = 'conflict';
       return result;
     }
-    throw error;
+    throw listSaveError;
   }
 
   result.reason = 'ok';
