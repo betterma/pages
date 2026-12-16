@@ -18428,12 +18428,34 @@
                   : "") +
                 `</span>`
               : "";
-          // A 潜力行：复刻置顶潜力区的签幅淡背景水印。签幅优先便签基准，
-          // 其次用进区价 vs 现价；无有效签幅则不渲染水印。
+          // A 潜力行：复刻置顶潜力区的签幅淡背景水印。签幅取平简池 entry 同一计算链：
+          // 现价/基准价 −1 → 末采样点 → 入池基准签幅；再回退便签基准 / 进区价 vs 现价。
+          // 无有效签幅则不渲染水印；B 自动盯行不加背景。
           const isA = Array.isArray(row.sources) && row.sources.includes("A");
-          const notePct = nailNoteGainDisplayPercent(symbol);
-          let focusGain = Number.isFinite(notePct) ? notePct / 100 : null;
-          if (focusGain == null) {
+          const focusEntry =
+            (flatObserveState &&
+              flatObserveState.entries &&
+              flatObserveState.entries[symbol]) ||
+            null;
+          let focusGain = flatObserveLiveGain(focusEntry, symbol);
+          if (!Number.isFinite(focusGain)) {
+            const focusSamples =
+              focusEntry && Array.isArray(focusEntry.samples)
+                ? focusEntry.samples
+                : [];
+            const focusLast = focusSamples.length
+              ? focusSamples[focusSamples.length - 1]
+              : null;
+            const lastGain = Number(focusLast && focusLast.gain);
+            focusGain = Number.isFinite(lastGain)
+              ? lastGain
+              : Number(focusEntry && focusEntry.enterGain);
+          }
+          if (!Number.isFinite(focusGain)) {
+            const notePct = nailNoteGainDisplayPercent(symbol);
+            focusGain = Number.isFinite(notePct) ? notePct / 100 : null;
+          }
+          if (!Number.isFinite(focusGain)) {
             const spot = Number(ticker.price);
             if (
               Number.isFinite(spot) &&
