@@ -6372,10 +6372,28 @@
         display: flex;
         align-items: stretch;
         gap: 2px;
-        padding: 0 6px;
-        border-bottom: 0.5px solid var(--separator);
+        padding: 0 6px max(6px, env(safe-area-inset-bottom, 0px));
+        border-top: 0.5px solid var(--separator);
         background: var(--grouped);
         flex: 0 0 auto;
+        /* 分栏切换固定在屏幕最底部：flex order 排到内容区之下 */
+        order: 3;
+      }
+      /* 同属 .nail-panel 一级子节点的排序：头部 → 摘要 → 内容 → 分栏切换 */
+      .nail-panel .nail-head {
+        order: 0;
+      }
+      .nail-panel .nail-digest-stack {
+        order: 1;
+      }
+      .nail-panel .nail-seg-host {
+        order: 2;
+      }
+      .nail-panel .nail-form {
+        order: 2;
+      }
+      .nail-panel .nail-batch-bar {
+        order: 4;
       }
       .nail-seg-tab {
         position: relative;
@@ -6385,7 +6403,7 @@
         align-items: center;
         justify-content: center;
         gap: 4px;
-        padding: 8px 2px 10px;
+        padding: 10px 2px 8px;
         border: 0;
         background: transparent;
         color: var(--secondary);
@@ -6401,7 +6419,7 @@
         content: "";
         position: absolute;
         left: 50%;
-        bottom: 3px;
+        top: 3px;
         width: 24px;
         height: 2px;
         border-radius: 2px;
@@ -18743,15 +18761,30 @@
         const overlookWrap = document.getElementById("nailNoticeList");
         const focusWrap = document.getElementById("nailFocusList");
         if (!list && !overlookWrap && !focusWrap) return;
-        const canvases = [
-          ...(list ? list.querySelectorAll("canvas[data-autopin-chart]") : []),
-          ...(overlookWrap
-            ? overlookWrap.querySelectorAll("canvas[data-autopin-chart]")
-            : []),
-          ...(focusWrap
-            ? focusWrap.querySelectorAll("canvas[data-autopin-chart]")
-            : []),
-        ];
+        const collect = (wrap) =>
+          wrap ? Array.from(wrap.querySelectorAll("canvas[data-autopin-chart]")) : [];
+        const panelOf = (canvas) =>
+          canvas.closest("[data-nail-seg-panel]");
+        // 只画可见分栏里的画布：隐藏分栏的 K 线不抢并发与带宽，切回时由各自
+        // 切换链路补画；置顶 paintNailKlines 本来就只画当前 #nailList。
+        const visibleCanvases = [];
+        [list, overlookWrap, focusWrap].forEach((wrap) => {
+          collect(wrap).forEach((canvas) => {
+            const panel = panelOf(canvas);
+            if (panel && panel.hidden) return;
+            visibleCanvases.push(canvas);
+          });
+        });
+        // 当前停留分栏的画布排最前，避免被其它分栏队列压在后面（重点区此前
+        // 排在自动盯/通知之后，进来要等前面一批画完才轮到）。
+        visibleCanvases.sort((a, b) => {
+          const inActive = (c) => {
+            const panel = panelOf(c);
+            return panel && panel.getAttribute("data-nail-seg-panel") === nailSegment;
+          };
+          return Number(inActive(b)) - Number(inActive(a));
+        });
+        const canvases = visibleCanvases;
         if (!canvases.length) return;
         const token = ++nailAutoPinPaintToken;
         if (nailAutoPinChartObserver) {
@@ -18862,9 +18895,9 @@
           nailAutoPinChartObserver = io;
           return;
         }
-        // 卡片少时全量并发：K 线接口 weight=2，
-        // 命中 90s 缓存后基本不再发请求。
-        const concurrency = canvases.length > 24 ? 8 : 5;
+        // 卡片少时全量并发：K 线接口 weight=2，命中 90s 缓存后基本不再发请求；
+        // 并发口径对齐置顶 paintNailKlines（6），卡片多放到 8。
+        const concurrency = canvases.length > 24 ? 8 : 6;
         let cursor = 0;
         const workers = Array.from(
           { length: Math.min(concurrency, canvases.length) },
