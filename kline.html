@@ -18345,6 +18345,10 @@
           const type = btn.dataset.focusType;
           focusTypeFilter = focusTypeFilter === type ? "" : type;
           renderNailFocusList();
+          // 筛选重建了画布 DOM，补画 K 线，避免新画布停在转圈。
+          if (typeof paintNailAutoPinCharts === "function") {
+            void paintNailAutoPinCharts();
+          }
         });
       }
 
@@ -27844,6 +27848,11 @@
                   () => { if (typeof renderNailFocusList === "function") renderNailFocusList(); },
                   () => { if (typeof renderNailDrawer === "function") renderNailDrawer(); },
                 ].forEach((fn) => { try { fn(); } catch (_) { /* 单栏失败不阻断 */ } });
+                // 上面重建了自动盯/通知/重点的画布（innerHTML 换了 DOM），
+                // 必须补画 K 线，否则新画布会一直停在 loading 转圈。
+                if (typeof paintNailAutoPinCharts === "function") {
+                  try { paintNailAutoPinCharts(); } catch (_) { /* 忽略 */ }
+                }
               };
               try { repaint(); } catch (_) { setTimeout(repaint, 0); }
             }
