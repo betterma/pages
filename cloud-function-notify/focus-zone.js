@@ -378,16 +378,35 @@ async function runFocusZone(opts) {
     prefs,
     members: current,
   };
-  try {
-    await saveJson(
-      ZONE_PATH,
-      body,
-      zoneFile && zoneFile.sha,
-      `Focus zone: ${result.members} members, +${newcomers.length}`,
-    );
-  } catch (error) {
+  // 409 sha 冲突：函数执行较长（拉行情/K线），可能与上一轮重叠写入；
+  // 重试时重新拉取最新 sha 再 PUT，口径对齐 flat-observe / entry-stop。
+  let zoneSha = zoneFile && zoneFile.sha;
+  let saveError = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await saveJson(
+        ZONE_PATH,
+        body,
+        zoneSha,
+        `Focus zone: ${result.members} members, +${newcomers.length}`,
+      );
+      saveError = null;
+      break;
+    } catch (error) {
+      saveError = error;
+      const message = error && error.message ? error.message : String(error);
+      if (!/409|conflict|sha/i.test(message) || attempt >= 2) break;
+      try {
+        const latest = await loadJson(ZONE_PATH);
+        zoneSha = latest && latest.sha;
+      } catch (_) {
+        zoneSha = null;
+      }
+    }
+  }
+  if (saveError) {
     result.errors.push(
-      `save:${error && error.message ? error.message : String(error)}`,
+      `save:${saveError && saveError.message ? saveError.message : String(saveError)}`,
     );
   }
 
