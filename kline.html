@@ -6031,6 +6031,20 @@
         font-size: 10.5px;
         margin-left: 6px;
       }
+      .nail-focus-meta {
+        display: block;
+        margin-top: 2px;
+        line-height: 1.35;
+      }
+      .nail-focus-meta .nail-focus-time {
+        display: block;
+        margin-left: 0;
+      }
+      .nail-focus-enter-price {
+        display: block;
+        color: var(--secondary);
+        font-size: 10.5px;
+      }
       .nail-focus-info {
         display: flex;
         align-items: center;
@@ -13502,6 +13516,9 @@
             change24h: Number.isFinite(Number(row.change24h))
               ? Number(row.change24h)
               : null,
+            enterPrice: Number.isFinite(Number(row.enterPrice))
+              ? Number(row.enterPrice)
+              : null,
             pinPrice: Number.isFinite(Number(row.pinPrice))
               ? Number(row.pinPrice)
               : null,
@@ -18234,14 +18251,28 @@
           const badge = focusBadgesHtml(row.sources);
           const gainRows = autoPinGainRowsHtml(symbol);
           const timeText = focusTimeText(row.enteredAt);
+          const enterPriceRaw = Number(row.enterPrice);
+          const enterPriceText =
+            Number.isFinite(enterPriceRaw) && enterPriceRaw > 0
+              ? formatPinPrice(enterPriceRaw)
+              : "";
+          const focusMetaHtml =
+            timeText || enterPriceText
+              ? `<span class="nail-focus-meta">` +
+                (timeText
+                  ? `<span class="nail-focus-time">${escapeHtml(timeText)}</span>`
+                  : "") +
+                (enterPriceText
+                  ? `<span class="nail-focus-enter-price">${escapeHtml(enterPriceText)}</span>`
+                  : "") +
+                `</span>`
+              : "";
           parts.push(
             `<tbody class="nail-notice-tbody">`,
             `<tr class="nail-notice-card nail-notice-row" data-autopin-card="${escapeHtml(symbol)}" data-focus-card="${escapeHtml(symbol)}">`,
             `<td class="nail-notice-row-name">`,
             `<button type="button" class="nail-notice-name nail-focus-name" data-focus-jump="${escapeHtml(symbol)}">${escapeHtml(label)}</button>`,
-            timeText
-              ? `<span class="nail-focus-time">${escapeHtml(timeText)}</span>`
-              : "",
+            focusMetaHtml,
             `</td>`,
             `<td class="nail-notice-row-kline-cell">`,
             `<canvas class="nail-auto-pin-kline is-loading" data-kline="${escapeHtml(symbol)}" data-autopin-chart="${escapeHtml(symbol)}" data-price-label="1"></canvas>`,

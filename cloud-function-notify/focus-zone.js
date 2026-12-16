@@ -9,7 +9,7 @@
  * - 新进逐币一条 markdown 文字 + 一张 4h K 线图，推 PINS 群 webhook。
  *
  * 快照 watch-focus-zone.json：
- *   { updatedAt, prefs:{rising,abovePin,updatedAt}, members:{ SYMBOL:{sources,enteredAt,lastSeenAt,notifyAt,price,change24h,pinPrice,windowUp} } }
+ *   { updatedAt, prefs:{rising,abovePin,updatedAt}, members:{ SYMBOL:{sources,enteredAt,lastSeenAt,notifyAt,price,change24h,enterPrice,pinPrice,windowUp} } }
  * 偏好 watch-focus-prefs.json（前端两开关变更时上云）：
  *   { rising:boolean, abovePin:boolean, updatedAt }
  */
@@ -136,6 +136,9 @@ function normalizeMembers(raw) {
       price: Number(row.price) || null,
       change24h: Number.isFinite(Number(row.change24h))
         ? Number(row.change24h)
+        : null,
+      enterPrice: Number.isFinite(Number(row.enterPrice))
+        ? Number(row.enterPrice)
         : null,
       pinPrice: Number.isFinite(Number(row.pinPrice))
         ? Number(row.pinPrice)
@@ -302,6 +305,7 @@ async function runFocusZone(opts) {
         lastSeenAt: now,
         price: null,
         change24h: null,
+        enterPrice: null,
         pinPrice: null,
         windowUp: false,
         ...extra,
@@ -345,9 +349,18 @@ async function runFocusZone(opts) {
     if (old) {
       cur.enteredAt = old.enteredAt || now;
       cur.notifyAt = old.notifyAt || 0;
+      // 进区价沿用首次进区快照；旧数据缺字段时保持 null，不用现价兜底。
+      cur.enterPrice =
+        Number.isFinite(Number(old.enterPrice)) && Number(old.enterPrice) > 0
+          ? Number(old.enterPrice)
+          : null;
     } else {
       cur.enteredAt = now;
       cur.notifyAt = now;
+      cur.enterPrice =
+        Number.isFinite(Number(cur.price)) && Number(cur.price) > 0
+          ? Number(cur.price)
+          : null;
       newcomers.push(symbol);
     }
   });
