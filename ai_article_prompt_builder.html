@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI文章改写提示词生成器 3.0</title>
+<style>
+:root{--bg:#f4f6f9;--panel:#fff;--ink:#202631;--muted:#77808e;--line:#e4e8ef;--blue:#2864dc;--blue2:#edf3ff;--green:#16845b;--greenbg:#eaf7f0;--amber:#98620a;--amberbg:#fff6df;--red:#b42318;--redbg:#fff0ee}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1180px;margin:auto;padding:30px 22px 50px}header{margin-bottom:22px}.tag{font-size:11px;letter-spacing:.12em;color:var(--blue);font-weight:800}h1{font-size:27px;line-height:1.3;margin:7px 0}.sub{margin:0;color:var(--muted)}
+.grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(340px,.95fr);gap:18px;align-items:start}.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:19px;box-shadow:0 5px 20px #1c2b4508}.head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}h2{font-size:16px;margin:0}.small{font-size:12px;color:var(--muted)}
+textarea{width:100%;min-height:490px;resize:vertical;border:1px solid var(--line);border-radius:11px;padding:14px;outline:none;font:13px/1.75 ui-monospace,SFMono-Regular,Consolas,monospace;color:#303846}textarea:focus{border-color:#8bb2ff;box-shadow:0 0 0 3px #2864dc12}
+.stats{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.stat{background:#f3f5f8;border-radius:8px;padding:6px 10px;font-size:12px;color:#505a68}.stat strong{color:var(--ink)}
+.statusbox{border-radius:10px;padding:11px 12px;font-size:13px;margin:12px 0}.ok{background:var(--greenbg);color:var(--green)}.warn{background:var(--amberbg);color:var(--amber)}.bad{background:var(--redbg);color:var(--red)}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}button{border:0;border-radius:10px;padding:11px 15px;font-size:14px;font-weight:700;cursor:pointer}.primary{background:var(--blue);color:#fff;flex:1}.primary:hover{background:#1e50b5}.secondary{background:#eef1f5;color:#394352}.secondary:hover{background:#e4e8ee}
+.list{display:flex;flex-direction:column;gap:8px;max-height:280px;overflow:auto}.image-item{border:1px solid var(--line);border-radius:10px;padding:10px 11px;font-size:12px;min-width:0}.image-top{display:flex;justify-content:space-between;gap:10px;margin-bottom:4px}.image-title{font-weight:700;overflow-wrap:anywhere}.image-url{color:#586579;overflow-wrap:anywhere;word-break:break-all}.image-pos{color:var(--muted);white-space:nowrap}
+.preview{white-space:pre-wrap;overflow-wrap:anywhere;background:#fafbfc;border:1px solid var(--line);border-radius:10px;padding:13px;min-height:490px;max-height:650px;overflow:auto;font:12px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;color:#3c4654}
+.note{font-size:12px;color:var(--muted);margin-top:12px}.footer{text-align:center;color:var(--muted);font-size:12px;margin-top:18px}
+@media(max-width:850px){.grid{grid-template-columns:1fr}.wrap{padding:22px 13px 38px}h1{font-size:23px}textarea,.preview{min-height:340px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="tag">PROMPT BUILDER · VERSION 3.0</div>
+<h1>AI文章改写提示词生成器</h1>
+<p class="sub">图片当作固定锚点：原位嵌入、统一 <code>![](URL)</code> 无标题、每两屏至少一张图；图片不足时自动让 AI 输出「补图建议」和搜索关键词，供你搜图后回填。</p>
+</header>
+<div class="grid">
+<section class="panel">
+<div class="head"><h2>01 / 粘贴文章原文</h2><span class="small">支持 Markdown</span></div>
+<textarea id="source" spellcheck="false" placeholder="将文章原文完整粘贴到这里。请尽量使用包含真实 Markdown 图片代码的原文，例如：
+![](https://example.com/photo.jpg)
+
+如果粘贴来源把图片转换成了普通文字或彻底丢失，网页无法凭空恢复图片，会在下方提醒。"></textarea>
+<div class="stats">
+<span class="stat">字符 <strong id="chars">0</strong></span>
+<span class="stat">行数 <strong id="lines">0</strong></span>
+<span class="stat">识别图片 <strong id="count">0</strong></span>
+<span class="stat">建议图片 <strong id="need">—</strong></span>
+<span class="stat">继续阅读 <strong id="continue">未发现</strong></span>
+</div>
+<div id="alert" class="statusbox warn">请先粘贴文章。网页会自动扫描图片代码、估算图片密度。</div>
+<div class="head"><h2>图片核对</h2><span class="small">按原文顺序 · 仅本地显示，不写入提示词</span></div>
+<div id="imageList" class="list"><div class="small">尚未识别到图片。</div></div>
+<div class="actions">
+<button class="primary" id="copy">复制完整提示词</button>
+<button class="secondary" id="clear">清空原文</button>
+</div>
+<div id="feedback" class="note" aria-live="polite"></div>
+<p class="note">隐私说明：所有识别和组合都在当前浏览器本地完成，不会上传或保存你的文章。</p>
+</section>
+<section class="panel">
+<div class="head"><h2>02 / 最终提示词预览</h2><span class="small">固定规则 + 原位图片 + 密度检测 + 原文</span></div>
+<div class="preview" id="preview">粘贴原文后，这里会显示完整提示词。</div>
+</section>
+</div>
+<div class="footer">本地网页工具 · 不依赖第三方服务</div>
+</div>
+<script src="github-token-vault.js"></script>
+<script src="gate.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const source = $('source');
+const CHARS_PER_IMG = 600; // 手机端约两屏的文字量，作为每张图的最低密度
+let foundImages = [];
+
+function scanImages(text){
+  const results=[];
+  // 标准 Markdown 图片：![alt](URL) 或 ![alt](URL "title")
+  const standard=/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\)/g;
+  let m;
+  while((m=standard.exec(text))!==null){
+    results.push({index:m.index,end:standard.lastIndex,alt:m[1],url:m[2],raw:m[0]});
+  }
+  // 容错识别被复制流程转义的 Markdown：![alt]\(URL\)
+  const escaped=/!\[([^\]]*)\]\\\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\\\)/g;
+  while((m=escaped.exec(text))!==null){
+    if(!results.some(x=>x.index===m.index)){
+      results.push({index:m.index,end:escaped.lastIndex,alt:m[1],url:m[2],raw:m[0]});
+    }
+  }
+  results.sort((a,b)=>a.index-b.index);
+  return results;
+}
+function stripImages(text){
+  let t=text;
+  t=t.replace(/!\[[^\]]*\]\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\)/g,'');
+  t=t.replace(/!\[[^\]]*\]\\\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\\\)/g,'');
+  return t;
+}
+function textLen(text){
+  return stripImages(text).replace(/\s/g,'').length;
+}
+function prompt(){
+  const raw=source.value;
+  const n=foundImages.length;
+  const hasImages=n>0;
+  const len=textLen(raw);
+  const need=len>0?Math.ceil(len/CHARS_PER_IMG):0;
+  const enough=n>=need;
+  const densityNote = !raw.trim()
+    ? ''
+    : (n<need
+        ? `当前约 ${len} 字、${n} 张图，图片偏少（建议至少 ${need} 张）。请在改写后输出「补图建议」，等用户提供图片链接后再插入并输出最终完整文章。`
+        : `当前约 ${len} 字、${n} 张图，密度已达标（建议至少 ${need} 张），无需补图。`);
+  return `你是一名资深中文内容编辑。请按照以下标准，对我提供的文章进行完整改写、扩写和 Markdown 整理，最终输出可直接用于微信公众号发布的文章。
+
+■■■【最高优先级 · 以下 5 条极为重要，必须逐条严格遵守；违反任意一条即视为本次输出不合格，必须重做】■■■
+1. 本次原文共有 ${n} 张图片，必须全部直接嵌入文章原来的位置：图片代码就写在它原本所属的那段文字处，不得集中到文末、不得另起一节、不得用占位符或文字说明代替。
+2. 图片只保留图片本身：图片代码统一改写成 ![](URL) 格式，去掉 alt 文字和 title，图片下方不显示任何标题/说明文字。
+3. 正文固定使用以下四种重点标注格式，不得自行增减类型或更换符号：
+   - **加粗**：用于人物、关键名词，以及重点词汇、重点语句（密度要大，尽量多标）；
+   - <font color="#D32F2F">红色高亮</font>：用于核心观点、金句；
+   - <u>下划线</u>：用于关键事件、转折点；
+   - 引用块（行首 >）：用于有感染力的情绪表达、网友评论。
+4. 不单独列图片清单：不要在正文前后、文末或任何位置输出已有图片的清单、图片索引、编号列表或核对表；图片只能以「嵌在原文位置的那段源代码」这一种形式出现。
+5. 不改变图片顺序：${n} 张图片的先后顺序与原文完全一致，不得交换、重排、合并、拆分或漏掉任何一张。
+
+以上 5 条优先于下文所有规则；若与下文任何描述冲突，一律以这 5 条为准。请再次确认：这几点非常重要。
+
+【零、标题】
+1. 为文章拟一个吸睛的标题：制造悬念感、反差感或故事感，突出核心人物、关键反转或热点元素，避免平淡、套路化。
+2. 标题控制在 15～22 字左右，放在全文最前面，单独一行。
+
+【一、正文改写】
+1. 对全文进行实质性改写，不照搬原句，也不要只做同义词替换。
+2. 可以调整句式和表达，但必须保留原文的主要内容、重要事实、人物关系、关键事件和核心观点。
+3. 保持原文相近的叙述风格、主题方向和情绪基调；补充必要衔接和细节，使文章自然、具体、连贯。
+4. 不要堆砌空话，不要写成套路化营销号文章，避免明显 AI 腔、机械总结和重复表达。
+5. 不得编造事实、数据、引语或来源；存疑内容必须审慎表述。
+6. 原有小标题、段落层次和叙事脉络尽量保留。正文可润色、扩写，但不要删减主要内容。
+
+【二、图片是不可移动的固定锚点】
+${hasImages ? `本次原文共识别到 ${n} 张图片，全部位于下方原文之中。原文里的图片代码本身就是唯一依据。` : `网页没有识别到标准 Markdown 图片代码。请不要声称已经保留图片。如果原文实际有图片但未显示为 Markdown 图片代码，请明确提醒我重新粘贴包含图片源码的原文。`}
+1. 图片必须逐张保留，数量为 ${n} 张，不得遗漏、增加、替换或自行搜索图片。
+2. 图片代码统一改写成 ![](URL) 格式（去掉 alt 和 title），图片下方不显示任何标题/说明文字。
+3. 图片是固定锚点：只允许改写图片之间的正文，图片位置、先后顺序、前后文区块关系不变。
+4. 不得将图片代码改成普通链接、文字说明、占位符、HTML 图片标签。
+5. 不得因为扩写、调整段落或重组叙述而移动图片。若确实无法判断某张图片对应哪段文字，宁可保留原位置，也不要猜测。
+
+【三、图片密度与补图】
+1. 手机端阅读，每滚动两屏至少应有一张图片（约每 ${CHARS_PER_IMG} 字一张图）。
+2. ${densityNote}
+3. 如果需要补图，请在正文输出完毕后，单独附一个「补图建议」区块，逐条列出：建议补图的位置（引用原文对应的一句话作为锚点）+ 每处 2～3 个搜索关键词；不要把补图建议混进正文，也不要直接搜图或编造图片链接。等用户搜好图、提供图片链接后，再把图片按位置插入正文，输出最终完整文章。
+
+【四、格式与特殊内容】
+1. 正文使用四种重点标注格式（同最高优先级第 3 条），其中加粗密度要大：人物、关键名词要加粗，重点词汇和重点语句也要加粗；红色高亮只给核心观点与金句；下划线只给关键事件与转折点；引用块只给有感染力的情绪表达与网友评论。适度标注，避免整段或满屏标注。
+2. 原文中的“继续阅读”必须原样保留，保持其在文章中的位置，不得删除、改写或挪到无关位置。
+3. 原文中的链接、引用、特殊文字和有意义的格式尽量保留。
+4. 直接输出完整文章，不要解释修改思路，不要输出执行过程或自我评价。
+
+【五、输出前强制自检】
+请在内部逐项核对后再输出：
+- 图片数量：输出必须为 ${n} 张，与原文一致，一张不多一张不少。
+- 图片代码：已统一为 ![](URL) 格式，图片下方无任何标题/说明文字。
+- 图片位置：每张图仍直接嵌在原文原来的位置，没有集中到文末或另起一节。
+- 图片顺序：与原文完全一致。
+- 图片清单：输出中不存在已有图片的清单、索引或核对表。
+- 图片密度：手机端每两屏至少一张图；若不足已附「补图建议」。
+- 标题：已输出一个吸睛的标题，置于全文最前。
+- 正文标注：四种格式（加粗 / 红色高亮 / 下划线 / 引用块）使用正确，加粗密度足够。
+- “继续阅读”：若原文存在，输出中必须原样存在。
+- 正文：主要事实、事件、人物关系和观点没有遗漏。
+不要在文章末尾附加自检报告；直接给我完整文章。
+
+【需要处理的文章原文开始】
+${raw}
+【需要处理的文章原文结束】`;
+}
+function update(){
+  const text=source.value;
+  foundImages=scanImages(text);
+  const len=textLen(text);
+  const need=len>0?Math.ceil(len/CHARS_PER_IMG):0;
+  $('chars').textContent=len.toLocaleString('zh-CN');
+  $('lines').textContent=text ? text.split(/\r\n|\r|\n/).length.toLocaleString('zh-CN') : '0';
+  $('count').textContent=foundImages.length;
+  $('need').textContent=need?need.toLocaleString('zh-CN'):'—';
+  $('continue').textContent=text.includes('继续阅读')?'已发现':'未发现';
+  const list=$('imageList'); list.innerHTML='';
+  foundImages.forEach((im,i)=>{
+    const row=document.createElement('div'); row.className='image-item';
+    const top=document.createElement('div'); top.className='image-top';
+    const title=document.createElement('span'); title.className='image-title'; title.textContent=`图片 ${i+1} · ${im.alt || '无标题'}`;
+    const pos=document.createElement('span'); pos.className='image-pos'; pos.textContent=`第${text.slice(0,im.index).split(/\r\n|\r|\n/).length}行附近`;
+    const url=document.createElement('div'); url.className='image-url'; url.textContent=im.url;
+    top.append(title,pos);row.append(top,url);list.append(row);
+  });
+  if(!foundImages.length) list.innerHTML='<div class="small">尚未识别到图片。请确认粘贴内容中包含形如 ![标题](https://...) 或 ![](https://...) 的图片源码。</div>';
+  const escaped=(text.match(/!\[[^\]]*\]\\\(/g)||[]).length;
+  let cls='warn',msg='尚未识别到图片代码。若原文应该有图片，请检查复制来源是否把图片转换成了普通文字。';
+  if(!text.trim()){cls='warn';msg='请先粘贴文章。网页会自动扫描图片代码、估算图片密度。';}
+  else if(foundImages.length && foundImages.length<need){
+    cls='warn';
+    msg=`已识别 ${foundImages.length} 张图片，约 ${len} 字，图片偏少（建议至少 ${need} 张）。提示词会要求 AI 输出「补图建议」和搜索关键词。`;
+  }else if(foundImages.length){
+    cls='ok';
+    msg=`已识别 ${foundImages.length} 张图片，约 ${len} 字，密度达标（建议至少 ${need} 张）。提示词要求：原位嵌入、统一 ![](URL) 无标题、不列清单、顺序不变。`;
+  }
+  if(escaped){msg+=` 另外检测到疑似被反斜杠转义的图片语法（${escaped}处），请留意原始粘贴内容。`;}
+  $('alert').className='statusbox '+cls;$('alert').textContent=msg;
+  $('preview').textContent=text.trim()?prompt():'粘贴原文后，这里会显示完整提示词。';
+  $('feedback').textContent='';
+}
+source.addEventListener('input',update);
+$('copy').addEventListener('click',async()=>{
+  if(!source.value.trim()){ $('feedback').textContent='请先粘贴文章原文。';source.focus();return; }
+  const value=prompt();
+  try{await navigator.clipboard.writeText(value);$('feedback').textContent=`已复制完整提示词。当前识别到 ${foundImages.length} 张图片；请确认数量与原文一致。`;}
+  catch(e){
+    const t=document.createElement('textarea');t.value=value;t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();
+    const ok=document.execCommand('copy');t.remove();$('feedback').textContent=ok?'已复制完整提示词。':'自动复制失败，请手动选中右侧预览内容复制。';
+  }
+});
+$('clear').addEventListener('click',()=>{if(source.value&&confirm('确定清空当前文章吗？')){source.value='';update();source.focus();}});
+update();
+</script>
+</body>
+</html>
