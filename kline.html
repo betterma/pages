@@ -13491,7 +13491,7 @@
             /* 后台预热忽略失败 */
           }
         };
-        const concurrency = 3;
+        const concurrency = 4;
         let cursor = 0;
         const workers = Array.from(
           { length: Math.min(concurrency, symbols.length) },
@@ -13649,8 +13649,8 @@
           // 快照到位后后台预热 K 线缓存，避免进栏首画才临时逐条拉。
           const scheduleWarm =
             typeof window.requestIdleCallback === "function"
-              ? (cb) => window.requestIdleCallback(cb, { timeout: 1500 })
-              : (cb) => window.setTimeout(cb, 1200);
+              ? (cb) => window.requestIdleCallback(cb, { timeout: 400 })
+              : (cb) => window.setTimeout(cb, 200);
           scheduleWarm(() => warmFocusKlineCache());
         } catch (error) {
           console.warn("load focus zone failed", error);
@@ -27949,9 +27949,22 @@
           `https://api.binance.com/api/v3/klines?${query}`,
         ];
         let lastError = null;
+        // 单端点超时：币安某个端点在弱网下可能长时间挂起（fetch 默认不超时），
+        // 挂住会让整排 K 线一直转圈；到点快速中断并故障转移到下一个端点。
+        const ENDPOINT_TIMEOUT_MS = 7000;
         for (const url of endpoints) {
+          const attempt = new AbortController();
+          let onParentAbort = null;
+          if (signal) {
+            onParentAbort = () => attempt.abort();
+            signal.addEventListener("abort", onParentAbort);
+          }
+          const timer = setTimeout(() => attempt.abort(), ENDPOINT_TIMEOUT_MS);
           try {
-            const response = await fetch(url, { signal, cache: "no-store" });
+            const response = await fetch(url, {
+              signal: attempt.signal,
+              cache: "no-store",
+            });
             if (!response.ok) {
               lastError = await errorFromHttpResponse(response, "币安K线");
               continue;
@@ -27974,11 +27987,23 @@
             klineFetchCache.set(cacheKey, { at: Date.now(), candles });
             return candles;
           } catch (error) {
-            if (error.name === "AbortError") throw error;
-            if (error && error.kind) {
-            lastError = error;
+            // 上层（作画轮次作废）主动 abort：原样抛出，不做端点故障转移。
+            if (signal && signal.aborted) throw error;
+            if (error.name === "AbortError") {
+              // 本端点自己超时：记为网络错误，继续尝试下一个端点。
+              lastError = classifyFetchNetworkError(
+                new Error(`${symbol} K线请求超时`),
+                "币安K线",
+              );
+            } else if (error && error.kind) {
+              lastError = error;
             } else {
               lastError = classifyFetchNetworkError(error, "币安K线");
+            }
+          } finally {
+            clearTimeout(timer);
+            if (signal && onParentAbort) {
+              signal.removeEventListener("abort", onParentAbort);
             }
           }
         }
