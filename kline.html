@@ -6040,6 +6040,20 @@
       .nail-focus-table .nail-auto-pin-kline {
         width: 168px;
         height: 62px;
+        position: relative;
+        z-index: 1;
+      }
+      /* A 潜力行签幅淡背景水印：铺在 K 线格背后，居中、极淡、不吃点击，
+         不占布局、不撑宽表格；K 线画布与文字压在水印之上。 */
+      .nail-focus-table .nail-notice-row-kline-cell {
+        position: relative;
+      }
+      .nail-focus-table .nail-focus-gain-wm {
+        justify-content: center;
+        padding-right: 0;
+        font-size: clamp(26px, 6vw, 38px);
+        opacity: 0.13;
+        z-index: 0;
       }
       .nail-focus-tag {
         display: inline-block;
@@ -18414,6 +18428,26 @@
                   : "") +
                 `</span>`
               : "";
+          // A 潜力行：复刻置顶潜力区的签幅淡背景水印。签幅优先便签基准，
+          // 其次用进区价 vs 现价；无有效签幅则不渲染水印。
+          const isA = Array.isArray(row.sources) && row.sources.includes("A");
+          const notePct = nailNoteGainDisplayPercent(symbol);
+          let focusGain = Number.isFinite(notePct) ? notePct / 100 : null;
+          if (focusGain == null) {
+            const spot = Number(ticker.price);
+            if (
+              Number.isFinite(spot) &&
+              spot > 0 &&
+              Number.isFinite(enterPriceRaw) &&
+              enterPriceRaw > 0
+            ) {
+              focusGain = spot / enterPriceRaw - 1;
+            }
+          }
+          const focusGainWm =
+            isA && Number.isFinite(focusGain)
+              ? `<span class="nail-flat-gain-watermark nail-focus-gain-wm" data-focus-gain-wm="${escapeHtml(symbol)}" aria-hidden="true">${escapeHtml(formatFlatObserveGainWholePct(focusGain))}</span>`
+              : "";
           parts.push(
             `<tbody class="nail-notice-tbody">`,
             `<tr class="nail-notice-card nail-notice-row" data-autopin-card="${escapeHtml(symbol)}" data-focus-card="${escapeHtml(symbol)}">`,
@@ -18422,6 +18456,7 @@
             focusMetaHtml,
             `</td>`,
             `<td class="nail-notice-row-kline-cell">`,
+            focusGainWm,
             `<canvas class="nail-auto-pin-kline is-loading" data-kline="${escapeHtml(symbol)}" data-autopin-chart="${escapeHtml(symbol)}" data-price-label="1"></canvas>`,
             `</td>`,
             `<td class="nail-notice-row-chg ${chCls}">${escapeHtml(Number.isFinite(change) ? formatPercent(change) : "--")}</td>`,
