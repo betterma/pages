@@ -43524,6 +43524,10 @@
           await refreshNailGreenNotices();
           await refreshOverlookState({ force: true });
           await refreshFlatObserveState({ render: nailFlatObserveMode });
+          // 手动刷新顺带重拉重点区快照（成员/进区价/盯幅签幅基准），内部已重渲+补画。
+          if (typeof loadFocusZoneShared === "function") {
+            await loadFocusZoneShared(true);
+          }
           if (nailNoticeMode === "open") renderNailNoticeList();
           showToast("钉子已刷新");
         } catch (error) {
