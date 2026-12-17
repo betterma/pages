@@ -106,25 +106,29 @@ function isCurrentWindowUp(candles, livePrice) {
  *   c2 抬升（收盘 > c1 收盘）；c2/c3 或现价站回 c0 收盘之上。
  * 命中返回描述，否则 null。
  */
-function detectPinPullbackRebound(candles, pinnedAt, livePrice) {
+function detectPinPullbackRebound(candles, pinnedAt, livePrice, now) {
   if (!Array.isArray(candles) || candles.length < 3) return null;
   const t = Number(pinnedAt);
   if (!(t > 0)) return null;
-  let i = candles.findIndex(
+  const refNow = Number(now) > 0 ? Number(now) : Date.now();
+  // 只取已收盘的蜡烛：最后一根仍在形成的 K 线不能作为 c1/c2 参与形态判定。
+  const closed = candles.filter((c) => Number(c.closeTime) <= refNow);
+  if (closed.length < 3) return null;
+  let i = closed.findIndex(
     (c) => Number(c.time) <= t && t < Number(c.closeTime),
   );
   if (i < 0) {
-    const next = candles.findIndex((c) => Number(c.time) > t);
-    i = next < 0 ? candles.length - 1 : next - 1;
+    const next = closed.findIndex((c) => Number(c.time) > t);
+    i = next < 0 ? closed.length - 1 : next - 1;
   }
-  if (i < 0 || i + 2 >= candles.length) return null;
-  if (candles.length - 1 - i > C_MAX_AGE_BARS) return null;
+  if (i < 0 || i + 2 >= closed.length) return null;
+  if (closed.length - 1 - i > C_MAX_AGE_BARS) return null;
 
   const num = (v) => Number(v);
-  const c0 = candles[i];
-  const c1 = candles[i + 1];
-  const c2 = candles[i + 2];
-  const c3 = i + 3 < candles.length ? candles[i + 3] : null;
+  const c0 = closed[i];
+  const c1 = closed[i + 1];
+  const c2 = closed[i + 2];
+  const c3 = i + 3 < closed.length ? closed[i + 3] : null;
   const o0 = num(c0.open);
   const l0 = num(c0.low);
   const c0c = num(c0.close);
@@ -392,6 +396,7 @@ async function runFocusZone(opts) {
       candles,
       Number(pin.pinnedAt || pin.at) || 0,
       livePrice,
+      now,
     );
     if (!hit) return null;
     const pinPrice = Number(pin.pinPrice);
@@ -423,11 +428,17 @@ async function runFocusZone(opts) {
         pinPrice: null,
         windowUp: false,
         cPattern: null,
-        ...extra,
       };
     }
-    if (!current[symbol].sources.includes(source)) {
-      current[symbol].sources.push(source);
+    const cur = current[symbol];
+    // 双标时把后一类的独有字段（如 C 的 cPattern）合并进来；undefined 不覆盖已有值。
+    if (extra && typeof extra === 'object') {
+      Object.keys(extra).forEach((k) => {
+        if (extra[k] !== undefined) cur[k] = extra[k];
+      });
+    }
+    if (!cur.sources.includes(source)) {
+      cur.sources.push(source);
     }
   };
 
