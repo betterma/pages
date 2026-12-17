@@ -1,15 +1,17 @@
 'use strict';
 
 /**
- * 重点观察区（A 潜力 ∪ B 自动盯）：
+ * 重点观察区（A 潜力 ∪ B 自动盯 ∪ C 回踩续涨）：
  * - A：平简观察池内后端弱规则打标 potential 的钉子（watch-flat-observe.json insights）。
  * - B：自动盯来源（auto-rising / auto-cloud / auto-rewarm）池，按云端偏好两个开关筛选：
  *   rising=开 → 当前 4h 窗上涨；abovePin=开 → 现价 > 盯价；开关关则该条件放行。
+ * - C：盯后回踩续涨（4h，锚盯点）。盯点所在根 c0 拉起阳 → c1 回踩不破位 → c2 抬升，
+ *   c2/c3 或现价站回 c0 收盘；独立于 B 的两个开关，允许与 A/B 双标。
  * - 非粘性：掉出当前集合即从快照删除，再次进入按新进处理。
  * - 新进逐币一条 markdown 文字 + 一张 4h K 线图，推 PINS 群 webhook。
  *
  * 快照 watch-focus-zone.json：
- *   { updatedAt, prefs:{rising,abovePin,updatedAt}, members:{ SYMBOL:{sources,enteredAt,lastSeenAt,notifyAt,price,change24h,enterPrice,pinPrice,windowUp} } }
+ *   { updatedAt, prefs:{rising,abovePin,updatedAt}, members:{ SYMBOL:{sources,enteredAt,lastSeenAt,notifyAt,price,change24h,enterPrice,pinPrice,windowUp,cPattern} } }
  * 偏好 watch-focus-prefs.json（前端两开关变更时上云）：
  *   { rising:boolean, abovePin:boolean, updatedAt }
  */
@@ -43,6 +45,14 @@ const AUTO_PIN_SOURCES = new Set([
   'auto-cloud',
   'auto-rewarm',
 ]);
+
+// —— C 类：盯后回踩续涨（4h，锚盯点）——
+// 盯点所在根 c0（拉起阳）→ 次根 c1 回踩（不破位）→ 再次根 c2 抬升，c2/c3 或现价站回 c0 收盘。
+const C_TRIGGER_MIN = Number(process.env.FOCUS_C_TRIGGER_MIN || 0.08); // 拉起根实体涨幅下限
+const C_PULLBACK_MIN = Number(process.env.FOCUS_C_PULLBACK_MIN || 0.03); // 回踩幅度下限
+const C_PULLBACK_MAX = Number(process.env.FOCUS_C_PULLBACK_MAX || 0.22); // 回踩幅度上限
+const C_BREAK_TOL = Number(process.env.FOCUS_C_BREAK_TOL || 0.02); // 不破位容差
+const C_MAX_AGE_BARS = Number(process.env.FOCUS_C_MAX_AGE_BARS || 4); // 盯点根距当前 ≤4 根 4h
 
 function labelOf(symbol) {
   return String(symbol || '').replace(/USDT$/i, '');
@@ -89,6 +99,69 @@ function isCurrentWindowUp(candles, livePrice) {
   return px > open;
 }
 
+/**
+ * C 类：盯后回踩续涨（口径甲，4h 锚盯点）。
+ * 以盯点时间 pinnedAt 落在的那根 c0 为拉起根：
+ *   c0 阳且实体 ≥ C_TRIGGER_MIN；c1 回踩（收低于 c0 收盘、幅度在区间内、不破 c0 低点/开盘）；
+ *   c2 抬升（收盘 > c1 收盘）；c2/c3 或现价站回 c0 收盘之上。
+ * 命中返回描述，否则 null。
+ */
+function detectPinPullbackRebound(candles, pinnedAt, livePrice) {
+  if (!Array.isArray(candles) || candles.length < 3) return null;
+  const t = Number(pinnedAt);
+  if (!(t > 0)) return null;
+  let i = candles.findIndex(
+    (c) => Number(c.time) <= t && t < Number(c.closeTime),
+  );
+  if (i < 0) {
+    const next = candles.findIndex((c) => Number(c.time) > t);
+    i = next < 0 ? candles.length - 1 : next - 1;
+  }
+  if (i < 0 || i + 2 >= candles.length) return null;
+  if (candles.length - 1 - i > C_MAX_AGE_BARS) return null;
+
+  const num = (v) => Number(v);
+  const c0 = candles[i];
+  const c1 = candles[i + 1];
+  const c2 = candles[i + 2];
+  const c3 = i + 3 < candles.length ? candles[i + 3] : null;
+  const o0 = num(c0.open);
+  const l0 = num(c0.low);
+  const c0c = num(c0.close);
+  const o1 = num(c1.open);
+  const l1 = num(c1.low);
+  const c1c = num(c1.close);
+  const c2c = num(c2.close);
+  const c3c = c3 ? num(c3.close) : NaN;
+  if (![o0, l0, c0c, o1, l1, c1c, c2c].every(Number.isFinite)) return null;
+
+  // 拉起根：阳线且实体够强
+  if (!(c0c >= o0 && c0c / o0 - 1 >= C_TRIGGER_MIN)) return null;
+  // c1 回踩：收盘低于 c0 收盘，幅度落在区间内
+  const pullback = c0c > 0 ? (c0c - c1c) / c0c : 0;
+  if (!(c1c < c0c && pullback >= C_PULLBACK_MIN && pullback <= C_PULLBACK_MAX)) {
+    return null;
+  }
+  // 不破位：低点不击穿 c0 低点，收盘不跌回 c0 开盘下方
+  if (!(l1 >= l0 * (1 - C_BREAK_TOL))) return null;
+  if (!(c1c >= o0 * (1 - C_BREAK_TOL))) return null;
+  // c2 抬升：收盘高于 c1 收盘
+  if (!(c2c > c1c)) return null;
+  // 站回拉起位：c2/c3 收盘或现价 ≥ c0 收盘
+  const reclaimed =
+    c2c >= c0c ||
+    (Number.isFinite(c3c) && c3c >= c0c) ||
+    (Number.isFinite(Number(livePrice)) && Number(livePrice) > 0 && Number(livePrice) >= c0c);
+  if (!reclaimed) return null;
+
+  return {
+    triggerAt: Number(c0.time) || null,
+    triggerClose: c0c,
+    pullbackPct: pullback,
+    reboundPct: c2c > c1c ? c2c / c1c - 1 : null,
+  };
+}
+
 async function mapPool(list, concurrency, fn) {
   const out = new Array(list.length);
   let cursor = 0;
@@ -124,8 +197,8 @@ function normalizeMembers(raw) {
     const row = src[key];
     if (!symbol || !row || typeof row !== 'object') return;
     const sources = Array.isArray(row.sources)
-      ? row.sources.filter((s) => s === 'A' || s === 'B')
-      : row.source === 'A' || row.source === 'B'
+      ? row.sources.filter((s) => s === 'A' || s === 'B' || s === 'C')
+      : row.source === 'A' || row.source === 'B' || row.source === 'C'
         ? [row.source]
         : [];
     out[symbol] = {
@@ -144,6 +217,7 @@ function normalizeMembers(raw) {
         ? Number(row.pinPrice)
         : null,
       windowUp: !!row.windowUp,
+      cPattern: row.cPattern && typeof row.cPattern === 'object' ? row.cPattern : null,
     };
   });
   return out;
@@ -294,6 +368,46 @@ async function runFocusZone(opts) {
   const bRows = evaluatedB.filter(Boolean);
   const bMap = new Map(bRows.map((row) => [row.symbol, row]));
 
+  // —— C：盯后回踩续涨（4h 锚盯点，独立于 B 的两个偏好开关；允许与 A/B 双标） ——
+  const cKlineCache = new Map();
+  const evaluatedC = await mapPool(autoPins, CONCURRENCY, async (pin) => {
+    const symbol = normalizeSymbol(pin.symbol);
+    const ticker = tickers[symbol] || {};
+    const livePrice = Number(ticker.price);
+    let candles;
+    if (cKlineCache.has(symbol)) {
+      candles = cKlineCache.get(symbol);
+    } else {
+      try {
+        candles = await fetchKlines(symbol, INTERVAL, LIMIT);
+      } catch (error) {
+        result.errors.push(
+          `c-klines:${symbol}:${error && error.message ? error.message : String(error)}`,
+        );
+        return null;
+      }
+      cKlineCache.set(symbol, candles);
+    }
+    const hit = detectPinPullbackRebound(
+      candles,
+      Number(pin.pinnedAt || pin.at) || 0,
+      livePrice,
+    );
+    if (!hit) return null;
+    const pinPrice = Number(pin.pinPrice);
+    return {
+      symbol,
+      price: Number.isFinite(livePrice) && livePrice > 0 ? livePrice : null,
+      change24h: Number.isFinite(Number(ticker.change24h))
+        ? Number(ticker.change24h)
+        : null,
+      pinPrice:
+        Number.isFinite(pinPrice) && pinPrice > 0 ? pinPrice : null,
+      cPattern: hit,
+    };
+  });
+  const cRows = evaluatedC.filter(Boolean);
+
   // —— 合并当前成员（非粘性：只保留本轮在区的） ——
   const current = {};
   const addMember = (symbol, source, extra) => {
@@ -308,6 +422,7 @@ async function runFocusZone(opts) {
         enterPrice: null,
         pinPrice: null,
         windowUp: false,
+        cPattern: null,
         ...extra,
       };
     }
@@ -341,6 +456,15 @@ async function runFocusZone(opts) {
     });
   });
 
+  cRows.forEach((row) => {
+    addMember(row.symbol, 'C', {
+      price: row.price,
+      change24h: row.change24h,
+      pinPrice: row.pinPrice,
+      cPattern: row.cPattern,
+    });
+  });
+
   // —— diff：新进 = 本轮在区、旧快照没有；掉出即不保留 ——
   const newcomers = [];
   Object.keys(current).forEach((symbol) => {
@@ -368,6 +492,7 @@ async function runFocusZone(opts) {
   result.members = Object.keys(current).length;
   result.aCount = aSymbols.size;
   result.bCount = bRows.length;
+  result.cCount = cRows.length;
   result.bStale = bStale;
   result.bBstock = bBstock;
   result.newcomers = newcomers.slice();
@@ -415,12 +540,8 @@ async function runFocusZone(opts) {
     for (const symbol of newcomers) {
       const row = current[symbol];
       const label = labelOf(symbol);
-      const both = row.sources.includes('A') && row.sources.includes('B');
-      const sourceText = both
-        ? 'A潜力·B自动盯'
-        : row.sources.includes('A')
-          ? 'A潜力'
-          : 'B自动盯';
+      const labels = { A: 'A潜力', B: 'B自动盯', C: 'C回踩续涨' };
+      const sourceText = row.sources.map((s) => labels[s] || s).join('·');
       const lines = [`**【重点观察区 · ${sourceText}】${label}**`];
       const priceText =
         row.price != null ? formatPrice(row.price) : '--';
@@ -429,6 +550,14 @@ async function runFocusZone(opts) {
       lines.push(`现价 ${priceText}${changeText}`);
       if (row.pinPrice != null) lines.push(`盯价 ${formatPrice(row.pinPrice)}`);
       if (row.windowUp) lines.push('当前窗上涨');
+      if (row.cPattern && Number.isFinite(Number(row.cPattern.pullbackPct))) {
+        const rb = Number(row.cPattern.reboundPct);
+        const pb = Number(row.cPattern.pullbackPct) * 100;
+        lines.push(
+          `回踩续涨：回踩 ${pb.toFixed(2)}%` +
+            (Number.isFinite(rb) ? ` · 反弹 ${formatPercent(rb)}` : ''),
+        );
+      }
       try {
         await sendWecomMarkdown(lines.join('\n'), webhook);
         const chart = await buildSymbolChart(symbol, {
@@ -454,4 +583,5 @@ module.exports = {
   normalizePrefs,
   normalizeMembers,
   isCurrentWindowUp,
+  detectPinPullbackRebound,
 };

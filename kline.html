@@ -6070,6 +6070,15 @@
         color: var(--accent);
         background: color-mix(in srgb, var(--accent) 14%, transparent);
       }
+      .nail-focus-tag.is-c {
+        color: #8b7cf6;
+        background: color-mix(in srgb, #8b7cf6 15%, transparent);
+      }
+      .nail-focus-c-detail {
+        margin-left: 6px;
+        font-size: 12px;
+        color: #8b7cf6;
+      }
       .nail-focus-time {
         color: var(--secondary);
         font-size: 10.5px;
@@ -12122,7 +12131,7 @@
             data-nail-seg="focus"
             role="tab"
             aria-selected="false"
-            title="重点观察区（A 潜力 ∪ B 自动盯，新进优先）"
+            title="重点观察区（A 潜力 ∪ B 自动盯 ∪ C 续涨，新进优先）"
           >
             重点<span
               class="nail-seg-badge"
@@ -12292,6 +12301,13 @@
                 data-focus-type="B"
               >
                 B 自动盯
+              </button>
+              <button
+                type="button"
+                class="nail-focus-subtab"
+                data-focus-type="C"
+              >
+                C 续涨
               </button>
             </div>
             <div class="nail-focus-wrap" id="nailFocusList"></div>
@@ -13486,7 +13502,7 @@
       // 重点观察区快照（后端 watch-focus-zone.json）：members 按 enteredAt 倒序展示。
       let focusZoneMembers = {};
       let focusZoneLoadedAt = 0;
-      // 重点区类型筛选：""=全部，"A"=仅潜力，"B"=仅自动盯；再点一次取消。
+      // 重点区类型筛选：""=全部，"A"=仅潜力，"B"=仅自动盯，"C"=仅续涨；再点一次取消。
       let focusTypeFilter = "";
       let focusPrefsSaveTimer = 0;
       let focusPrefsSaving = false;
@@ -13584,8 +13600,8 @@
           const row = src[key];
           if (!row || typeof row !== "object") return;
           const sources = Array.isArray(row.sources)
-            ? row.sources.filter((s) => s === "A" || s === "B")
-            : row.source === "A" || row.source === "B"
+            ? row.sources.filter((s) => s === "A" || s === "B" || s === "C")
+            : row.source === "A" || row.source === "B" || row.source === "C"
               ? [row.source]
               : [];
           out[symbol] = {
@@ -13603,6 +13619,8 @@
               ? Number(row.pinPrice)
               : null,
             windowUp: !!row.windowUp,
+            cPattern:
+              row.cPattern && typeof row.cPattern === "object" ? row.cPattern : null,
           };
         });
         return out;
@@ -18295,6 +18313,7 @@
           const sources = Array.isArray(row.sources) ? row.sources : [];
           if (focusTypeFilter === "A" && !sources.includes("A")) return false;
           if (focusTypeFilter === "B" && !sources.includes("B")) return false;
+          if (focusTypeFilter === "C" && !sources.includes("C")) return false;
           if (!nailBstockVisible(symbol)) return false;
           const isB = sources.includes("B");
           if (isB && !autoPinSymbolVisible(symbol)) return false;
@@ -18340,13 +18359,14 @@
           ).length;
         const countA = countOf("A");
         const countB = countOf("B");
+        const countC = countOf("C");
         Array.prototype.forEach.call(
           tabs.querySelectorAll("[data-focus-type]"),
           (btn) => {
             const type = btn.dataset.focusType;
             btn.classList.toggle("is-active", focusTypeFilter === type);
-            const label = type === "A" ? "A 潜力" : "B 自动盯";
-            const count = type === "A" ? countA : countB;
+            const label = type === "A" ? "A 潜力" : type === "B" ? "B 自动盯" : "C 续涨";
+            const count = type === "A" ? countA : type === "B" ? countB : countC;
             btn.innerHTML = `${label}<span class="nail-focus-subtab-count">${count}</span>`;
           }
         );
@@ -18359,6 +18379,9 @@
         }
         if (Array.isArray(sources) && sources.includes("B")) {
           bits.push('<span class="nail-focus-tag is-b">B 自动盯</span>');
+        }
+        if (Array.isArray(sources) && sources.includes("C")) {
+          bits.push('<span class="nail-focus-tag is-c">C 续涨</span>');
         }
         return bits.join("");
       }
@@ -18388,6 +18411,8 @@
               ? "当前筛选下暂无 A 潜力币种"
               : focusTypeFilter === "B"
               ? "当前筛选下暂无 B 自动盯币种"
+              : focusTypeFilter === "C"
+              ? "当前筛选下暂无 C 续涨币种"
               : "重点观察区暂无币种";
           listEl.innerHTML = `<div class="nail-notice-empty">${emptyText}</div>`;
           syncNailSegBadges();
@@ -18411,6 +18436,21 @@
               : "";
           const badge = focusBadgesHtml(row.sources);
           const gainRows = autoPinGainRowsHtml(symbol);
+          let cDetailHtml = "";
+          if (
+            Array.isArray(row.sources) &&
+            row.sources.includes("C") &&
+            row.cPattern
+          ) {
+            const pb = Number(row.cPattern.pullbackPct);
+            const rb = Number(row.cPattern.reboundPct);
+            const cParts = [];
+            if (Number.isFinite(pb)) cParts.push(`回踩 ${(pb * 100).toFixed(2)}%`);
+            if (Number.isFinite(rb)) cParts.push(`反弹 ${formatPercent(rb)}`);
+            if (cParts.length) {
+              cDetailHtml = `<span class="nail-focus-c-detail">${escapeHtml(cParts.join(" · "))}</span>`;
+            }
+          }
           const timeText = focusTimeText(row.enteredAt);
           const enterPriceRaw = Number(row.enterPrice);
           const enterPriceText =
@@ -18484,7 +18524,7 @@
             `<td class="nail-notice-row-chg ${chCls}">${escapeHtml(Number.isFinite(change) ? formatPercent(change) : "--")}</td>`,
             `<td class="nail-auto-pin-ops"><button type="button" class="nail-zoom" data-kline-zoom="${escapeHtml(symbol)}" title="放大 K 线" aria-label="放大 K 线">${KLINE_ZOOM_ICON_SVG}</button></td>`,
             `</tr>`,
-            `<tr class="nail-auto-pin-sub nail-focus-sub"><td></td><td colspan="3"><div class="nail-info-grid auto-pin-info nail-focus-info"><div class="nail-info-left">${badge}${gainRows}</div></div></td></tr>`,
+            `<tr class="nail-auto-pin-sub nail-focus-sub"><td></td><td colspan="3"><div class="nail-info-grid auto-pin-info nail-focus-info"><div class="nail-info-left">${badge}${cDetailHtml}${gainRows}</div></div></td></tr>`,
             `</tbody>`,
           );
         });
