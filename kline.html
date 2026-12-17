@@ -6777,6 +6777,13 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 8px;
       }
+      /* 每段包裹一层：段标题吸顶的包含块收窄到本段，滚出视区后随段离开，不再滞留顶部。 */
+      .nail-section {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
       /* 置顶列表模式：真正的 table；表头 币|K线|24h|操作，第二列起上下打通 */
       /* 同时用 class（无 :has 的旧 WebView）与 :has 兜底 */
       #nailList.is-prow-table,
@@ -8257,6 +8264,9 @@
         }
         .nail-grid {
           grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 6px;
+        }
+        .nail-section {
           gap: 6px;
         }
         .nail-kline {
@@ -12001,6 +12011,18 @@
                 aria-label="平简观察模式"
               ></button>
             </div>
+            <div class="nail-rising-row">
+              <span title="重点分栏已承接潜力币；打开后在置顶/观察列整体隐藏观察（潜力）段及其交易条">隐藏置顶观察段</span>
+              <button
+                type="button"
+                class="nail-switch"
+                id="nailHideFlatObserveSwitch"
+                role="switch"
+                aria-checked="false"
+                title="打开后置顶/观察列不再绘制观察（潜力）段与空仓·设置交易条；持有段与常看段保留。仅本机，默认显示"
+                aria-label="隐藏置顶观察段"
+              ></button>
+            </div>
             <div class="nail-rising-row nail-pool-rank-row">
               <span title="24h 涨幅前 N 进入观察池 / 自动盯；与云函数共用，默认 35">观察池前 N</span>
               <div class="nail-pool-rank-edit">
@@ -13880,6 +13902,23 @@
       } catch (_) {
         nailFlatObserveSortMode = "gain";
       }
+      /** 隐藏置顶列的观察/潜力段（重点分栏已承接潜力币）；仅本机，默认显示。 */
+      const NAIL_HIDE_FLAT_KEY = "kline-nail-hide-flat-observe-v1";
+      let nailHideFlatObserve = false;
+      try {
+        nailHideFlatObserve = localStorage.getItem(NAIL_HIDE_FLAT_KEY) === "1";
+      } catch (_) {
+        nailHideFlatObserve = false;
+      }
+      /** 持有段排序：default=跟随全局/拖拽序；costPct=按成本价涨幅从高到低。仅本机。 */
+      const NAIL_HELD_SORT_KEY = "kline-nail-held-sort-v1";
+      let nailHeldSortMode = "default";
+      try {
+        const savedHeldSort = localStorage.getItem(NAIL_HELD_SORT_KEY);
+        if (savedHeldSort === "costPct") nailHeldSortMode = "costPct";
+      } catch (_) {
+        nailHeldSortMode = "default";
+      }
       function setNailFlatObserveSortMode(mode) {
         const next = mode === "time" ? "time" : "gain";
         if (next === nailFlatObserveSortMode) return;
@@ -13891,6 +13930,37 @@
         }
         if (typeof renderNailDrawer === "function") renderNailDrawer();
         else if (typeof applyNailListOrder === "function") applyNailListOrder();
+      }
+      function syncNailHideFlatUi() {
+        const sw = document.getElementById("nailHideFlatObserveSwitch");
+        if (!sw) return;
+        sw.setAttribute(
+          "aria-checked",
+          nailHideFlatObserve ? "true" : "false",
+        );
+      }
+      function setNailHideFlatObserve(on) {
+        const next = !!on;
+        if (next === nailHideFlatObserve) return;
+        nailHideFlatObserve = next;
+        try {
+          localStorage.setItem(NAIL_HIDE_FLAT_KEY, next ? "1" : "0");
+        } catch (_) {
+          /* ignore */
+        }
+        syncNailHideFlatUi();
+        if (typeof renderNailDrawer === "function") renderNailDrawer();
+      }
+      function setNailHeldSortMode(mode) {
+        const next = mode === "costPct" ? "costPct" : "default";
+        if (next === nailHeldSortMode) return;
+        nailHeldSortMode = next;
+        try {
+          localStorage.setItem(NAIL_HELD_SORT_KEY, nailHeldSortMode);
+        } catch (_) {
+          /* ignore */
+        }
+        if (typeof renderNailDrawer === "function") renderNailDrawer();
       }
       function syncNailFlatObserveModeUi() {
         const sw = document.getElementById("nailFlatObserveModeSwitch");
@@ -41804,6 +41874,23 @@
             pinned.push(item);
           } else rest.push(item);
         }
+        // 持有段：可选按成本价涨幅从高到低（缺失成本/盈亏的沉底）。
+        if (nailHeldSortMode === "costPct" && held.length > 1) {
+          const heldPctOf = (it) => {
+            const p = holdingsPnlOf(it && it.symbol);
+            return p && typeof p.pct === "number" && Number.isFinite(p.pct)
+              ? p.pct
+              : null;
+          };
+          held.sort((a, b) => {
+            const pa = heldPctOf(a);
+            const pb = heldPctOf(b);
+            if (pa == null && pb == null) return 0;
+            if (pa == null) return 1;
+            if (pb == null) return -1;
+            return pb - pa;
+          });
+        }
         if (nailFlatObserveMode && zoneSet) {
           // 补上可见列表里可能漏掉的观察区币（不与持有/临时重复）
           const taken = new Set(
@@ -41995,8 +42082,10 @@
             : [alwaysSection, pinSection, restSection]),
         ].filter((section) => {
           if (section.id === "always") return (section.count || 0) > 0;
-          // 观察段无币也保留标题，提示本轮状态
-          if (section.id === "flat-observe") return true;
+          // 观察段无币也保留标题，提示本轮状态；设置里可整体隐藏。
+          if (section.id === "flat-observe") {
+            return !nailHideFlatObserve;
+          }
           return section.items.length > 0;
         });
       }
@@ -42023,6 +42112,7 @@
       function nailSectionLabelHtml(section) {
         let eye = "";
         let observeSort = "";
+        let heldSort = "";
         if (section.id === "pin") {
           eye = `<button type="button" class="nail-pin-review-eye" data-nail-pin-review aria-label="筛选置顶" title="滑动筛选置顶">${NAIL_PIN_REVIEW_EYE_SVG}</button>`;
         } else if (section.id === "flat-observe") {
@@ -42061,6 +42151,12 @@
             `<circle class="track" cx="8" cy="8" r="6"></circle>` +
             `<circle class="prog" cx="8" cy="8" r="6"></circle>` +
             `</svg></span>`;
+          const costPct = nailHeldSortMode === "costPct";
+          heldSort =
+            `<span class="nail-flat-observe-sort nail-held-sort" role="group" aria-label="持有区排序">` +
+            `<button type="button" data-held-sort="default" class="${costPct ? "" : "is-active"}" title="跟随默认排序">默认</button>` +
+            `<button type="button" data-held-sort="costPct" class="${costPct ? "is-active" : ""}" title="按成本价涨幅从高到低">涨幅</button>` +
+            `</span>`;
         }
         const isAlways = section.id === "always";
         const cycleAttrs = `data-nail-section-cycle="${section.id}" title="双击跳到下一段"`;
@@ -42073,7 +42169,7 @@
           ? Number(section.count)
           : section.items.length;
         const titleHtml = `<span class="nail-section-label-title"><span>${section.label}</span>${pnlBit}</span>`;
-        const endHtml = `<span class="nail-section-label-end">${alwaysActions}${observeSort}${eye}<span class="nail-section-count">${countText}</span></span>`;
+        const endHtml = `<span class="nail-section-label-end">${alwaysActions}${heldSort}${observeSort}${eye}<span class="nail-section-count">${countText}</span></span>`;
         if (section.id === "flat-observe") {
           return (
             `<div class="nail-section-label ${section.className} has-flat-trade" data-nail-section="${section.id}"${cycleAttrs}>` +
@@ -42264,24 +42360,47 @@
           restoreFlatTradeEdit(flatTradeDraft);
           return false;
         }
-        // 卡片模式：观察段标题尽量原地挪，避免毁掉交易条
+        // 卡片模式：按段维护 .nail-section 包裹容器；观察段标题尽量原地挪，避免毁掉交易条
         const keepObserveLabel = grid.querySelector(
           '.nail-section-label[data-nail-section="flat-observe"]',
         );
-        grid.querySelectorAll(".nail-section-label").forEach((el) => {
+        const sectionIds = new Set(sections.map((s) => s.id));
+        grid.querySelectorAll(":scope > .nail-section").forEach((wrap) => {
+          if (!sectionIds.has(wrap.getAttribute("data-section"))) wrap.remove();
+        });
+        grid.querySelectorAll(":scope > .nail-section-label").forEach((el) => {
           if (el !== keepObserveLabel) el.remove();
         });
         for (const section of sections) {
+          let wrap = grid.querySelector(
+            `:scope > .nail-section[data-section="${CSS.escape(section.id)}"]`,
+          );
+          if (!wrap) {
+            wrap = document.createElement("div");
+            wrap.className = "nail-section";
+            wrap.setAttribute("data-section", section.id);
+            grid.appendChild(wrap);
+          }
           if (showLabels) {
             if (section.id === "flat-observe" && keepObserveLabel) {
               syncFlatObserveSectionChrome(keepObserveLabel, section);
-              grid.appendChild(keepObserveLabel);
+              if (keepObserveLabel.parentElement !== wrap) {
+                wrap.appendChild(keepObserveLabel);
+              }
             } else {
-              const wrap = document.createElement("div");
-              wrap.innerHTML = nailSectionLabelHtml(section);
-              const labelEl = wrap.firstElementChild;
-              if (labelEl) grid.appendChild(labelEl);
+              const labelEl = wrap.querySelector(".nail-section-label");
+              const wrapEl = document.createElement("div");
+              wrapEl.innerHTML = nailSectionLabelHtml(section);
+              const next = wrapEl.firstElementChild;
+              if (next) {
+                if (labelEl) labelEl.replaceWith(next);
+                else wrap.appendChild(next);
+              }
             }
+          } else {
+            wrap.querySelectorAll(".nail-section-label").forEach((el) =>
+              el.remove(),
+            );
           }
           for (const item of section.items) {
             const key = String(item.symbol || "").toUpperCase();
@@ -42292,7 +42411,7 @@
             const card = grid.querySelector(sel);
             if (card) {
               card.setAttribute("data-nail-in-section", section.id);
-              grid.appendChild(card);
+              wrap.appendChild(card);
             }
           }
         }
@@ -42709,10 +42828,12 @@
           listEl.innerHTML = `<div class="nail-grid">${sections
             .map(
               (section) =>
+                `<div class="nail-section" data-section="${section.id}">` +
                 (showLabels ? nailSectionLabelHtml(section) : "") +
                 section.items
                   .map((item) => cardHtml(item, section.id))
-                  .join(""),
+                  .join("") +
+                `</div>`,
             )
             .join("")}</div>`;
         }
@@ -47007,6 +47128,13 @@
             );
             return;
           }
+          const heldSortBtn = event.target.closest("[data-held-sort]");
+          if (heldSortBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            setNailHeldSortMode(heldSortBtn.getAttribute("data-held-sort"));
+            return;
+          }
           const alwaysSelectToggle = event.target.closest(
             "[data-always-select-toggle]",
           );
@@ -47480,6 +47608,15 @@
         syncNailFlatObserveModeUi();
         nailFlatObserveModeSwitch.addEventListener("click", () => {
           setNailFlatObserveMode(!nailFlatObserveMode);
+        });
+      }
+      const nailHideFlatObserveSwitch = document.getElementById(
+        "nailHideFlatObserveSwitch",
+      );
+      if (nailHideFlatObserveSwitch) {
+        syncNailHideFlatUi();
+        nailHideFlatObserveSwitch.addEventListener("click", () => {
+          setNailHideFlatObserve(!nailHideFlatObserve);
         });
       }
       const nailFlatInsightBtn = document.getElementById("nailFlatInsightBtn");
