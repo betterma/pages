@@ -42361,13 +42361,18 @@
           return false;
         }
         // 卡片模式：按段维护 .nail-section 包裹容器；观察段标题尽量原地挪，避免毁掉交易条
-        const keepObserveLabel = grid.querySelector(
-          '.nail-section-label[data-nail-section="flat-observe"]',
-        );
         const sectionIds = new Set(sections.map((s) => s.id));
         grid.querySelectorAll(":scope > .nail-section").forEach((wrap) => {
           if (!sectionIds.has(wrap.getAttribute("data-section"))) wrap.remove();
         });
+        let keepObserveLabel = grid.querySelector(
+          '.nail-section-label[data-nail-section="flat-observe"]',
+        );
+        // 观察段已被隐藏/过滤时，旧标题（含交易条）一并清掉，避免残留。
+        if (keepObserveLabel && !sectionIds.has("flat-observe")) {
+          keepObserveLabel.remove();
+          keepObserveLabel = null;
+        }
         grid.querySelectorAll(":scope > .nail-section-label").forEach((el) => {
           if (el !== keepObserveLabel) el.remove();
         });
