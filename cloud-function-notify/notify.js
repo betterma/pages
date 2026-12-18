@@ -116,9 +116,15 @@ let pruneStaleAutoPinNails = async () => ({
   reason: 'module-missing',
   removed: [],
 });
+let evictDroppedZoneAutoPins = async () => ({
+  skipped: true,
+  reason: 'module-missing',
+  removed: [],
+});
 try {
-  pruneStaleAutoPinNails =
-    require('./prune-stale-auto-pin-nails').pruneStaleAutoPinNails;
+  const pruneModule = require('./prune-stale-auto-pin-nails');
+  pruneStaleAutoPinNails = pruneModule.pruneStaleAutoPinNails;
+  evictDroppedZoneAutoPins = pruneModule.evictDroppedZoneAutoPins;
 } catch (error) {
   console.warn(
     'prune-stale-auto-pin-nails module missing — 请整包上传 cloud-function-notify',
@@ -1640,6 +1646,42 @@ async function main(event, context) {
       error && error.message ? error.message : error,
     );
     autoPinNails = [];
+  }
+
+  // 掉区即时清退：本轮掉出观察池的自动盯钉，当场从 pins/nails 移除，
+  // 不再依赖过期/触底延后清退。手置顶与持仓币受保护保留（沿用过期清退口径）。
+  let droppedEvict = { skipped: true, reason: 'not-run', removed: [] };
+  if (autoDropped.length) {
+    try {
+      droppedEvict = await evictDroppedZoneAutoPins({
+        now,
+        pins,
+        pinsFile,
+        nailsPath: CONFIG.NAILS_PATH,
+        pinsPath: CONFIG.PINS_PATH,
+        dropped: autoDropped,
+      });
+      if (Array.isArray(droppedEvict.pins)) {
+        pins = droppedEvict.pins;
+      }
+      if (droppedEvict.removed && droppedEvict.removed.length) {
+        console.log(
+          'evict-dropped-auto-pins',
+          JSON.stringify({
+            removed: droppedEvict.removed.length,
+            sample: droppedEvict.removed.slice(0, 12),
+            protectedPinned: (droppedEvict.protectedPinned || []).length,
+            protectedHeld: (droppedEvict.protectedHeld || []).length,
+          }),
+        );
+      }
+    } catch (error) {
+      console.warn(
+        'evict-dropped-auto-pins failed',
+        error && error.message ? error.message : error,
+      );
+      droppedEvict = { skipped: true, reason: 'error', removed: [] };
+    }
   }
 
   // 盯点已落在 18 根 4h 最旧前 1/3 → 离钉并清自动盯。

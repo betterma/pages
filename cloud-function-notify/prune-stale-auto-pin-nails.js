@@ -85,6 +85,39 @@ function shouldSkipPinnedNail(nail) {
   return !isAutoPinnedSource(nail);
 }
 
+/** 持仓中的币：不清退自动盯钉子（持有段依赖钉子名单；盈亏 lots 仍在会少一张卡）。 */
+async function loadHeldProtectSet() {
+  const heldProtect = new Set();
+  try {
+    const holdingsFile = await loadJson(HOLDINGS_PATH);
+    const data =
+      holdingsFile && holdingsFile.data && typeof holdingsFile.data === 'object'
+        ? holdingsFile.data
+        : {};
+    (Array.isArray(data.symbols) ? data.symbols : []).forEach((raw) => {
+      const key = String(raw || '')
+        .trim()
+        .toUpperCase();
+      if (key && key !== 'USDT') heldProtect.add(key);
+    });
+    const lots =
+      data.entryLots && typeof data.entryLots === 'object' ? data.entryLots : {};
+    Object.keys(lots).forEach((raw) => {
+      const key = String(raw || '')
+        .trim()
+        .toUpperCase();
+      if (!key || key === 'USDT') return;
+      if (Array.isArray(lots[raw]) && lots[raw].length) heldProtect.add(key);
+    });
+  } catch (error) {
+    console.warn(
+      'prune-stale-auto-pin-nails holdings protect skipped',
+      error && error.message ? error.message : error,
+    );
+  }
+  return heldProtect;
+}
+
 /** pinIdx 落在最旧前 1/3（含滚出左缘→0）则过期。 */
 function isPinInOldestThird(candles, pinnedAt) {
   if (!Array.isArray(candles) || !candles.length) return false;
@@ -187,35 +220,7 @@ async function pruneStaleAutoPinNails(options) {
     return result;
   }
 
-  // 持仓中的币：不清退自动盯钉子（持有段依赖钉子名单；盈亏 lots 仍在会少一张卡）。
-  const heldProtect = new Set();
-  try {
-    const holdingsFile = await loadJson(HOLDINGS_PATH);
-    const data =
-      holdingsFile && holdingsFile.data && typeof holdingsFile.data === 'object'
-        ? holdingsFile.data
-        : {};
-    (Array.isArray(data.symbols) ? data.symbols : []).forEach((raw) => {
-      const key = String(raw || '')
-        .trim()
-        .toUpperCase();
-      if (key && key !== 'USDT') heldProtect.add(key);
-    });
-    const lots =
-      data.entryLots && typeof data.entryLots === 'object' ? data.entryLots : {};
-    Object.keys(lots).forEach((raw) => {
-      const key = String(raw || '')
-        .trim()
-        .toUpperCase();
-      if (!key || key === 'USDT') return;
-      if (Array.isArray(lots[raw]) && lots[raw].length) heldProtect.add(key);
-    });
-  } catch (error) {
-    console.warn(
-      'prune-stale-auto-pin-nails holdings protect skipped',
-      error && error.message ? error.message : error,
-    );
-  }
+  const heldProtect = await loadHeldProtectSet();
   result.heldProtected = heldProtect.size;
 
   const candidates = [];
@@ -329,8 +334,152 @@ async function pruneStaleAutoPinNails(options) {
   return result;
 }
 
+/**
+ * 掉区即时清退：本轮掉出观察池的自动盯钉，当场从 pins/nails 移除，
+ * 不再依赖过期/触底延后清退。沿用保护口径：
+ * - 仅清自动盯来源（auto-rising/cloud/rewarm）；
+ * - 手置顶钉子（pinned===true / pinnedAt>0 且非 auto 源）跳过；
+ * - 持仓关注 / 仍有 lots 的币跳过。
+ *
+ * @param {{ now?:number, pins?:object[], pinsFile?:{data?:object,sha?:string},
+ *   nailsPath?:string, pinsPath?:string, dropped?:string[] }} [options]
+ */
+async function evictDroppedZoneAutoPins(options) {
+  const opts = options || {};
+  const now = Number(opts.now) || Date.now();
+  const nailsPath = String(opts.nailsPath || NAILS_PATH).trim() || NAILS_PATH;
+  const pinsPath = String(opts.pinsPath || PINS_PATH).trim() || PINS_PATH;
+  const dropped = (Array.isArray(opts.dropped) ? opts.dropped : [])
+    .map((s) => String(s || '').trim().toUpperCase())
+    .filter(Boolean);
+  const result = {
+    skipped: false,
+    reason: null,
+    removed: [],
+    protectedPinned: [],
+    protectedHeld: [],
+    pins: null,
+  };
+
+  let pins = normalizePinList(
+    Array.isArray(opts.pins)
+      ? opts.pins
+      : (opts.pinsFile &&
+          opts.pinsFile.data &&
+          (opts.pinsFile.data.pins || opts.pinsFile.data)) || [],
+  );
+  let pinsFile = opts.pinsFile || null;
+  if (!Array.isArray(opts.pins) && !pinsFile) {
+    pinsFile = await loadJson(pinsPath);
+    pins = normalizePinList(
+      (pinsFile.data && pinsFile.data.pins) ||
+        (Array.isArray(pinsFile.data) ? pinsFile.data : []),
+    );
+  }
+  const pinBySymbol = new Map(pins.map((row) => [row.symbol, row]));
+
+  const nailsFile = await loadJson(nailsPath);
+  const nails = Array.isArray(nailsFile.data && nailsFile.data.nails)
+    ? nailsFile.data.nails
+    : [];
+  const nailBySymbol = new Map(
+    nails.map((nail) => [
+      String((nail && nail.symbol) || '').trim().toUpperCase(),
+      nail,
+    ]),
+  );
+
+  const heldProtect = await loadHeldProtectSet();
+  result.heldProtected = heldProtect.size;
+
+  const removed = new Set();
+  dropped.forEach((key) => {
+    const pin = pinBySymbol.get(key);
+    if (!pin || !isAutoPinSource(pin.source)) return; // 非自动盯来源，不动
+    const nail = nailBySymbol.get(key);
+    if (nail && shouldSkipPinnedNail(nail)) {
+      result.protectedPinned.push(key);
+      return;
+    }
+    if (heldProtect.has(key)) {
+      result.protectedHeld.push(key);
+      return;
+    }
+    removed.add(key);
+  });
+
+  if (!removed.size) {
+    result.skipped = true;
+    result.reason = 'no-evictable';
+    result.pins = pins;
+    return result;
+  }
+
+  const nextNails = nails.filter((nail) => {
+    const key = String((nail && nail.symbol) || '')
+      .trim()
+      .toUpperCase();
+    return !removed.has(key);
+  });
+  const nextPins = pins.filter((row) => {
+    const key = String((row && row.symbol) || '')
+      .trim()
+      .toUpperCase();
+    if (!removed.has(key)) return true;
+    // 只清自动盯；手动钉保留（候选理论上不会含手动）。
+    return !isAutoPinSource(row && row.source);
+  });
+
+  const dismissed = new Set(
+    (Array.isArray(nailsFile.data && nailsFile.data.dismissedNails)
+      ? nailsFile.data.dismissedNails
+      : []
+    )
+      .map((s) => String(s || '').trim().toUpperCase())
+      .filter(Boolean),
+  );
+  const browseMaskAt = Number(nailsFile.data && nailsFile.data.browseMaskAt) || 0;
+  const browseRevealed = Array.isArray(
+    nailsFile.data && nailsFile.data.browseRevealed,
+  )
+    ? nailsFile.data.browseRevealed
+    : [];
+
+  await saveJson(
+    nailsPath,
+    {
+      nails: nextNails.map((item, order) => ({ ...item, order })),
+      nailsUpdatedAt: now,
+      updatedAt: Date.now(),
+      browseMaskAt,
+      browseRevealed,
+      dismissedNails: [...dismissed],
+    },
+    nailsFile.sha,
+    `Evict dropped auto-pin nails -${removed.size}`,
+  );
+
+  if (!pinsFile || !pinsFile.sha) {
+    pinsFile = await loadJson(pinsPath);
+  }
+  await saveJson(
+    pinsPath,
+    {
+      pins: normalizePinList(nextPins),
+      pinsUpdatedAt: Date.now(),
+    },
+    pinsFile && pinsFile.sha,
+    `Evict dropped auto-pin pins -${removed.size}`,
+  );
+
+  result.removed = [...removed];
+  result.pins = nextPins;
+  return result;
+}
+
 module.exports = {
   pruneStaleAutoPinNails,
+  evictDroppedZoneAutoPins,
   isPinInOldestThird,
   isAutoPinnedSource,
   shouldSkipPinnedNail,
