@@ -28258,6 +28258,18 @@
             else lastError = classifyFetchNetworkError(error, "币安行情");
           }
         }
+        // 批量接口在部分镜像/弱网下整批 400/503：回退逐个单币拉取，
+        // 避免整批缺现价被「高于盯价 / 窗上涨」闸门误藏。
+        let fallbackOk = 0;
+        for (const key of keys) {
+          try {
+            await fetchBinanceTickerForSymbol(key);
+            fallbackOk += 1;
+          } catch (error) {
+            console.warn("单币补价失败", key, error);
+          }
+        }
+        if (fallbackOk > 0) return fallbackOk;
         throw lastError || new Error("行情请求失败");
       }
 
