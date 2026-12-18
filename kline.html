@@ -6043,17 +6043,24 @@
         position: relative;
         z-index: 1;
       }
-      /* A 潜力行签幅淡背景水印：铺在 K 线格背后，居中、极淡、不吃点击，
-         不占布局、不撑宽表格；K 线画布与文字压在水印之上。 */
-      .nail-focus-table .nail-notice-row-kline-cell {
+      /* A 潜力行签幅淡背景水印：挪到币名格，垫在币名/时间·进区价文字背后，
+         左对齐、极淡、不吃点击，不占布局、不撑宽表格；文字压在水印之上。 */
+      .nail-focus-table .nail-notice-row-name {
         position: relative;
       }
       .nail-focus-table .nail-focus-gain-wm {
-        justify-content: center;
+        justify-content: flex-start;
+        align-items: flex-end;
         padding-right: 0;
-        font-size: clamp(26px, 6vw, 38px);
+        padding-left: 2px;
+        font-size: clamp(20px, 5vw, 30px);
         opacity: 0.13;
         z-index: 0;
+      }
+      .nail-focus-table .nail-focus-name,
+      .nail-focus-table .nail-focus-meta {
+        position: relative;
+        z-index: 1;
       }
       .nail-focus-tag {
         display: inline-block;
@@ -18882,9 +18889,9 @@
             `<td class="nail-notice-row-name">`,
             `<button type="button" class="nail-notice-name nail-focus-name" data-focus-jump="${escapeHtml(symbol)}" data-focus-sources="${escapeHtml((Array.isArray(row.sources) ? row.sources : []).join(","))}">${escapeHtml(label)}</button>`,
             focusMetaHtml,
+            focusGainWm,
             `</td>`,
             `<td class="nail-notice-row-kline-cell">`,
-            focusGainWm,
             `<canvas class="nail-auto-pin-kline is-loading" data-kline="${escapeHtml(symbol)}" data-autopin-chart="${escapeHtml(symbol)}" data-price-label="1"></canvas>`,
             `</td>`,
             `<td class="nail-notice-row-chg ${chCls}">${escapeHtml(Number.isFinite(change) ? formatPercent(change) : "--")}</td>`,
