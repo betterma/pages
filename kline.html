@@ -18719,6 +18719,22 @@
             olderCards.push({ symbol: key, at, count: stat.count });
           });
         });
+        // 重点 B 池是「自动盯来源」：把已在 B 池、仍过闸门、尚未入列的成员并入兜底，
+        // 避免动作日志漏记 / 超窗 / 被合并时，重点 B 可见而自动盯漏收。
+        try {
+          Object.keys(focusZoneMembers || {}).forEach((key) => {
+            if (seen.has(key)) return;
+            const row = focusZoneMembers[key] || {};
+            if (!Array.isArray(row.sources) || !row.sources.includes("B")) return;
+            if (!autoPinSymbolVisible(key)) return;
+            seen.add(key);
+            const at = Number(row.enteredAt) || Date.now();
+            if (at >= cutoff) cards.push({ symbol: key, at });
+            else olderCards.push({ symbol: key, at, count: 1 });
+          });
+        } catch (_) {
+          /* 重点快照未就绪时忽略 */
+        }
 
         // 俯瞰置顶块：迁入「通知」分栏，仍可折叠；自动盯列表只放近期/更早记录。
         let overlookHtml = "";
@@ -27220,6 +27236,12 @@
           console.warn(error);
         }
         applyBlacklistToWatchPool();
+        // 各快照就绪后重算一次两栏闸门，避免首渲缺现价 / 缺钉单 / 缺历史时误藏满足条件的币。
+        try {
+          void refreshNailAutoPinAndFocusListings();
+        } catch (_) {
+          /* 启动兜底重绘失败忽略 */
+        }
         lastSharedStateAt = Date.now();
         return { fromCache: false };
       }
