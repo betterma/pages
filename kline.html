@@ -18430,6 +18430,50 @@
         flashFocusName(btn);
       }
 
+      /**
+       * 重点分栏点币名：切到自动盯分栏，在列表里找回对应卡片并滚到可视区闪一下；
+       * 自动盯（含通知分栏俯瞰块）里都找不到时，弹轻提示告知。
+       */
+      function jumpFocusToAutoPin(symbol) {
+        const key = String(symbol || "").trim().toUpperCase();
+        if (!key) return;
+        const find = () => {
+          const esc = CSS.escape ? CSS.escape(key) : key;
+          const roots = [
+            document.getElementById("nailAutoPinList"),
+            document.getElementById("nailNoticeList"),
+          ];
+          for (const root of roots) {
+            if (root) {
+              const card = root.querySelector(`[data-autopin-card="${esc}"]`);
+              if (card) return card;
+            }
+          }
+          return null;
+        };
+        // 列表在切分栏后异步渲染，短轮询等卡片出现；超时仍找不到再提示。
+        const locate = (attempt) => {
+          const card = find();
+          if (card) {
+            scrollJumpTargetIntoView(card, { resettle: true });
+            return;
+          }
+          if (attempt >= 15) {
+            showToast(`${key.replace(/USDT$/i, "")} 不在自动盯列表`, {
+              error: true,
+            });
+            return;
+          }
+          window.setTimeout(() => locate(attempt + 1), 100);
+        };
+        const start = () => locate(0);
+        if (nailSegment !== "autopin") {
+          Promise.resolve(setNailSegment("autopin")).then(start).catch(start);
+        } else {
+          start();
+        }
+      }
+
       /** 行情刷新后，就地更新自动盯卡片/行里的盯幅、签幅文字。可只刷单张卡片。 */
       function syncNailAutoPinInfo(rootScope) {
         const roots = rootScope
@@ -18822,7 +18866,7 @@
           btn.addEventListener("click", (event) => {
             event.preventDefault();
             event.stopPropagation();
-            jumpNailNoticeToSymbol(sym);
+            jumpFocusToAutoPin(sym);
           });
           btn.addEventListener("dblclick", (event) => {
             event.preventDefault();
