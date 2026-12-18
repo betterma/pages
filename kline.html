@@ -6439,7 +6439,52 @@
         user-select: none;
       }
       /* ===== 钉子页分栏：置顶 / 通知 / 自动盯 / 雷达 平铺在同一层 ===== */
+      /* 底部双段导航：上行二级段，下行一级分栏；切换都落在拇指热区。 */
+      .nail-sub-segments {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 10px 2px;
+        background: var(--grouped);
+        flex: 0 0 auto;
+        order: 3;
+        min-height: 44px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .nail-sub-segments::-webkit-scrollbar { display: none; }
+      /* 迁入的二级容器去掉自带定位/边距/背景，并入双段条 */
+      .nail-sub-segments .nail-focus-subtabs,
+      .nail-sub-segments .nail-section-tabs,
+      .nail-sub-segments .nail-notice-delta-filter {
+        display: flex;
+        flex: 1 1 auto;
+        align-items: center;
+        gap: 6px;
+        padding: 0;
+        background: transparent;
+        border: 0;
+        height: auto;
+        width: 100%;
+        position: static;
+        overflow-x: auto;
+        scrollbar-width: none;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        grid-template-columns: none;
+      }
+      /* 二级按钮触控尺寸：高约 38px，横向不挤不泛 */
+      .nail-sub-segments .nail-focus-subtab,
+      .nail-sub-segments .nail-section-tab,
+      .nail-sub-segments .nail-notice-delta-filter button {
+        flex: 0 0 auto;
+        min-height: 38px;
+        padding: 7px 12px;
+        border-radius: 9px;
+        font-size: 13px;
+      }
       .nail-segments {
+        order: 4;
         display: flex;
         align-items: stretch;
         gap: 2px;
@@ -6464,7 +6509,7 @@
         order: 2;
       }
       .nail-panel .nail-batch-bar {
-        order: 4;
+        order: 5;
       }
       .nail-seg-tab {
         position: relative;
@@ -12180,6 +12225,13 @@
             </div>
           </div>
         </div>
+        <div
+          class="nail-sub-segments"
+          id="nailSubSegments"
+          role="tablist"
+          aria-label="当前分栏内分段"
+          hidden
+        ></div>
         <div
           class="nail-segments"
           id="nailSegments"
@@ -39006,6 +39058,46 @@
         });
       }
 
+      // 底部双段导航：把当前一级对应的二级段容器迁入上行条；无二级的分栏收起上行条。
+      function syncNailSubSegmentTabsOnce() {
+        const sub = document.getElementById("nailSubSegments");
+        if (!sub || sub.dataset.subBound === "1") return;
+        sub.dataset.subBound = "1";
+        // 置顶段 tab 原委托挂在 #nailList；迁入双段条后在这里补同一套切换。
+        sub.addEventListener("click", (event) => {
+          const secTab = event.target.closest("[data-section-tab]");
+          if (!secTab) return;
+          event.preventDefault();
+          event.stopPropagation();
+          nailActiveSection = secTab.getAttribute("data-section-tab");
+          applyNailSectionTabs();
+        });
+      }
+
+      function syncNailSubSegments() {
+        const sub = document.getElementById("nailSubSegments");
+        if (!sub) return;
+        syncNailSubSegmentTabsOnce();
+        const focusTabs = document.getElementById("nailFocusTypeTabs");
+        const pinnedTabs = document.querySelector("#nailList .nail-section-tabs");
+        const noticeTabs = document.getElementById("nailNoticeDeltaFilter");
+        const groups = [focusTabs, pinnedTabs, noticeTabs];
+        let active = null;
+        if (nailSegment === "focus") active = focusTabs;
+        else if (nailSegment === "pinned") active = pinnedTabs;
+        else if (nailSegment === "notice") active = noticeTabs;
+        groups.forEach((el) => {
+          if (!el) return;
+          if (el === active) {
+            sub.appendChild(el);
+            el.hidden = false;
+          } else {
+            el.hidden = true;
+          }
+        });
+        sub.hidden = !active;
+      }
+
       function nailSegBadge(el, count) {
         if (!el) return;
         const n = Math.max(0, Math.floor(Number(count) || 0));
@@ -39885,6 +39977,7 @@
         nailSegment = next;
         writeLocalNailSegment(next);
         applyNailSegmentUi();
+        syncNailSubSegments();
         // 换分栏时收起旧分栏操作栏 / 交易条，避免底栏挂在新分栏上。
         if (changed) {
           setFocusActionSymbol(null);
@@ -42834,6 +42927,7 @@
           if (thead) table.insertBefore(thead, table.firstChild);
           syncNailAlwaysSectionCollapseUi();
           applyNailSectionTabs();
+          syncNailSubSegments();
           restoreFlatTradeEdit(flatTradeDraft);
           return true;
         }
@@ -42938,6 +43032,7 @@
             });
         }
         applyNailSectionTabs();
+        syncNailSubSegments();
         restoreFlatTradeEdit(flatTradeDraft);
         return true;
       }
@@ -43335,6 +43430,7 @@
         syncNailHeldRefreshRing();
         syncNailAlwaysSectionCollapseUi();
         applyNailSectionTabs();
+        syncNailSubSegments();
         if (isNailDrawerOpen()) {
           requestAnimationFrame(() => {
             requestAnimationFrame(() => {
