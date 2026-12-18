@@ -6037,6 +6037,42 @@
         font-variant-numeric: tabular-nums;
         opacity: 0.75;
       }
+      /* 置顶分栏内部分段 tab（吸顶分段控件） */
+      .nail-section-tabs {
+        position: sticky;
+        top: 0;
+        z-index: 6;
+        display: flex;
+        gap: 4px;
+        padding: 6px 10px 2px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        background: var(--bg);
+      }
+      .nail-section-tabs::-webkit-scrollbar { display: none; }
+      .nail-section-tab {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 6px 10px;
+        border: 0;
+        border-radius: 8px;
+        background: var(--tertiary, rgba(127, 133, 145, 0.12));
+        color: var(--secondary);
+        font-family: inherit;
+        font-size: 12.5px;
+        cursor: pointer;
+      }
+      .nail-section-tab.is-active {
+        background: var(--accent-soft, rgba(47, 143, 110, 0.16));
+        color: var(--accent, #2f8f6e);
+        font-weight: 650;
+      }
+      .nail-section-tab-count {
+        font-variant-numeric: tabular-nums;
+        opacity: 0.75;
+      }
       .nail-focus-table .nail-auto-pin-kline {
         width: 168px;
         height: 62px;
@@ -19544,6 +19580,8 @@
       let alwaysWatchSyncing = false;
       /** 置顶分栏「常看」段折叠：已改为双击跳段，折叠态固定收起不用。 */
       let nailAlwaysSectionCollapsed = false;
+      /** 置顶分栏当前选中段（吸顶分段 tab）；空 = 自动取第一个可见段。 */
+      let nailActiveSection = "";
 
       function setNailAlwaysSectionCollapsed(on) {
         const next = !!on;
@@ -42450,6 +42488,56 @@
         );
       }
 
+      function nailSectionTabsHtml(sections) {
+        if (!sections || sections.length <= 1) return "";
+        const active = nailActiveSection && sections.some((s) => s.id === nailActiveSection)
+          ? nailActiveSection
+          : sections[0].id;
+        return (
+          `<div class="nail-section-tabs" role="tablist" aria-label="置顶分段">` +
+          sections
+            .map((s) => {
+              const n = Number.isFinite(Number(s.count)) ? Number(s.count) : s.items.length;
+              const on = s.id === active;
+              return `<button type="button" class="nail-section-tab${on ? " is-active" : ""}" data-section-tab="${s.id}" role="tab" aria-selected="${on ? "true" : "false"}">${escapeHtml(s.label)}<span class="nail-section-tab-count">${n}</span></button>`;
+            })
+            .join("") +
+          `</div>`
+        );
+      }
+
+      function applyNailSectionTabs() {
+        const listEl = document.getElementById("nailList");
+        if (!listEl) return;
+        const sections = nailDrawerSectionParts(nailDrawerVisibleItems());
+        const ids = sections.map((s) => s.id);
+        if (!ids.length) return;
+        let active = ids.includes(nailActiveSection) ? nailActiveSection : ids[0];
+        // 临时露出段存在时优先切到该段。
+        if (ids.includes("jump")) active = "jump";
+        nailActiveSection = active;
+        listEl.querySelectorAll("[data-section-tab]").forEach((btn) => {
+          const on = btn.getAttribute("data-section-tab") === active;
+          btn.classList.toggle("is-active", on);
+          btn.setAttribute("aria-selected", on ? "true" : "false");
+        });
+        sections.forEach((sec) => {
+          const show = sec.id === active;
+          const sel = CSS.escape ? CSS.escape(sec.id) : sec.id;
+          listEl
+            .querySelectorAll(`:scope > .nail-section[data-section="${sel}"]`)
+            .forEach((wrap) => { wrap.hidden = !show; });
+          const lab = listEl.querySelector(
+            `tr.nail-section-row [data-nail-section="${sel}"]`,
+          );
+          const secRow = lab ? lab.closest("tr.nail-section-row") : null;
+          if (secRow) secRow.hidden = !show;
+          listEl
+            .querySelectorAll(`.nail-prow-tbody[data-nail-in-section="${sel}"]`)
+            .forEach((body) => { body.hidden = !show; });
+        });
+      }
+
       const NAIL_PIN_REVIEW_EYE_SVG =
         '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
       const NAIL_FLAT_OBSERVE_EYE_OFF_SVG =
@@ -42698,6 +42786,7 @@
           }
           if (thead) table.insertBefore(thead, table.firstChild);
           syncNailAlwaysSectionCollapseUi();
+          applyNailSectionTabs();
           restoreFlatTradeEdit(flatTradeDraft);
           return true;
         }
@@ -42801,6 +42890,7 @@
               if (key && !showObserve.has(key)) card.remove();
             });
         }
+        applyNailSectionTabs();
         restoreFlatTradeEdit(flatTradeDraft);
         return true;
       }
@@ -43163,7 +43253,7 @@
         };
         if (listMode) {
           listEl.classList.add("is-prow-table");
-          listEl.innerHTML = `<table class="nail-prow-table"><thead><tr><th>币</th><th>K线</th><th>24h</th><th>操作</th></tr></thead>${sections
+          listEl.innerHTML = nailSectionTabsHtml(sections) + `<table class="nail-prow-table"><thead><tr><th>币</th><th>K线</th><th>24h</th><th>操作</th></tr></thead>${sections
             .map(
               (section) =>
                 (showLabels
@@ -43176,7 +43266,7 @@
             .join("")}</table>`;
         } else {
           listEl.classList.remove("is-prow-table");
-          listEl.innerHTML = `<div class="nail-grid">${sections
+          listEl.innerHTML = nailSectionTabsHtml(sections) + `<div class="nail-grid">${sections
             .map(
               (section) =>
                 `<div class="nail-section" data-section="${section.id}">` +
@@ -43197,6 +43287,7 @@
         syncAlwaysSelectUi();
         syncNailHeldRefreshRing();
         syncNailAlwaysSectionCollapseUi();
+        applyNailSectionTabs();
         if (isNailDrawerOpen()) {
           requestAnimationFrame(() => {
             requestAnimationFrame(() => {
@@ -43282,6 +43373,15 @@
         const listEl = root || document.getElementById("nailList");
         if (!listEl || listEl.dataset.nailFocusBound === "1") return;
         listEl.dataset.nailFocusBound = "1";
+        // 分段 tab：切换当前段，互斥显隐。
+        listEl.addEventListener("click", (event) => {
+          const tab = event.target.closest("[data-section-tab]");
+          if (!tab || !listEl.contains(tab)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          nailActiveSection = tab.getAttribute("data-section-tab");
+          applyNailSectionTabs();
+        });
         let startX = 0;
         let startY = 0;
         let moved = false;
