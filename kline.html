@@ -18168,19 +18168,50 @@
 
       // 临时排查钩子：F12 控制台调用 __klineDiag() 返回逐闸门判定结果。
       window.__klineDiag = function () {
-        const targets = ["NMRUSDT", "EIGENUSDT", "OPENUSDT", "FFUSDT"];
+        const targets = [
+          "NMRUSDT",
+          "OPENUSDT",
+          "SFPUSDT",
+          "WLDUSDT",
+          "FFUSDT",
+          "HEMIUSDT",
+          "PORTOUSDT",
+        ];
         const now = Date.now();
         const RC = 8 * 3600 * 1000;
         const LB = 3 * 24 * 3600 * 1000;
-        const within = nailAutoPinEntries().filter(
+        const all = nailAutoPinEntries();
+        const within = all.filter(
           (e) => (Number(e.at) || 0) >= now - LB,
+        );
+        const overlookSet = new Set(
+          visibleOverlookFocusRows().map((row) =>
+            String(row.symbol || "").toUpperCase(),
+          ),
+        );
+        const recentKeys = new Set(
+          within
+            .filter((e) => e.at >= now - RC)
+            .flatMap((e) =>
+              (e.symbols || []).map((s) => String(s).toUpperCase()),
+            ),
+        );
+        const olderKeys = new Set(
+          within
+            .filter((e) => e.at < now - RC)
+            .flatMap((e) =>
+              (e.symbols || []).map((s) => String(s).toUpperCase()),
+            ),
         );
         const out = {
           sw: {
             rising: autoPinRisingFilterOn,
             abovePin: autoPinAbovePinFilterOn,
           },
-          actionLogTotal: nailAutoPinEntries().length,
+          logTotal: all.length,
+          within3d: within.length,
+          recent8h: recentKeys.size,
+          older3d: olderKeys.size,
           coins: {},
         };
         targets.forEach((t) => {
@@ -18190,7 +18221,13 @@
               .map((s) => String(s || "").toUpperCase())
               .includes(t),
           );
+          const allHits = all.filter((e) =>
+            (e.symbols || [])
+              .map((s) => String(s || "").toUpperCase())
+              .includes(t),
+          );
           const latest = hits.slice().sort((a, b) => b.at - a.at)[0];
+          const latestAll = allHits.slice().sort((a, b) => b.at - a.at)[0];
           const price = marketMap[t] && marketMap[t].price;
           out.coins[t] = {
             held: heldKey(t),
@@ -18201,15 +18238,17 @@
             risingOk: autoPinRisingOk(t),
             abovePinOk: nailSymbolPassesAbovePinFilter(t),
             visible: autoPinSymbolVisible(t),
-            captureCount: hits.length,
+            captureCount3d: hits.length,
+            captureCountAll: allHits.length,
             latestCaptureH: latest
               ? Math.round(((now - latest.at) / 3600000) * 10) / 10
               : null,
-            segment: latest
-              ? latest.at >= now - RC
-                ? "近8h"
-                : "更早3天"
-              : "无",
+            latestAllH: latestAll
+              ? Math.round(((now - latestAll.at) / 3600000) * 10) / 10
+              : null,
+            inRecent: recentKeys.has(t),
+            inOlder: olderKeys.has(t),
+            inOverlook: overlookSet.has(t),
           };
         });
         return out;
