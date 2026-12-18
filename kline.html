@@ -18735,6 +18735,23 @@
         } catch (_) {
           /* 重点快照未就绪时忽略 */
         }
+        // [临时诊断，定位后撤回] 候选/闸门结果写入 DOM 供现场排查
+        try {
+          const __probeTargets = ["MONUSDT","OPENUSDT","EIGENUSDT","NMRUSDT","WLDUSDT","SFPUSDT"];
+          const __cand = new Set();
+          entries.forEach((e) => (e.symbols || []).forEach((s) => __cand.add(String(s || "").trim().toUpperCase())));
+          const __probe = {};
+          __probeTargets.forEach((k) => {
+            __probe[k] = {
+              inEntries: __cand.has(k),
+              bstock: nailBstockVisible(k),
+              rising: nailSymbolPassesRisingFilter(k),
+              above: nailSymbolPassesAbovePinFilter(k),
+              visible: autoPinSymbolVisible(k),
+            };
+          });
+          list.setAttribute("data-probe", JSON.stringify(__probe));
+        } catch (_) {}
 
         // 俯瞰置顶块：迁入「通知」分栏，仍可折叠；自动盯列表只放近期/更早记录。
         let overlookHtml = "";
