@@ -18260,9 +18260,27 @@
         const now = Date.now();
         const RC = AUTO_PIN_RECENT_MS;
         const LB = AUTO_PIN_LOOKBACK_MS;
-        const entries = nailAutoPinEntries().filter(
+        const allEntries = nailAutoPinEntries();
+        const entries = allEntries.filter(
           (e) => Number(e.at) >= now - LB,
         );
+        // 每枚币最近一条捕捉记录（前端本地日志口径）。
+        const latestCapture = new Map();
+        allEntries.forEach((entry) => {
+          const at = Number(entry.at) || 0;
+          (entry.symbols || []).forEach((s) => {
+            const key = String(s || "").trim().toUpperCase();
+            if (!key) return;
+            const prev = latestCapture.get(key);
+            if (!prev || at > prev.at) {
+              latestCapture.set(key, { at, kind: entry.kind, price: entry.price });
+            }
+          });
+        });
+        const newestAt = allEntries.length ? Number(allEntries[0].at) || 0 : 0;
+        const oldestAt = allEntries.length
+          ? Number(allEntries[allEntries.length - 1].at) || 0
+          : 0;
 
         const overlookRows = visibleOverlookFocusRows()
           .filter((r) => autoPinSymbolVisible(r && r.symbol))
@@ -18348,22 +18366,39 @@
             ageH: Math.round(((now - x.at) / 3600000) * 10) / 10,
           }));
 
-        const focus = focusMemberRows().map(({ symbol, row }) => ({
-          symbol,
-          sources: Array.isArray(row.sources) ? row.sources : [],
-          ...info(symbol),
-          bstockOk: nailBstockVisible(symbol),
-          rising: strictRisingOk(symbol),
-          abovePin: strictAbovePinOk(symbol),
-          visibleB: focusBPinVisible(symbol),
-          inAuto: locOf(symbol),
-        }));
+        const focus = focusMemberRows().map(({ symbol, row }) => {
+          const cap = latestCapture.get(symbol);
+          return {
+            symbol,
+            sources: Array.isArray(row.sources) ? row.sources : [],
+            ...info(symbol),
+            bstockOk: nailBstockVisible(symbol),
+            rising: strictRisingOk(symbol),
+            abovePin: strictAbovePinOk(symbol),
+            visibleB: focusBPinVisible(symbol),
+            inAuto: locOf(symbol),
+            lastCaptureAt: cap ? cap.at : null,
+            lastCaptureKind: cap ? cap.kind : null,
+            lastCaptureAgeH: cap
+              ? Math.round(((now - cap.at) / 3600000) * 10) / 10
+              : null,
+          };
+        });
 
         return {
           at: new Date().toISOString(),
           sw: {
             rising: autoPinRisingFilterOn,
             abovePin: autoPinAbovePinFilterOn,
+          },
+          log: {
+            total: allEntries.length,
+            newestAgeH: newestAt
+              ? Math.round(((now - newestAt) / 3600000) * 10) / 10
+              : null,
+            oldestAgeH: oldestAt
+              ? Math.round(((now - oldestAt) / 3600000) * 10) / 10
+              : null,
           },
           autoPin: {
             overlook: fmt(overlookRows.map((r) => ({ symbol: r.symbol, at: r.at }))),
