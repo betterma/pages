@@ -14842,6 +14842,22 @@
           ? Number(WatchFavorites.ACTION_LOG_RANK_TTL_MS)
           : 24 * 60 * 60 * 1000;
       let actionLogEntries = [];
+      // [临时调试钩子，定位后撤回] 暴露闭包内状态供现场排查
+      try {
+        Object.defineProperty(window, "__nailDebug", {
+          configurable: true,
+          get() {
+            return {
+              log: actionLogEntries,
+              focus: focusZoneMembers,
+              pins: pinItems,
+              rising: nailRisingFilterOn,
+              above: nailAbovePinFilterOn,
+              marketKeys: Object.keys(marketMap),
+            };
+          },
+        });
+      } catch (_) {}
       let actionLogSaving = false;
       let actionLogCategory = "capture";
       const ACTION_LOG_CAT_KINDS = {
