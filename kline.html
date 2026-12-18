@@ -18254,6 +18254,130 @@
         return out;
       };
 
+      // 临时排查钩子：复刻「自动盯」与「B 区」两份列表的真实判定，导出即时清单。
+      // 控制台调用：copy(JSON.stringify(__klineDump())) 直接复制，或 __klineDump() 看对象。
+      window.__klineDump = function () {
+        const now = Date.now();
+        const RC = AUTO_PIN_RECENT_MS;
+        const LB = AUTO_PIN_LOOKBACK_MS;
+        const entries = nailAutoPinEntries().filter(
+          (e) => Number(e.at) >= now - LB,
+        );
+
+        const overlookRows = visibleOverlookFocusRows()
+          .filter((r) => autoPinSymbolVisible(r && r.symbol))
+          .sort((a, b) => (b.at || 0) - (a.at || 0));
+        const overlookSet = new Set(overlookRows.map((r) => r.symbol));
+
+        // 近 8h 卡片：排除俯瞰置顶币 + 本段已列币。
+        const recentSeen = new Set();
+        const recent = [];
+        entries.forEach((entry) => {
+          const at = Number(entry.at) || 0;
+          if (at < now - RC) return;
+          (entry.symbols || [])
+            .map((s) => String(s || "").trim().toUpperCase())
+            .filter((s) => s && autoPinSymbolVisible(s))
+            .forEach((s) => {
+              if (overlookSet.has(s) || recentSeen.has(s)) return;
+              recentSeen.add(s);
+              recent.push({ symbol: s, at });
+            });
+        });
+
+        // 更早（近 3 天）：按币去重，只排除近 8h 已列币。
+        const olderStat = new Map();
+        entries.forEach((entry) => {
+          const at = Number(entry.at) || 0;
+          if (at >= now - RC) return;
+          new Set(
+            (entry.symbols || [])
+              .map((s) => String(s || "").trim().toUpperCase())
+              .filter(Boolean),
+          ).forEach((key) => {
+            const st = olderStat.get(key) || { latestAt: 0, count: 0 };
+            st.count += 1;
+            if (at > st.latestAt) st.latestAt = at;
+            olderStat.set(key, st);
+          });
+        });
+        const older = [];
+        entries.forEach((entry) => {
+          const at = Number(entry.at) || 0;
+          if (at >= now - RC) return;
+          const seenHere = new Set();
+          (entry.symbols || []).forEach((s) => {
+            const key = String(s || "").trim().toUpperCase();
+            if (!key || seenHere.has(key) || !autoPinSymbolVisible(key)) return;
+            seenHere.add(key);
+            const st = olderStat.get(key);
+            if (!st || recentSeen.has(key) || at !== st.latestAt) return;
+            recentSeen.add(key);
+            older.push({ symbol: key, at, count: st.count });
+          });
+        });
+
+        const info = (symbol) => {
+          const pin = pinItemBySymbol(symbol);
+          const m = marketMap[symbol] || {};
+          const price = Number(m.price);
+          return {
+            price: Number.isFinite(price) ? price : null,
+            pinPrice: pin ? Number(pin.pinPrice) : null,
+            pct24h: Number.isFinite(Number(m.change24h))
+              ? Number(m.change24h)
+              : null,
+            held: heldKey(symbol),
+            bstock: isBstockSymbol(symbol),
+          };
+        };
+        const locOf = (symbol) =>
+          overlookSet.has(symbol)
+            ? "overlook"
+            : recent.some((r) => r.symbol === symbol)
+              ? "recent"
+              : older.some((o) => o.symbol === symbol)
+                ? "older"
+                : "missing";
+
+        const fmt = (list) =>
+          list.map((x) => ({
+            symbol: x.symbol,
+            ...info(x.symbol),
+            ...(x.count ? { count: x.count } : {}),
+            ageH: Math.round(((now - x.at) / 3600000) * 10) / 10,
+          }));
+
+        const focus = focusMemberRows().map(({ symbol, row }) => ({
+          symbol,
+          sources: Array.isArray(row.sources) ? row.sources : [],
+          ...info(symbol),
+          bstockOk: nailBstockVisible(symbol),
+          rising: strictRisingOk(symbol),
+          abovePin: strictAbovePinOk(symbol),
+          visibleB: focusBPinVisible(symbol),
+          inAuto: locOf(symbol),
+        }));
+
+        return {
+          at: new Date().toISOString(),
+          sw: {
+            rising: autoPinRisingFilterOn,
+            abovePin: autoPinAbovePinFilterOn,
+          },
+          autoPin: {
+            overlook: fmt(overlookRows.map((r) => ({ symbol: r.symbol, at: r.at }))),
+            recent8h: fmt(recent),
+            older3d: fmt(older),
+          },
+          focusB: focus,
+          focusBCount: {
+            all: focus.length,
+            visibleB: focus.filter((f) => f.visibleB).length,
+          },
+        };
+      };
+
       /** 自动盯：盯幅 + 签幅行（口径与置顶信息格一致）。 */
       function autoPinGainRowsHtml(key) {
         const pin = pinItemBySymbol(key);
