@@ -18942,9 +18942,6 @@
         const overlookFocusRows = visibleOverlookFocusRows()
           .filter((row) => autoPinSymbolVisible(row && row.symbol))
           .sort((a, b) => (b.at || 0) - (a.at || 0));
-        const overlookFocusSet = new Set(
-          overlookFocusRows.map((row) => row.symbol),
-        );
         if (overlookSelectMode && !overlookFocusRows.length) {
           overlookSelectMode = false;
           selectedOverlookSymbols.clear();
@@ -18958,9 +18955,7 @@
           return;
         }
         const cutoff = Date.now() - AUTO_PIN_RECENT_MS;
-        // 俯瞰置顶币：近 8h 段不重复进卡片（卡片在俯瞰块展示）；更早段照常列出。
-        const overlookSet = new Set(overlookFocusSet);
-        // 近 8h 已入卡片的币：更早段据此去重，避免同币两段重复。
+        // 近 8h 卡片纳入俯瞰币；俯瞰块保留展示，本段已列币据此去重，避免同币两段重复。
         const recentSeen = new Set();
         const cards = [];
         const overflow = [];
@@ -18977,7 +18972,7 @@
           if (!symbols.length) return;
           // 同一币只保留最近一次（K 线是当前快照，重复画没意义）。
           symbols.forEach((symbol) => {
-            if (overlookSet.has(symbol) || recentSeen.has(symbol)) return;
+            if (recentSeen.has(symbol)) return;
             recentSeen.add(symbol);
             if (cards.length >= AUTO_PIN_RECENT_MAX_CARDS) overflow.push(symbol);
             else cards.push({ symbol, at });
