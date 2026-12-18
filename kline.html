@@ -18166,6 +18166,55 @@
         return true;
       }
 
+      // 临时排查钩子：F12 控制台调用 __klineDiag() 返回逐闸门判定结果。
+      window.__klineDiag = function () {
+        const targets = ["NMRUSDT", "EIGENUSDT", "OPENUSDT", "FFUSDT"];
+        const now = Date.now();
+        const RC = 8 * 3600 * 1000;
+        const LB = 3 * 24 * 3600 * 1000;
+        const within = nailAutoPinEntries().filter(
+          (e) => (Number(e.at) || 0) >= now - LB,
+        );
+        const out = {
+          sw: {
+            rising: autoPinRisingFilterOn,
+            abovePin: autoPinAbovePinFilterOn,
+          },
+          actionLogTotal: nailAutoPinEntries().length,
+          coins: {},
+        };
+        targets.forEach((t) => {
+          const pin = pinItemBySymbol(t);
+          const hits = within.filter((e) =>
+            (e.symbols || [])
+              .map((s) => String(s || "").toUpperCase())
+              .includes(t),
+          );
+          const latest = hits.slice().sort((a, b) => b.at - a.at)[0];
+          const price = marketMap[t] && marketMap[t].price;
+          out.coins[t] = {
+            held: heldKey(t),
+            inPinItems: !!pin,
+            pinPrice: pin && pin.pinPrice,
+            price: price,
+            bstock: isBstockSymbol(t),
+            risingOk: autoPinRisingOk(t),
+            abovePinOk: nailSymbolPassesAbovePinFilter(t),
+            visible: autoPinSymbolVisible(t),
+            captureCount: hits.length,
+            latestCaptureH: latest
+              ? Math.round(((now - latest.at) / 3600000) * 10) / 10
+              : null,
+            segment: latest
+              ? latest.at >= now - RC
+                ? "近8h"
+                : "更早3天"
+              : "无",
+          };
+        });
+        return out;
+      };
+
       /** 自动盯：盯幅 + 签幅行（口径与置顶信息格一致）。 */
       function autoPinGainRowsHtml(key) {
         const pin = pinItemBySymbol(key);
