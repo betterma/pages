@@ -13950,6 +13950,29 @@
         }
         if (typeof renderNailDrawer === "function") renderNailDrawer();
       }
+      /** 常看段排序：time=加入/最近离场时间新→旧（默认）；gain=24h 当前涨幅高→低。无行情/合成卡沉底。仅本机。 */
+      const NAIL_ALWAYS_SORT_KEY = "kline-nail-always-sort-v1";
+      let nailAlwaysSortMode = "time";
+      try {
+        const savedAlwaysSort = localStorage.getItem(NAIL_ALWAYS_SORT_KEY);
+        if (savedAlwaysSort === "gain" || savedAlwaysSort === "time") {
+          nailAlwaysSortMode = savedAlwaysSort;
+        }
+      } catch (_) {
+        nailAlwaysSortMode = "time";
+      }
+      function setNailAlwaysSortMode(mode) {
+        const next = mode === "gain" ? "gain" : "time";
+        if (next === nailAlwaysSortMode) return;
+        nailAlwaysSortMode = next;
+        try {
+          localStorage.setItem(NAIL_ALWAYS_SORT_KEY, nailAlwaysSortMode);
+        } catch (_) {
+          /* ignore */
+        }
+        if (typeof renderNailDrawer === "function") renderNailDrawer();
+        else if (typeof applyNailListOrder === "function") applyNailListOrder();
+      }
       function syncNailFlatObserveModeUi() {
         const sw = document.getElementById("nailFlatObserveModeSwitch");
         if (!sw) return;
@@ -42340,13 +42363,28 @@
             return ka.localeCompare(kb);
           });
         }
-        // 常看段：按加入/最近离场时间排序，最新操作的在最上面（列表数组本身 newest-first）。
+        // 常看段：默认按加入/最近离场时间新→旧（列表数组本身 newest-first）；
+        // 涨幅档按 24h 当前涨幅高→低，无行情/合成卡沉底后再按时间。
         const alwaysOrder = getAlwaysWatchSymbols();
         const alwaysIndexOf = (item) =>
           alwaysOrder.indexOf(
             String((item && item.symbol) || "").toUpperCase(),
           );
+        const alwaysChange24hOf = (item) => {
+          const key = String((item && item.symbol) || "").toUpperCase();
+          const v = Number(marketMap[key] && marketMap[key].change24h);
+          return Number.isFinite(v) ? v : null;
+        };
         always.sort((a, b) => {
+          if (nailAlwaysSortMode === "gain") {
+            const ca = alwaysChange24hOf(a);
+            const cb = alwaysChange24hOf(b);
+            if (ca == null && cb == null) {
+              // 都无行情：回退时间序
+            } else if (ca == null) return 1;
+            else if (cb == null) return -1;
+            else if (ca !== cb) return cb - ca;
+          }
           const ia = alwaysIndexOf(a);
           const ib = alwaysIndexOf(b);
           if (ia < 0) return 1;
@@ -42547,6 +42585,7 @@
         let eye = "";
         let observeSort = "";
         let heldSort = "";
+        let alwaysSort = "";
         if (section.id === "pin") {
           eye = `<button type="button" class="nail-pin-review-eye" data-nail-pin-review aria-label="筛选置顶" title="滑动筛选置顶">${NAIL_PIN_REVIEW_EYE_SVG}</button>`;
         } else if (section.id === "flat-observe") {
@@ -42593,6 +42632,14 @@
             `</span>`;
         }
         const isAlways = section.id === "always";
+        if (isAlways) {
+          const gain = nailAlwaysSortMode === "gain";
+          alwaysSort =
+            `<span class="nail-flat-observe-sort nail-always-sort" role="group" aria-label="常看区排序">` +
+            `<button type="button" data-always-sort="time" class="${gain ? "" : "is-active"}" title="按加入/最近离场时间新→旧">时间</button>` +
+            `<button type="button" data-always-sort="gain" class="${gain ? "is-active" : ""}" title="按 24h 当前涨幅高→低">涨幅</button>` +
+            `</span>`;
+        }
         const cycleAttrs = `data-nail-section-cycle="${section.id}" title="双击跳到下一段"`;
         const alwaysActions = isAlways
           ? alwaysSelectMode
@@ -42603,7 +42650,7 @@
           ? Number(section.count)
           : section.items.length;
         const titleHtml = `<span class="nail-section-label-title"><span>${section.label}</span>${pnlBit}</span>`;
-        const endHtml = `<span class="nail-section-label-end">${alwaysActions}${heldSort}${observeSort}${eye}<span class="nail-section-count">${countText}</span></span>`;
+        const endHtml = `<span class="nail-section-label-end">${alwaysActions}${alwaysSort}${heldSort}${observeSort}${eye}<span class="nail-section-count">${countText}</span></span>`;
         if (section.id === "flat-observe") {
           return (
             `<div class="nail-section-label ${section.className} has-flat-trade" data-nail-section="${section.id}"${cycleAttrs}>` +
@@ -47584,6 +47631,13 @@
             event.preventDefault();
             event.stopPropagation();
             setNailHeldSortMode(heldSortBtn.getAttribute("data-held-sort"));
+            return;
+          }
+          const alwaysSortBtn = event.target.closest("[data-always-sort]");
+          if (alwaysSortBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            setNailAlwaysSortMode(alwaysSortBtn.getAttribute("data-always-sort"));
             return;
           }
           const alwaysSelectToggle = event.target.closest(
