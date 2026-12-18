@@ -14544,6 +14544,14 @@
               }
             },
             () => {
+              if (typeof renderNailFocusList === "function") {
+                renderNailFocusList();
+                if (nailSegment === "focus" && typeof paintNailAutoPinCharts === "function") {
+                  void paintNailAutoPinCharts();
+                }
+              }
+            },
+            () => {
               if (typeof renderNailRadarTable === "function") {
                 renderNailRadarTable();
                 if (nailSegment === "radar" && typeof paintNailRadarKlines === "function") {
@@ -17252,6 +17260,9 @@
           }
           if (typeof renderNailAutoPinList === "function") {
             renderNailAutoPinList();
+          }
+          if (typeof renderNailFocusList === "function") {
+            renderNailFocusList();
           }
         }, 160);
       }
@@ -43546,6 +43557,53 @@
         return { symbols, errors };
       }
 
+      /**
+       * 全量行情刷新后重算「自动盯 / 重点」两栏闸门：
+       * 先补齐这两栏成员在 marketMap 里缺的现价（缺价会被「高于盯价 / 窗上涨」闸门误藏），
+       * 再按最新行情重绘两栏，当前停留分栏补画 K 线。
+       */
+      async function refreshNailAutoPinAndFocusListings() {
+        const candidates = new Set();
+        try {
+          nailAutoPinEntries().forEach((entry) => {
+            (entry.symbols || []).forEach((s) => {
+              const key = String(s || "").trim().toUpperCase();
+              if (key) candidates.add(key);
+            });
+          });
+        } catch (_) {
+          /* 动作日志未就绪 */
+        }
+        try {
+          Object.keys(focusZoneMembers || {}).forEach((key) => candidates.add(key));
+        } catch (_) {
+          /* 重点快照未就绪 */
+        }
+        const missing = [...candidates].filter((key) => !marketMap[key]);
+        if (missing.length) {
+          try {
+            await fetchBinanceTickersForSymbols(missing);
+          } catch (error) {
+            console.warn("自动盯/重点成员补价失败", error);
+          }
+        }
+        try {
+          if (typeof renderNailAutoPinList === "function") renderNailAutoPinList();
+        } catch (_) {
+          /* 单栏失败不阻断 */
+        }
+        try {
+          if (typeof renderNailFocusList === "function") renderNailFocusList();
+        } catch (_) {
+          /* 单栏失败不阻断 */
+        }
+        try {
+          void paintNailAutoPinCharts();
+        } catch (_) {
+          /* K 线补画失败忽略 */
+        }
+      }
+
       async function refreshNailTopPrices() {
         if (
           !nailAutoRefreshEnabled ||
@@ -43608,6 +43666,12 @@
             await paintNailKlines();
           } catch (error) {
             console.warn("定时刷新钉子K线失败", error);
+          }
+          // 全量行情刷新后重算自动盯 / 重点两栏闸门，避免满足条件的币被旧名单漏掉。
+          try {
+            await refreshNailAutoPinAndFocusListings();
+          } catch (error) {
+            console.warn("自动盯/重点重绘失败", error);
           }
         }
         nailAutoRefreshAllBusy = false;
@@ -43751,6 +43815,8 @@
           if (typeof loadFocusZoneShared === "function") {
             await loadFocusZoneShared(true);
           }
+          // 自动盯名单同样按最新全量行情重算一遍闸门。
+          if (typeof renderNailAutoPinList === "function") renderNailAutoPinList();
           if (nailNoticeMode === "open") renderNailNoticeList();
           showToast("钉子已刷新");
         } catch (error) {
