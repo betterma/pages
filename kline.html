@@ -39081,6 +39081,12 @@
         const focusTabs = document.getElementById("nailFocusTypeTabs");
         const pinnedTabs = document.querySelector("#nailList .nail-section-tabs");
         const noticeTabs = document.getElementById("nailNoticeDeltaFilter");
+        // 清理上一轮残留在双段条内的置顶段 tab：#nailList 重建后旧节点不再被引用。
+        sub.querySelectorAll(".nail-section-tabs").forEach((n) => {
+          if (n !== pinnedTabs) n.remove();
+        });
+        const focusHost = document.getElementById("nailSegFocusPanel");
+        const noticeHost = document.getElementById("nailSegNoticePanel");
         const groups = [focusTabs, pinnedTabs, noticeTabs];
         let active = null;
         if (nailSegment === "focus") active = focusTabs;
@@ -39093,6 +39099,9 @@
             el.hidden = false;
           } else {
             el.hidden = true;
+            // 常驻二级容器迁回原分栏，避免残留在双段条内。
+            if (el === focusTabs && focusHost) focusHost.appendChild(el);
+            else if (el === noticeTabs && noticeHost) noticeHost.appendChild(el);
           }
         });
         sub.hidden = !active;
