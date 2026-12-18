@@ -11581,7 +11581,7 @@
                   id="nailAutoPinRisingSwitch"
                   role="switch"
                   aria-checked="false"
-                  title="只展示当前窗口仍上涨的币（与置顶/通知共用偏好，保存在本机）"
+                  title="只展示当前窗口仍上涨的币（仅自动盯；持有始终显示，保存在本机）"
                   aria-label="只看当前窗口上涨"
                 ></button>
               </span>
@@ -11593,7 +11593,7 @@
                   id="nailAutoPinAbovePinSwitch"
                   role="switch"
                   aria-checked="false"
-                  title="只展示现价高于盯住价的币；无盯住锚点的币不计为高于（偏好保存在本机）"
+                  title="只展示现价高于盯住价的币（仅自动盯；无盯住锚点不计为高于，持有始终显示，保存在本机）"
                   aria-label="只看现价高于盯住水平"
                 ></button>
               </span>
@@ -11942,7 +11942,7 @@
                 id="nailRisingFilter"
                 role="switch"
                 aria-checked="false"
-                title="只显示当前窗口上涨：对置顶 / 通知 / 自动盯生效；持有币始终显示"
+                title="只显示当前窗口上涨：对置顶 / 通知生效；持有币始终显示，保存在本机"
                 aria-label="当前窗口上涨"
               ></button>
             </div>
@@ -13501,6 +13501,7 @@
       let nailPinReviewDragging = false;
       let nailPinReviewBusy = false;
       let nailPinReviewKlineAbort = null;
+      // 设置·全局窗上涨：只影响置顶分栏、通知分栏；本地保存，不上云。
       const NAIL_RISING_FILTER_KEY = "kline-nail-rising-filter-v1";
       let nailRisingFilterOn = false;
       try {
@@ -13510,102 +13511,41 @@
       } catch (_) {
         nailRisingFilterOn = false;
       }
-      const NAIL_ABOVE_PIN_FILTER_KEY = "kline-nail-above-pin-v1";
-      let nailAbovePinFilterOn = false;
+      // 自动盯·窗上涨：独立状态，仅影响自动盯分栏；本地保存，不上云。
+      const AUTO_PIN_RISING_FILTER_KEY = "kline-auto-pin-rising-filter-v1";
+      let autoPinRisingFilterOn = false;
       try {
-        const savedAbovePin = localStorage.getItem(NAIL_ABOVE_PIN_FILTER_KEY);
-        if (savedAbovePin === "0") nailAbovePinFilterOn = false;
-        else if (savedAbovePin === "1") nailAbovePinFilterOn = true;
+        const savedAutoRising = localStorage.getItem(
+          AUTO_PIN_RISING_FILTER_KEY,
+        );
+        if (savedAutoRising === "1") autoPinRisingFilterOn = true;
+        else if (savedAutoRising === "0") autoPinRisingFilterOn = false;
       } catch (_) {
-        nailAbovePinFilterOn = false;
+        autoPinRisingFilterOn = false;
       }
-      // 两开关偏好上云：后端重点观察区 B 筛选照此偏好执行。
-      const FOCUS_PREFS_PATH = "watch-focus-prefs.json";
+      // 自动盯·高于盯价：独立状态，仅影响自动盯分栏；本地保存，不上云。
+      // 旧键 kline-nail-above-pin-v1 仅做一次性迁移读取。
+      const NAIL_ABOVE_PIN_FILTER_KEY = "kline-nail-above-pin-v1";
+      const AUTO_PIN_ABOVE_PIN_FILTER_KEY = "kline-auto-pin-above-pin-v1";
+      let autoPinAbovePinFilterOn = false;
+      try {
+        const savedAbovePin = localStorage.getItem(
+          AUTO_PIN_ABOVE_PIN_FILTER_KEY,
+        );
+        if (savedAbovePin === "1") autoPinAbovePinFilterOn = true;
+        else if (savedAbovePin === "0") autoPinAbovePinFilterOn = false;
+        else {
+          const legacyAbovePin = localStorage.getItem(NAIL_ABOVE_PIN_FILTER_KEY);
+          if (legacyAbovePin === "1") autoPinAbovePinFilterOn = true;
+        }
+      } catch (_) {
+        autoPinAbovePinFilterOn = false;
+      }
       // 重点观察区快照（后端 watch-focus-zone.json）：members 按 enteredAt 倒序展示。
       let focusZoneMembers = {};
       let focusZoneLoadedAt = 0;
       // 重点区类型筛选：""=全部，"A"=仅潜力，"B"=仅自动盯，"C"=仅续涨；再点一次取消。
       let focusTypeFilter = "";
-      let focusPrefsSaveTimer = 0;
-      let focusPrefsSaving = false;
-      function persistFocusPrefsCloud() {
-        if (
-          typeof WatchFavorites === "undefined" ||
-          !WatchFavorites.patchFocusPrefs
-        ) {
-          return;
-        }
-        if (focusPrefsSaveTimer) window.clearTimeout(focusPrefsSaveTimer);
-        focusPrefsSaveTimer = window.setTimeout(() => {
-          focusPrefsSaveTimer = 0;
-          void flushFocusPrefsCloud();
-        }, 400);
-      }
-      async function flushFocusPrefsCloud() {
-        if (focusPrefsSaving) return;
-        focusPrefsSaving = true;
-        try {
-          await WatchFavorites.patchFocusPrefs({
-            repo: CONFIG.GITHUB_REPO,
-            path: FOCUS_PREFS_PATH,
-            message: `Focus prefs rising=${nailRisingFilterOn ? 1 : 0} above=${nailAbovePinFilterOn ? 1 : 0}`,
-            mutate: () => ({
-              rising: nailRisingFilterOn,
-              abovePin: nailAbovePinFilterOn,
-            }),
-          });
-        } catch (error) {
-          console.warn("persist focus prefs failed", error);
-        } finally {
-          focusPrefsSaving = false;
-        }
-      }
-      async function loadFocusPrefsCloud() {
-        if (
-          typeof WatchFavorites === "undefined" ||
-          !WatchFavorites.loadFocusPrefsRaw
-        ) {
-          return;
-        }
-        try {
-          const remote = await WatchFavorites.loadFocusPrefsRaw({
-            repo: CONFIG.GITHUB_REPO,
-            path: FOCUS_PREFS_PATH,
-          });
-          const prefs = remote && remote.prefs;
-          if (!prefs) return;
-          let changed = false;
-          if (prefs.rising !== nailRisingFilterOn) {
-            nailRisingFilterOn = prefs.rising;
-            changed = true;
-          }
-          if (prefs.abovePin !== nailAbovePinFilterOn) {
-            nailAbovePinFilterOn = prefs.abovePin;
-            changed = true;
-          }
-          try {
-            localStorage.setItem(
-              NAIL_RISING_FILTER_KEY,
-              nailRisingFilterOn ? "1" : "0",
-            );
-            localStorage.setItem(
-              NAIL_ABOVE_PIN_FILTER_KEY,
-              nailAbovePinFilterOn ? "1" : "0",
-            );
-          } catch (_) {
-            /* ignore */
-          }
-          syncNailRisingFilterUi();
-          syncNailAbovePinFilterUi();
-          if (changed) {
-            if (typeof renderNailDrawer === "function") renderNailDrawer();
-            if (typeof renderNailAutoPinList === "function") renderNailAutoPinList();
-            if (typeof renderNailNoticeList === "function") renderNailNoticeList();
-          }
-        } catch (error) {
-          console.warn("load focus prefs failed", error);
-        }
-      }
       function normalizeFocusMembers(raw) {
         const out = {};
         const src =
@@ -17240,12 +17180,16 @@
         return windowOpenFromKlineCache(key, iv);
       }
 
+      function risingFilterAnyOn() {
+        return nailRisingFilterOn || autoPinRisingFilterOn;
+      }
+
       function scheduleRisingFilterRefreshFromFallback() {
-        if (!nailRisingFilterOn) return;
+        if (!risingFilterAnyOn()) return;
         if (windowOpenFallbackRefreshTimer) return;
         windowOpenFallbackRefreshTimer = setTimeout(() => {
           windowOpenFallbackRefreshTimer = 0;
-          if (!nailRisingFilterOn) return;
+          if (!risingFilterAnyOn()) return;
           if (typeof renderNailDrawer === "function") renderNailDrawer();
           if (typeof renderNailNoticeList === "function") {
             renderNailNoticeList();
@@ -17265,7 +17209,7 @@
           .toUpperCase();
         const iv = interval || CONFIG.KLINE_INTERVAL || "4h";
         if (!key || key === "USDT") return;
-        if (!nailRisingFilterOn) return;
+        if (!risingFilterAnyOn()) return;
         const duration = DURATION_MS[iv];
         if (!duration) return;
         const old = comparison(iv);
@@ -18123,35 +18067,85 @@
         /* 自动盯样式已固定 list */
       }
 
-      /** 设置里「当前窗口上涨」：置顶 / 通知 / 自动盯共用；持有币始终放行。 */
+      function heldKey(key) {
+        return (
+          !!key &&
+          key !== "USDT" &&
+          typeof nailSymbolIsHeld === "function" &&
+          nailSymbolIsHeld(key)
+        );
+      }
+
+      /** 设置里「当前窗口上涨」：只影响置顶 / 通知分栏；持有币始终放行。 */
       function nailSymbolPassesRisingFilter(symbol) {
         if (!nailRisingFilterOn) return true;
         const key = String(symbol || "")
           .trim()
           .toUpperCase();
         if (!key || key === "USDT") return false;
-        if (typeof nailSymbolIsHeld === "function" && nailSymbolIsHeld(key)) {
-          return true;
-        }
+        if (heldKey(key)) return true;
         return hasWindowGain(key, CONFIG.KLINE_INTERVAL || "4h");
       }
 
-      /** 「现价高于盯住水平」：现价 > 盯住价(pinPrice)；无盯住锚点不计为高于。持有币始终放行。 */
-      function nailSymbolPassesAbovePinFilter(symbol) {
-        if (!nailAbovePinFilterOn) return true;
+      /** 自动盯·窗上涨：独立开关，仅影响自动盯分栏；持有币始终放行。 */
+      function autoPinRisingOk(symbol) {
+        if (!autoPinRisingFilterOn) return true;
         const key = String(symbol || "")
           .trim()
           .toUpperCase();
         if (!key || key === "USDT") return false;
-        if (typeof nailSymbolIsHeld === "function" && nailSymbolIsHeld(key)) {
-          return true;
-        }
+        if (heldKey(key)) return true;
+        return hasWindowGain(key, CONFIG.KLINE_INTERVAL || "4h");
+      }
+
+      /** 自动盯·高于盯价：现价 > 盯住价(pinPrice)；无盯住锚点不计为高于。持有币始终放行。 */
+      function nailSymbolPassesAbovePinFilter(symbol) {
+        if (!autoPinAbovePinFilterOn) return true;
+        const key = String(symbol || "")
+          .trim()
+          .toUpperCase();
+        if (!key || key === "USDT") return false;
+        if (heldKey(key)) return true;
         const pin = pinItemBySymbol(key);
         const base = pin && Number(pin.pinPrice);
         const price = Number(marketMap[key] && marketMap[key].price);
         if (!Number.isFinite(base) || base <= 0) return false;
         if (!Number.isFinite(price) || price <= 0) return false;
         return price > base;
+      }
+
+      /** 重点 B 池固定双开：当前窗上涨（强制开启）。持有币放行。 */
+      function strictRisingOk(key) {
+        if (heldKey(key)) return true;
+        return hasWindowGain(key, CONFIG.KLINE_INTERVAL || "4h");
+      }
+
+      /** 重点 B 池固定双开：现价高于盯价（强制开启）。持有币放行。 */
+      function strictAbovePinOk(key) {
+        if (heldKey(key)) return true;
+        const pin = pinItemBySymbol(key);
+        const base = pin && Number(pin.pinPrice);
+        const price = Number(marketMap[key] && marketMap[key].price);
+        if (!Number.isFinite(base) || base <= 0) return false;
+        if (!Number.isFinite(price) || price <= 0) return false;
+        return price > base;
+      }
+
+      /** 重点 B 池是否收录：固定按「窗上涨 + 高于盯价」双开判定，不读任何开关；持仓币放行。 */
+      function focusBPinVisible(symbol) {
+        if (!nailBstockVisible(symbol)) return false;
+        const key = String(symbol || "")
+          .trim()
+          .toUpperCase();
+        if (!key || key === "USDT") return false;
+        if (!heldKey(key)) {
+          const pin = pinItemBySymbol(key);
+          const base = pin && Number(pin.pinPrice);
+          if (!Number.isFinite(base) || base <= 0) return false;
+        }
+        if (!strictRisingOk(key)) return false;
+        if (!strictAbovePinOk(key)) return false;
+        return true;
       }
 
       /** 自动盯列表是否收录该币。 */
@@ -18162,17 +18156,12 @@
           .toUpperCase();
         // 掉区 / 过期 / 触底退出清钉后，钉单已无有效盯价；旧捕捉记录未过期
         // 之前，这类残留卡片不再挂进自动盯。持仓币受保护，照常放行。
-        const held =
-          !!key &&
-          key !== "USDT" &&
-          typeof nailSymbolIsHeld === "function" &&
-          nailSymbolIsHeld(key);
-        if (!held) {
+        if (!heldKey(key)) {
           const pin = pinItemBySymbol(key);
           const base = pin && Number(pin.pinPrice);
           if (!Number.isFinite(base) || base <= 0) return false;
         }
-        if (!nailSymbolPassesRisingFilter(symbol)) return false;
+        if (!autoPinRisingOk(symbol)) return false;
         if (!nailSymbolPassesAbovePinFilter(symbol)) return false;
         return true;
       }
@@ -18392,7 +18381,8 @@
       }
 
       // 可见性对齐自动盯：B（自动盯来源）走整套过滤（bStock 开关 + 窗上涨 + 高于盯价）；
-      // A（平简潜力池）只跟随 bStock 开关，不吃盯价/窗上涨闸门。列表与角标计数共用。
+      // A（平简潜力池）只跟随 bStock 开关，不吃盯价/窗上涨闸门。
+      // B（自动盯来源）固定按「窗上涨 + 高于盯价」双开判定，不读本机开关。列表与角标计数共用。
       function focusVisibleRows() {
         return focusMemberRows().filter(({ symbol, row }) => {
           const sources = Array.isArray(row.sources) ? row.sources : [];
@@ -18401,7 +18391,7 @@
           if (focusTypeFilter === "C" && !sources.includes("C")) return false;
           if (!nailBstockVisible(symbol)) return false;
           const isB = sources.includes("B");
-          if (isB && !autoPinSymbolVisible(symbol)) return false;
+          if (isB && !focusBPinVisible(symbol)) return false;
           return true;
         });
       }
@@ -18411,7 +18401,7 @@
         return focusMemberRows().filter(({ symbol, row }) => {
           if (!nailBstockVisible(symbol)) return false;
           const sources = Array.isArray(row.sources) ? row.sources : [];
-          if (sources.includes("B") && !autoPinSymbolVisible(symbol)) return false;
+          if (sources.includes("B") && !focusBPinVisible(symbol)) return false;
           return true;
         });
       }
@@ -27201,9 +27191,6 @@
           }),
           soft("nailLayout", "分栏布局", async () => {
             await loadNailLayoutCloud();
-          }),
-          soft("focusPrefs", "重点区偏好", async () => {
-            await loadFocusPrefsCloud();
           }),
           soft("focusZone", "重点观察区", async () => {
             await loadFocusZoneShared(false);
@@ -40579,26 +40566,36 @@
       }
 
       function syncNailRisingFilterUi() {
-        const switches = document.querySelectorAll(".nail-rising-switch");
-        switches.forEach((sw) => {
-          sw.setAttribute("aria-checked", nailRisingFilterOn ? "true" : "false");
-          sw.title = nailRisingFilterOn
-            ? "只显示当前窗口上涨（置顶 / 通知 / 自动盯；持有始终显示）"
-            : "显示全部（置顶 / 通知 / 自动盯）";
-        });
+        const sw = document.getElementById("nailRisingFilter");
+        if (!sw) return;
+        sw.setAttribute("aria-checked", nailRisingFilterOn ? "true" : "false");
+        sw.title = nailRisingFilterOn
+          ? "只显示当前窗口上涨（置顶 / 通知；持有始终显示）"
+          : "显示全部（置顶 / 通知）";
+      }
+
+      function syncAutoPinRisingFilterUi() {
+        const sw = document.getElementById("nailAutoPinRisingSwitch");
+        if (!sw) return;
+        sw.setAttribute(
+          "aria-checked",
+          autoPinRisingFilterOn ? "true" : "false",
+        );
+        sw.title = autoPinRisingFilterOn
+          ? "只展示当前窗口仍上涨的币（仅自动盯；持有始终显示，保存在本机）"
+          : "展示全部（仅自动盯，保存在本机）";
       }
 
       function syncNailAbovePinFilterUi() {
-        const switches = document.querySelectorAll(".nail-above-pin-switch");
-        switches.forEach((sw) => {
-          sw.setAttribute(
-            "aria-checked",
-            nailAbovePinFilterOn ? "true" : "false",
-          );
-          sw.title = nailAbovePinFilterOn
-            ? "只显示现价高于盯住价的币（自动盯；无锚点不计为高于，持有始终显示）"
-            : "显示全部（自动盯）";
-        });
+        const sw = document.getElementById("nailAutoPinAbovePinSwitch");
+        if (!sw) return;
+        sw.setAttribute(
+          "aria-checked",
+          autoPinAbovePinFilterOn ? "true" : "false",
+        );
+        sw.title = autoPinAbovePinFilterOn
+          ? "只展示现价高于盯住价的币（仅自动盯；无锚点不计为高于，持有始终显示，保存在本机）"
+          : "展示全部（仅自动盯，保存在本机）";
       }
 
       function syncNailSelectUi() {
@@ -41403,6 +41400,7 @@
         }
       }
 
+      // 设置·全局窗上涨：只刷新置顶 / 通知；本地保存，不上云。
       function setNailRisingFilter(on) {
         nailRisingFilterOn = !!on;
         try {
@@ -41413,7 +41411,6 @@
         } catch (_) {
           /* ignore */
         }
-        persistFocusPrefsCloud();
         syncNailRisingFilterUi();
         // 打开上涨过滤时：对缺 history 窗价的钉子预拉 4h open，避免「未画 K → 无缓存 → 永远滤掉」
         if (nailRisingFilterOn) {
@@ -41431,8 +41428,35 @@
           });
         }
         renderNailDrawer();
-        // 前三个分栏共用：置顶（上）、通知、自动盯一并刷新。
         if (typeof renderNailNoticeList === "function") renderNailNoticeList();
+      }
+
+      // 自动盯·窗上涨：独立开关，只刷新自动盯；本地保存，不上云。
+      function setAutoPinRisingFilter(on) {
+        autoPinRisingFilterOn = !!on;
+        try {
+          localStorage.setItem(
+            AUTO_PIN_RISING_FILTER_KEY,
+            autoPinRisingFilterOn ? "1" : "0",
+          );
+        } catch (_) {
+          /* ignore */
+        }
+        syncAutoPinRisingFilterUi();
+        if (autoPinRisingFilterOn) {
+          const iv = CONFIG.KLINE_INTERVAL || "4h";
+          (Array.isArray(nailItems) ? nailItems : []).forEach((item) => {
+            const sym = item && item.symbol;
+            if (!sym) return;
+            if (
+              typeof nailSymbolIsHeld === "function" &&
+              nailSymbolIsHeld(sym)
+            ) {
+              return;
+            }
+            scheduleWindowOpenFallback(sym, iv);
+          });
+        }
         if (typeof renderNailAutoPinList === "function") {
           renderNailAutoPinList();
           if (
@@ -41444,17 +41468,17 @@
         }
       }
 
+      // 自动盯·高于盯价：只刷新自动盯；本地保存，不上云。
       function setNailAbovePinFilter(on) {
-        nailAbovePinFilterOn = !!on;
+        autoPinAbovePinFilterOn = !!on;
         try {
           localStorage.setItem(
-            NAIL_ABOVE_PIN_FILTER_KEY,
-            nailAbovePinFilterOn ? "1" : "0",
+            AUTO_PIN_ABOVE_PIN_FILTER_KEY,
+            autoPinAbovePinFilterOn ? "1" : "0",
           );
         } catch (_) {
           /* ignore */
         }
-        persistFocusPrefsCloud();
         syncNailAbovePinFilterUi();
         if (typeof renderNailAutoPinList === "function") {
           renderNailAutoPinList();
@@ -47591,18 +47615,27 @@
           if (btn) setNailViewMode("notice", btn.getAttribute("data-notice-view"));
         });
       }
-      document.querySelectorAll(".nail-rising-switch").forEach((sw) => {
+      const nailRisingFilterSw = document.getElementById("nailRisingFilter");
+      if (nailRisingFilterSw) {
         syncNailRisingFilterUi();
-        sw.addEventListener("click", () => {
+        nailRisingFilterSw.addEventListener("click", () => {
           setNailRisingFilter(!nailRisingFilterOn);
         });
-      });
-      document.querySelectorAll(".nail-above-pin-switch").forEach((sw) => {
-        syncNailAbovePinFilterUi();
-        sw.addEventListener("click", () => {
-          setNailAbovePinFilter(!nailAbovePinFilterOn);
+      }
+      const autoPinRisingSw = document.getElementById("nailAutoPinRisingSwitch");
+      if (autoPinRisingSw) {
+        syncAutoPinRisingFilterUi();
+        autoPinRisingSw.addEventListener("click", () => {
+          setAutoPinRisingFilter(!autoPinRisingFilterOn);
         });
-      });
+      }
+      const nailAbovePinSw = document.getElementById("nailAutoPinAbovePinSwitch");
+      if (nailAbovePinSw) {
+        syncNailAbovePinFilterUi();
+        nailAbovePinSw.addEventListener("click", () => {
+          setNailAbovePinFilter(!autoPinAbovePinFilterOn);
+        });
+      }
       const nailShowBstockSwitch = document.getElementById(
         "nailShowBstockSwitch",
       );
