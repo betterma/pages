@@ -18157,6 +18157,21 @@
       /** 自动盯列表是否收录该币。 */
       function autoPinSymbolVisible(symbol) {
         if (!nailBstockVisible(symbol)) return false;
+        const key = String(symbol || "")
+          .trim()
+          .toUpperCase();
+        // 掉区 / 过期 / 触底退出清钉后，钉单已无有效盯价；旧捕捉记录未过期
+        // 之前，这类残留卡片不再挂进自动盯。持仓币受保护，照常放行。
+        const held =
+          !!key &&
+          key !== "USDT" &&
+          typeof nailSymbolIsHeld === "function" &&
+          nailSymbolIsHeld(key);
+        if (!held) {
+          const pin = pinItemBySymbol(key);
+          const base = pin && Number(pin.pinPrice);
+          if (!Number.isFinite(base) || base <= 0) return false;
+        }
         if (!nailSymbolPassesRisingFilter(symbol)) return false;
         if (!nailSymbolPassesAbovePinFilter(symbol)) return false;
         return true;
