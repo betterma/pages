@@ -18845,7 +18845,7 @@
             `<tbody class="nail-notice-tbody">`,
             `<tr class="nail-notice-card nail-notice-row" data-autopin-card="${escapeHtml(symbol)}" data-focus-card="${escapeHtml(symbol)}">`,
             `<td class="nail-notice-row-name">`,
-            `<button type="button" class="nail-notice-name nail-focus-name" data-focus-jump="${escapeHtml(symbol)}">${escapeHtml(label)}</button>`,
+            `<button type="button" class="nail-notice-name nail-focus-name" data-focus-jump="${escapeHtml(symbol)}" data-focus-sources="${escapeHtml((Array.isArray(row.sources) ? row.sources : []).join(","))}">${escapeHtml(label)}</button>`,
             focusMetaHtml,
             `</td>`,
             `<td class="nail-notice-row-kline-cell">`,
@@ -18863,10 +18863,15 @@
         listEl.innerHTML = parts.join("");
         listEl.querySelectorAll("[data-focus-jump]").forEach((btn) => {
           const sym = btn.getAttribute("data-focus-jump");
+          const sources = (btn.getAttribute("data-focus-sources") || "")
+            .split(",")
+            .filter(Boolean);
           btn.addEventListener("click", (event) => {
             event.preventDefault();
             event.stopPropagation();
-            jumpFocusToAutoPin(sym);
+            // 只有 B（自动盯来源）点币名跳自动盯分栏；A/C 保持原跳转行为。
+            if (sources.includes("B")) jumpFocusToAutoPin(sym);
+            else jumpNailNoticeToSymbol(sym);
           });
           btn.addEventListener("dblclick", (event) => {
             event.preventDefault();
