@@ -18396,6 +18396,8 @@
         const nailKeys = (Array.isArray(nailItems) ? nailItems : []).map((it) =>
           String(it.symbol || "").toUpperCase(),
         );
+        const alwaysWatch = getAlwaysWatchSymbols();
+        const alwaysVisible = alwaysSectionVisibleSymbols();
         const hit = [...document.querySelectorAll("#nailList [data-nail-symbol]")].filter(
           (el) => String(el.dataset.nailSymbol || "").toUpperCase() === key,
         )[0];
@@ -18413,6 +18415,9 @@
           inNails: hasNailForSymbol(key),
           nailItem: nailItem || null,
           nailKeys,
+          alwaysWatch,
+          alwaysVisible,
+          alwaysMissing: alwaysWatch.filter((k) => !alwaysVisible.includes(k)),
           visibleHasKey: visible.some(
             (it) => String(it.symbol || "").toUpperCase() === key,
           ),
