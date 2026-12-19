@@ -3669,6 +3669,14 @@
         padding-left: 4px;
         padding-right: 4px;
       }
+      .nail-radar-ops {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .nail-radar-ops .nail-zoom {
+        flex: 0 0 auto;
+      }
       .nail-radar-act {
         display: inline-block;
         border: 0.5px solid var(--separator);
@@ -20426,7 +20434,8 @@
             ? `<button type="button" class="nail-radar-act is-danger" data-radar-unpin="${escapeHtml(symbol)}" title="取消置顶该币">取消置顶</button>`
             : "";
           const markHtml = `<button type="button" class="nail-radar-act${isMarked ? " is-fixed" : ""}" data-radar-fixed-toggle="${escapeHtml(symbol)}" title="${isMarked ? "不归集：去掉背景，顶部归集时也不再收录" : "归集：加背景色；打开顶部「归集」后提到列表顶部"}">${isMarked ? "不归集" : "归集"}</button>`;
-          return `<tr class="${rowClass}" data-radar-symbol="${escapeHtml(symbol)}"><td><span class="nail-radar-rank-mini">${rank ? `#${rank}` : "—"}</span><span class="nail-radar-sym-line"><button type="button" class="nail-radar-symbol" data-nail-radar-symbol="${escapeHtml(symbol)}">${escapeHtml(label)}</button></span></td><td class="nail-radar-kline-cell">${klineHtml}</td><td class="${chCls}">${escapeHtml(formatPercent(change24h))}</td><td>${markHtml}${unpinHtml}</td></tr>`;
+          const zoomHtml = `<button type="button" class="nail-zoom" data-kline-zoom="${escapeHtml(symbol)}" title="放大 K 线" aria-label="放大 K 线">${KLINE_ZOOM_ICON_SVG}</button>`;
+          return `<tr class="${rowClass}" data-radar-symbol="${escapeHtml(symbol)}"><td><span class="nail-radar-rank-mini">${rank ? `#${rank}` : "—"}</span><span class="nail-radar-sym-line"><button type="button" class="nail-radar-symbol" data-nail-radar-symbol="${escapeHtml(symbol)}">${escapeHtml(label)}</button></span></td><td class="nail-radar-kline-cell">${klineHtml}</td><td class="${chCls}">${escapeHtml(formatPercent(change24h))}</td><td class="nail-radar-ops">${zoomHtml}${markHtml}${unpinHtml}</td></tr>`;
         };
         const fullRanking = ranking();
         const rankOf = (symbol) => {
@@ -48721,6 +48730,14 @@
       }
       if (nailRadarBody) {
         nailRadarBody.addEventListener("click", (event) => {
+          // 放大 K 线：同置顶分栏，不触发行焦点选中。
+          const zoomBtn = event.target.closest("[data-kline-zoom]");
+          if (zoomBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            void openKlineZoom(zoomBtn.getAttribute("data-kline-zoom"));
+            return;
+          }
           // 操作列的三个按钮各走原逻辑，不触发焦点选中。
           const fixBtn = event.target.closest("[data-radar-fixed-toggle]");
           if (fixBtn) {
