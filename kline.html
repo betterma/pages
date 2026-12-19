@@ -39082,12 +39082,15 @@
         if (!sub) return;
         syncNailSubSegmentTabsOnce();
         const focusTabs = document.getElementById("nailFocusTypeTabs");
-        const pinnedTabs = document.querySelector("#nailList .nail-section-tabs");
         const noticeTabs = document.getElementById("nailNoticeDeltaFilter");
-        // 清理上一轮残留在双段条内的置顶段 tab：#nailList 重建后旧节点不再被引用。
-        sub.querySelectorAll(".nail-section-tabs").forEach((n) => {
-          if (n !== pinnedTabs) n.remove();
-        });
+        // 置顶段 tab：全量重建时新节点在 #nailList 内；局部刷新时它仍挂在双段条里。
+        const freshTabs = document.querySelector("#nailList .nail-section-tabs");
+        const staleInSub = sub.querySelectorAll(".nail-section-tabs");
+        if (freshTabs) {
+          // 全量重建：清掉双段条内上一轮旧节点，只留新生成的这套。
+          staleInSub.forEach((n) => n.remove());
+        }
+        const pinnedTabs = freshTabs || sub.querySelector(".nail-section-tabs");
         const focusHost = document.getElementById("nailSegFocusPanel");
         const noticeHost = document.getElementById("nailSegNoticePanel");
         const groups = [focusTabs, pinnedTabs, noticeTabs];
