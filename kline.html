@@ -40925,8 +40925,11 @@
         // 先按当前筛选测「自然可见」，测完再决定是否临时露出（不改开关）。
         const prevReveal = nailJumpReveal;
         nailJumpReveal = null;
-        const naturallyVisible = nailDrawerVisibleItems().some(
-          (item) => String(item.symbol || "").toUpperCase() === key,
+        // 以分段过滤后的可见分段为准：落在被「隐藏观察段」等开关移除的分段里，
+        // 即便还在可见列表里也算不可见，需要临时露出。
+        const visibleSections = nailDrawerSectionParts(nailDrawerVisibleItems());
+        const naturallyVisible = visibleSections.some((sec) =>
+          sec.items.some((it) => String(it.symbol || "").toUpperCase() === key),
         );
         nailJumpReveal = prevReveal;
 
