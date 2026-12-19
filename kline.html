@@ -18384,6 +18384,41 @@
       }
 
       // 临时排查钩子：F12 控制台调用 __klineDiag() 返回逐闸门判定结果。
+      window.__nailJumpDiag = function (sym) {
+        const key = String(sym || "").trim().toUpperCase();
+        const visible = nailDrawerVisibleItems();
+        const domKeys = [...document.querySelectorAll("#nailList [data-nail-symbol]")].map(
+          (el) => el.dataset.nailSymbol,
+        );
+        const nailItem = (Array.isArray(nailItems) ? nailItems : []).find(
+          (it) => String(it.symbol || "").toUpperCase() === key,
+        );
+        return {
+          query: key,
+          segment: nailSegment,
+          reveal: nailJumpReveal || null,
+          revealKey: nailJumpRevealKey() || null,
+          flags: {
+            pinnedOnly: nailPinnedOnlyOn,
+            rising: nailRisingFilterOn,
+            flatObserve: nailFlatObserveMode,
+            heldSection: nailShowHeldSection,
+          },
+          inNails: hasNailForSymbol(key),
+          nailItem: nailItem || null,
+          visibleHasKey: visible.some(
+            (it) => String(it.symbol || "").toUpperCase() === key,
+          ),
+          visibleKeys: visible.map((it) => String(it.symbol || "").toUpperCase()),
+          domHasKey: domKeys.includes(key),
+          domKeys,
+          bstockVisible: nailBstockVisible(key),
+          inFlatEntries: !!(
+            flatObserveState && flatObserveState.entries && flatObserveState.entries[key]
+          ),
+        };
+      };
+
       window.__klineDiag = function () {
         const targets = [
           "NMRUSDT",
@@ -40895,20 +40930,18 @@
         }
         setNailDrawerOpen(true);
         const tryFocus = () => focusNailCardInDrawer(key);
-        // 跨分栏切换后布局/列表重绘稍晚，双 rAF 后再补一两次，避免闪动丢了。
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            if (tryFocus()) return;
-            window.setTimeout(() => {
-              if (tryFocus()) return;
-              window.setTimeout(() => {
-                if (!tryFocus()) {
-                  showToast(`${label} 未能定位到卡片`);
-                }
-              }, fromOtherSeg ? 320 : 120);
-            }, fromOtherSeg ? 180 : 60);
-          });
-        });
+        // 跨分栏切换后列表可能异步重绘：短轮询等卡片出现，对齐自动盯路径。
+        let focusAttempt = 0;
+        const focusRetry = () => {
+          if (tryFocus()) return;
+          focusAttempt += 1;
+          if (focusAttempt < 15) {
+            window.setTimeout(focusRetry, 100);
+          } else {
+            showToast(`${label} 未能定位到卡片`);
+          }
+        };
+        requestAnimationFrame(() => requestAnimationFrame(focusRetry));
         if (toastMsg) showToast(toastMsg);
       }
 
