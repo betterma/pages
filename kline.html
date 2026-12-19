@@ -18393,6 +18393,9 @@
         const nailItem = (Array.isArray(nailItems) ? nailItems : []).find(
           (it) => String(it.symbol || "").toUpperCase() === key,
         );
+        const hit = [...document.querySelectorAll("#nailList [data-nail-symbol]")].filter(
+          (el) => String(el.dataset.nailSymbol || "").toUpperCase() === key,
+        )[0];
         return {
           query: key,
           segment: nailSegment,
@@ -18412,6 +18415,18 @@
           visibleKeys: visible.map((it) => String(it.symbol || "").toUpperCase()),
           domHasKey: domKeys.includes(key),
           domKeys,
+          card: hit
+            ? {
+                section:
+                  (hit.closest("[data-nail-in-section]") || {}).getAttribute?.(
+                    "data-nail-in-section",
+                  ) || null,
+                classes: hit.className,
+                display: getComputedStyle(hit).display,
+                rect: hit.getBoundingClientRect().top,
+              }
+            : null,
+          probe: window.__jumpProbe || null,
           bstockVisible: nailBstockVisible(key),
           inFlatEntries: !!(
             flatObserveState && flatObserveState.entries && flatObserveState.entries[key]
@@ -40929,13 +40944,35 @@
           renderNailDrawer();
         }
         setNailDrawerOpen(true);
-        const tryFocus = () => focusNailCardInDrawer(key);
+        const probe = () => {
+          const dom = [...document.querySelectorAll("#nailList [data-nail-symbol]")].map(
+            (el) => el.dataset.nailSymbol,
+          );
+          return {
+            t: Date.now(),
+            attempt: focusAttempt,
+            domHas: dom.includes(key),
+            domKeys: dom,
+            visibleKeys: nailDrawerVisibleItems().map((it) =>
+              String(it.symbol || "").toUpperCase(),
+            ),
+          };
+        };
+        const tryFocus = () => {
+          try {
+            return focusNailCardInDrawer(key);
+          } catch (e) {
+            window.__jumpProbe = { error: String((e && e.stack) || e), ...probe() };
+            return false;
+          }
+        };
         // 跨分栏切换后列表可能异步重绘：短轮询等卡片出现，对齐自动盯路径。
         let focusAttempt = 0;
         const focusRetry = () => {
           if (tryFocus()) return;
+          window.__jumpProbe = probe();
           focusAttempt += 1;
-          if (focusAttempt < 15) {
+          if (focusAttempt < 20) {
             window.setTimeout(focusRetry, 100);
           } else {
             showToast(`${label} 未能定位到卡片`);
