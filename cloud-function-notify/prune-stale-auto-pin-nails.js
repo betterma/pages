@@ -5,10 +5,9 @@
  * 当前 18 根 4h 图中，若自动盯 pinnedAt 落在最旧前 1/3（含已滚出左缘），
  * 则从钉子页移除，并清掉对应自动盯 pin。
  *
- * 置顶保护（A，部署即生效、无开关）：
+ * 保护口径（方案 A：置顶钉统一标 auto）：
  * - pinnedSource==='auto'：过期可整条退出（含离置顶）
- * - 无标记 / 非 auto：手置顶，跳过
- * 持仓保护：仍在 watch-holdings 关注 / 仍有 lots 的币不清退
+ * - 持仓保护：仍在 watch-holdings 关注 / 仍有 lots 的币不清退
  * （否则会出现盈亏「持仓中」有、钉子持有段没有，如 BEAMX）。
  * 常看名单在 watch-ui-read-state，本模块不碰；清钉后常看仍以观察卡保留。
  *
@@ -88,7 +87,7 @@ function isAutoPinnedSource(nail) {
   return String((nail && nail.pinnedSource) || '').trim() === 'auto';
 }
 
-/** 跳过手置顶；自动置顶（pinnedSource==='auto'）不过滤，可进过期清退。 */
+/** 置顶但非 auto 标记才跳过（方案 A 下置顶统一 auto，此分支仅防御历史残留）；auto 可进清退。 */
 function shouldSkipPinnedNail(nail) {
   if (!isUserPinnedNail(nail)) return false;
   return !isAutoPinnedSource(nail);
@@ -344,10 +343,10 @@ async function pruneStaleAutoPinNails(options) {
 }
 
 /**
- * 掉区即时清退：本轮掉出观察池的自动盯钉，当场从 pins/nails 移除，
- * 不再依赖过期/触底延后清退。沿用保护口径：
+ * 掉区即时清退（开关 EVICT_DROPPED_ZONE_AUTO_PINS，默认关闭）：
+ * 本轮掉出观察池的自动盯钉，当场从 pins/nails 移除。保护口径：
  * - 仅清自动盯来源（auto-rising/cloud/rewarm）；
- * - 手置顶钉子（pinned===true / pinnedAt>0 且非 auto 源）跳过；
+ * - 置顶但非 auto 标记跳过（方案 A 下置顶统一 auto，此分支仅防御历史残留）；
  * - 持仓关注 / 仍有 lots 的币跳过。
  *
  * @param {{ now?:number, pins?:object[], pinsFile?:{data?:object,sha?:string},

@@ -1020,7 +1020,8 @@
     const s = String(raw || "")
       .trim()
       .toLowerCase();
-    return s === "auto" || s === "user" ? s : "";
+    // 方案 A：置顶一律归 auto；历史 user/空标记在此归一为空，由调用处兜底 auto。
+    return s === "auto" ? "auto" : "";
   }
 
   function normalizeNail(item, index) {
@@ -1184,7 +1185,7 @@
         order: 0,
       };
       const pinnedSource = pinned
-        ? normalizePinnedSource(existing && existing.pinnedSource)
+        ? normalizePinnedSource(existing && existing.pinnedSource) || 'auto'
         : "";
       if (pinnedSource) row.pinnedSource = pinnedSource;
       return row;

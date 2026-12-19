@@ -879,7 +879,7 @@ function isAutoPinSource(source) {
  * 便签价优先现价（tickers），没有才回退 pinPrice。
  *
  * - 新钉 / 未置顶：置顶 + pinnedSource:'auto' + 现价便签
- * - 已置顶：只覆盖现价便签（不改 pinnedAt；不把手置顶盖成 auto）
+ * - 已置顶：只覆盖现价便签（不改 pinnedAt；方案 A 下置顶一律标 auto，空标记回填 auto）
  * 常看名单在 watch-ui-read-state，本函数不碰；常看币照常改便签/置顶。
  * 主人要求一步到位：无功能开关，部署即生效。
  */
@@ -973,7 +973,6 @@ async function saveAutoPinNails(now, newcomers, pins, options) {
         const wasPinned = !!(
           existing.pinned === true || Number(existing.pinnedAt) > 0
         );
-        const prevSource = String(existing.pinnedSource || '').trim();
         const row = {
           ...existing,
           symbol,
@@ -989,10 +988,10 @@ async function saveAutoPinNails(now, newcomers, pins, options) {
           row.pinnedSource = 'auto';
           bumpPinKeys.add(symbol);
         } else {
-          // 已置顶：只覆盖便签；方案 A 下置顶一律标 auto（空标记兜底 auto，不再按手置顶留空保护）。
+          // 已置顶：只覆盖便签；方案 A 下置顶一律标 auto（含历史 user/空标记，不再按手置顶留保护）。
           row.pinned = true;
           row.pinnedAt = Number(existing.pinnedAt) || now;
-          row.pinnedSource = prevSource || 'auto';
+          row.pinnedSource = 'auto';
         }
         updated.push(row);
       } else {
@@ -1647,8 +1646,8 @@ async function main(event, context) {
     autoPinNails = [];
   }
 
-  // 掉区即时清退：本轮掉出观察池的自动盯钉，当场从 pins/nails 移除，
-  // 不再依赖过期/触底延后清退。手置顶与持仓币受保护保留（沿用过期清退口径）。
+  // 掉区即时清退（开关 EVICT_DROPPED_ZONE_AUTO_PINS，默认关闭）：掉出观察池的自动盯钉当场移除；
+  // 关闭后退出只保留陈旧 1/3 清退 + 前端触底退出。持仓币受保护保留。
   let droppedEvict = { skipped: true, reason: 'not-run', removed: [] };
   if (autoDropped.length) {
     try {
