@@ -989,11 +989,10 @@ async function saveAutoPinNails(now, newcomers, pins, options) {
           row.pinnedSource = 'auto';
           bumpPinKeys.add(symbol);
         } else {
-          // 已置顶：只覆盖便签；不把手置顶盖成 auto。
+          // 已置顶：只覆盖便签；方案 A 下置顶一律标 auto（空标记兜底 auto，不再按手置顶留空保护）。
           row.pinned = true;
           row.pinnedAt = Number(existing.pinnedAt) || now;
-          if (prevSource) row.pinnedSource = prevSource;
-          else delete row.pinnedSource;
+          row.pinnedSource = prevSource || 'auto';
         }
         updated.push(row);
       } else {

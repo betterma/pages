@@ -1034,7 +1034,8 @@
     const order = Number(item.order);
     const note = String(item.note || item.remark || "").trim();
     const pinned = !!item.pinned;
-    const pinnedSource = pinned ? normalizePinnedSource(item.pinnedSource) : "";
+    // 方案 A：置顶钉子一律归为 auto（无历史标记也兜底 auto），不再留空按手置顶保护。
+    const pinnedSource = pinned ? normalizePinnedSource(item.pinnedSource) || 'auto' : "";
     const row = {
       id: item.id ? String(item.id) : `${Date.now().toString(36)}`,
       at: Number.isFinite(at) ? at : Date.now(),
@@ -1098,7 +1099,7 @@
         order,
       };
       const pinnedSource = normalizePinnedSource(item.pinnedSource);
-      if (row.pinned && pinnedSource) row.pinnedSource = pinnedSource;
+      if (row.pinned) row.pinnedSource = pinnedSource || 'auto';
       return row;
     });
   }
@@ -1129,7 +1130,7 @@
       order: 0,
     };
     const pinnedSource = pinned
-      ? normalizePinnedSource(existing && existing.pinnedSource)
+      ? normalizePinnedSource(existing && existing.pinnedSource) || 'auto'
       : "";
     if (pinnedSource) row.pinnedSource = pinnedSource;
     next.unshift(row);
@@ -1216,8 +1217,12 @@
       pinned: want,
       pinnedAt: want ? Date.now() : 0,
     };
-    // 用户手点置顶/取消：清掉 auto 标记，过期清退按手置顶保护。
-    delete updated.pinnedSource;
+    // 方案 A：置顶一律标 auto（手动置顶也不留保护标记）；取消置顶清掉标记。
+    if (want) {
+      updated.pinnedSource = 'auto';
+    } else {
+      delete updated.pinnedSource;
+    }
     if (want) {
       next.unshift(updated);
     } else {

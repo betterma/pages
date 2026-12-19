@@ -50,6 +50,15 @@ function enabled() {
   );
 }
 
+/** 掉区即时清退：默认关闭（退出只保留陈旧 1/3 + 前端触底退出）。置 1 可重新启用。 */
+function evictDroppedEnabled() {
+  return (
+    String(process.env.EVICT_DROPPED_ZONE_AUTO_PINS === undefined
+      ? '0'
+      : process.env.EVICT_DROPPED_ZONE_AUTO_PINS) === '1'
+  );
+}
+
 function findCandleIndexAt(candles, timestamp) {
   const at = Number(timestamp);
   if (!Array.isArray(candles) || !candles.length) return -1;
@@ -360,6 +369,13 @@ async function evictDroppedZoneAutoPins(options) {
     protectedHeld: [],
     pins: null,
   };
+
+  // 开关默认关：掉区不即时清钉，退出只保留陈旧 1/3 + 前端触底退出。
+  if (!evictDroppedEnabled()) {
+    result.skipped = true;
+    result.reason = 'disabled';
+    return result;
+  }
 
   let pins = normalizePinList(
     Array.isArray(opts.pins)

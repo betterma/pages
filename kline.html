@@ -27989,18 +27989,29 @@
       function initPatternCandidateSymbols() {
         const set = new Set();
         const add = (raw) => {
-          const k = String(raw || "").trim().toUpperCase().replace(/\s+/g, "");
-          if (k && k !== "USDT" && k.endsWith("USDT")) set.add(k);
+          let k = String(raw || "").trim().toUpperCase().replace(/\s+/g, "");
+          if (!k) return;
+          if (!k.endsWith("USDT")) k += "USDT";
+          if (k === "USDT") return;
+          set.add(k);
         };
-        (pinItems || []).forEach((p) => add(p && p.symbol));
-        (positionItems || []).forEach((p) => add(p && p.symbol));
-        Object.keys(focusZoneMembers || {}).forEach(add);
-        // 自动盯命中只取近 3 天（与自动盯列表同一回看窗口）
-        const lookbackCutoff = Date.now() - AUTO_PIN_LOOKBACK_MS;
-        nailAutoPinEntries().forEach((entry) => {
-          if ((Number(entry.at) || 0) < lookbackCutoff) return;
-          (entry.symbols || []).forEach(add);
+        // 钉子页：持久钉子，剔除已退出（exitedAt>0）
+        (nailItems || []).forEach((n) => {
+          if (!n || Number(n.exitedAt) > 0) return;
+          add(n.symbol);
         });
+        // 盯单兜底（多数已在钉子内）
+        (pinItems || []).forEach((p) => add(p && p.symbol));
+        // 持仓：持仓单 + 余额表（含不在钉子里的持仓合成卡）
+        (positionItems || []).forEach((p) => add(p && p.symbol));
+        (nailHoldingsState.symbols || []).forEach(add);
+        Object.keys((nailHoldingsState && nailHoldingsState.balances) || {}).forEach(
+          (base) => add(base),
+        );
+        // 常看名单（独立于钉子存亡）
+        getAlwaysWatchSymbols().forEach(add);
+        // 重点区成员
+        Object.keys(focusZoneMembers || {}).forEach(add);
         return [...set];
       }
 
