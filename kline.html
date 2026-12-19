@@ -17101,12 +17101,33 @@
         }
       }
 
+      /** 价格：从第一个不为 0 的数字起，最多保留 4 位有效数字（前导零不计位）；大额仍保留两位小数。 */
       function formatPinPrice(value) {
         if (!Number.isFinite(value)) return "--";
-        if (value >= 1000) return value.toFixed(2);
-        if (value >= 1) return value.toFixed(4);
-        if (value >= 0.01) return value.toFixed(5);
-        return value.toPrecision(4);
+        if (value === 0) return "0";
+        const abs = Math.abs(value);
+        if (abs >= 1000) return value.toFixed(2);
+        const exp = Math.floor(Math.log10(abs));
+        const factor = Math.pow(10, 3 - exp); // 4 位有效数字：第 4 位四舍五入
+        const rounded = Math.round(abs * factor) / factor;
+        let str = String(rounded);
+        // 极小值兜底：避免 toString 出现科学计数法（e 记法）。
+        if (/e/i.test(str)) {
+          const neg = str.startsWith("-");
+          const [man, es] = str.toLowerCase().split("e");
+          const e = Number(es);
+          const intDot = man.replace("-", "");
+          const dot = intDot.indexOf(".");
+          const intPart = dot < 0 ? intDot : intDot.slice(0, dot);
+          const fracPart = dot < 0 ? "" : intDot.slice(dot + 1);
+          const all = intPart + fracPart;
+          const pos = intPart.length + e;
+          if (pos <= 0) str = "0." + "0".repeat(-pos) + all;
+          else if (pos >= all.length) str = all + "0".repeat(pos - all.length);
+          else str = all.slice(0, pos) + "." + all.slice(pos);
+          str = (neg ? "-" : "") + str;
+        }
+        return str;
       }
 
       function formatRemaining(expiresAt) {
