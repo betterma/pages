@@ -40799,25 +40799,40 @@
         if (!key) return false;
         // 优先真正的 K 卡 / 列表行（避免先命中 tbody 导致闪动样式套不上）。
         const esc = CSS.escape ? CSS.escape(key) : key;
-        const card =
-          [
-            ...document.querySelectorAll(
-              `#nailList .nail-kcard[data-nail-symbol="${esc}"]`,
-            ),
-          ].find(Boolean) ||
-          [
-            ...document.querySelectorAll("#nailList [data-nail-symbol]"),
-          ].find(
-            (item) =>
-              String(item.dataset.nailSymbol || "").toUpperCase() === key,
-          );
+        const ownerOf = (el) =>
+          (el.closest("[data-nail-in-section]") ||
+            el.closest(".nail-section[data-section]"));
+        const ownerHidden = (el) => {
+          const owner = ownerOf(el);
+          if (!owner) return false;
+          if (owner.hidden) return true;
+          const cs = getComputedStyle(owner);
+          return cs.display === "none" || cs.visibility === "hidden";
+        };
+        const matches = [
+          ...document.querySelectorAll(`#nailList .nail-kcard[data-nail-symbol="${esc}"]`),
+          ...document.querySelectorAll("#nailList [data-nail-symbol]"),
+        ].filter((el) => String(el.dataset.nailSymbol || "").toUpperCase() === key);
+        const uniq = [...new Set(matches)];
+        let card = uniq.find((el) => !ownerHidden(el));
+        if (!card) card = uniq[0];
         if (!card) return false;
-        // 目标在折叠的常看段：先展开再滚，否则 display:none 量不到位置。
+        // 目标落在未激活的隐藏段：先切到该段，再取该段可见卡片。
         const sectionOwner =
-          (card.closest("[data-nail-in-section]") || card).getAttribute(
+          (ownerOf(card) || {}).getAttribute?.(
             "data-nail-in-section",
-          ) || "";
-        // 常看展开时目标在折叠段才需要先展开；折叠时币已并入置顶/其余，可直接滚。
+          ) ||
+          (ownerOf(card) || {}).getAttribute?.(
+            "data-section",
+          ) ||
+          "";
+        if (sectionOwner && nailActiveSection !== sectionOwner) {
+          nailActiveSection = sectionOwner;
+          applyNailSectionTabs();
+          const visible = uniq.find((el) => !ownerHidden(el));
+          if (visible) card = visible;
+        }
+        // 目标在折叠的常看段：先展开再滚，否则 display:none 量不到位置。
         if (sectionOwner === "always" && nailAlwaysSectionCollapsed) {
           setNailAlwaysSectionCollapsed(false);
         }
