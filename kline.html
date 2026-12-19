@@ -40748,10 +40748,11 @@
         const key = String(symbol || "").trim().toUpperCase();
         if (!key) return false;
         // 优先真正的 K 卡 / 列表行（避免先命中 tbody 导致闪动样式套不上）。
+        const esc = CSS.escape ? CSS.escape(key) : key;
         const card =
           [
             ...document.querySelectorAll(
-              `#nailList .nail-kcard[data-nail-symbol="${key}"]`,
+              `#nailList .nail-kcard[data-nail-symbol="${esc}"]`,
             ),
           ].find(Boolean) ||
           [
@@ -42629,8 +42630,11 @@
             const fromAll = (Array.isArray(nailItems) ? nailItems : []).find(
               (item) => String(item.symbol || "").toUpperCase() === revealKey,
             );
-            if (fromAll) revealItem = fromAll;
-            else if (nailJumpReveal && nailJumpReveal.guest) {
+            if (fromAll) {
+              revealItem = fromAll;
+            } else {
+              // 被筛选藏住的原钉项若已退出 / 列表被异步刷新替换 / 写法不一致，
+              // 兜底也挂一张临时查看卡，避免「未能定位到卡片」。
               revealItem = makeNailJumpGuestItem(revealKey);
             }
           }
