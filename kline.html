@@ -21123,11 +21123,11 @@
         const s = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
         return Math.round((s(now) - s(new Date(Number(ts) || Date.now()))) / 86400000);
       }
-      /** 明细价格：最多 4 位小数，去掉尾零。 */
+      /** 明细成交价：4 位有效数字（从首个非零数字起），与盯盘价格一致。 */
       function pnlPrice(value) {
         const n = Number(value);
         if (!Number.isFinite(n) || !(n > 0)) return "--";
-        return String(Number(n.toFixed(4)));
+        return formatPinPrice(n);
       }
       /** 逐笔时间：今天/昨天/前天 前缀 + 时分秒。 */
       function pnlRowTime(ts) {
