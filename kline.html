@@ -42898,12 +42898,12 @@
           }
           // 关闭「持有」开关：不单独成段，按常看/置顶/其余归入，币仍可见。
           if (nailFlatObserveMode) {
-            // 观察模式：观察区币进平简观察段；常看币单独留到底部常看段
-            if (zoneSet && zoneSet.has(key)) {
-              flatObserve.push(item);
-            } else if (alwaysSet.has(key)) {
+            // 观察模式：常看币优先留底部常看段（即便同时在观察区也不被分流藏掉）；其余观察区币进平简观察段
+            if (alwaysSet.has(key)) {
               alwaysEligible += 1;
               always.push(item);
+            } else if (zoneSet && zoneSet.has(key)) {
+              flatObserve.push(item);
             }
           } else if (alwaysSet.has(key)) {
             alwaysEligible += 1;
