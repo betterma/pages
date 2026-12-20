@@ -15,7 +15,7 @@
 
 1. 观察池 + 窗口上涨 + 盯一下 + 记一笔 + 破点高
 2. 改为「钉子」体系，观察池退成后台宇宙
-3. 钉子四栏 + 平简观察 + 天平/直拉/回踩/首绿通知 + 实盘持仓与下单
+3. 钉子五栏 + 平简观察 + 天平/直拉/回踩/首绿通知 + 实盘持仓与下单
 
 ---
 
@@ -66,8 +66,8 @@ const NAIL_BROWSE_MASK_ENABLED = false; // 钉子蒙蔽浏览关闭
 
 代码没删，改 `true` 可恢复。**不要按旧文档去改一个根本没在跑的分支。**
 
-**视图**：`body[data-active-view="nails"]` 时整页切到钉子抽屉；四栏固定
-`["pinned", "notice", "autopin", "radar"]` = 置顶 / 通知 / 自动盯 / 雷达。
+**视图**：`body[data-active-view="nails"]` 时整页切到钉子抽屉；五栏固定
+`["pinned", "focus", "autopin", "notice", "radar"]` = 置顶 / 重点 / 自动盯 / 通知 / 雷达。
 
 ---
 
@@ -157,9 +157,9 @@ const NAIL_BROWSE_MASK_ENABLED = false; // 钉子蒙蔽浏览关闭
 |---|---|---|
 | 破点高 | 核心，10 分钟推企微 | `FEATURE_BREAK_HIGH = false`，已下线 |
 | 记一笔 | 第二核心，200 条 | `MOM_NOTES_FEATURE = false`，已下线 |
-| 观察池阈值 | 前 30 | 前端 `CONFIG.WATCH_POOL_RANK = 35`，`cloud-function-notify/auto-pin.js` 默认 **30** —— 两端不一致，改动前先确认口径 |
+| 观察池阈值 | 前 30 | 由云端 `watch-home-prefs.json` 的 `watchPoolRank` 双端共用（范围 10–100）；页面 `getWatchPoolRank()` 与 `auto-pin.js` 的 `loadWatchPoolRankFromPrefs()` 读同一份偏好。代码默认 30，`kline.html` 的 `CONFIG.WATCH_POOL_RANK = 35` 为初始回退值；当前云端偏好为 35 |
 | 是否下单 | 「不会真实下单」 | 已有实盘：flat-trade 自动 + manual 手动，`live: true` 生效 |
-| 主界面 | 观察池卡片墙 | 钉子四栏 + 平简观察，行情主页已减负下线 |
+| 主界面 | 观察池卡片墙 | 钉子五栏 + 平简观察，行情主页已减负下线 |
 
 ---
 
@@ -177,7 +177,7 @@ const NAIL_BROWSE_MASK_ENABLED = false; // 钉子蒙蔽浏览关闭
 
 ## 9. 已知问题 / 待办
 
-- [ ] **观察池阈值双端不一致**：前端 35 vs 云函数 30。
+- [x] ~~**观察池阈值双端不一致**：前端 35 vs 云函数 30。~~ 已收敛：双端共用云端 `watch-home-prefs.json` 的 `watchPoolRank`（当前 35，代码默认 30，范围 10–100），不再是双端各算各的。
 - [ ] OKX 模块：接口返回 `HTTP 401 / code 50125`（Key 或地区无权限），行情停在 2026-12-03；需在 Onchain OS 后台修 Key，并整包重传 `cloud-function-okx`（`index.js` + `okx-client.js`）。
 - [ ] `KLINE-SYSTEM.md` 需要按本文件更新一次（或直接标注「历史版本」）。
 - [ ] 实盘链路的密钥只存在于云函数环境变量，仓库内不得出现 Key / token。
