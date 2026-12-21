@@ -6206,6 +6206,107 @@
         color: var(--secondary);
         font-size: 10.5px;
       }
+      /* 币名下的两行元信息：第一行「时间 + 在池时长」，第二行「进区价 + 进区涨幅」。 */
+      .nail-focus-meta-line {
+        display: flex;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .nail-focus-meta-line + .nail-focus-meta-line {
+        margin-top: 1px;
+      }
+      .nail-focus-meta .nail-focus-meta-line .nail-focus-time,
+      .nail-focus-meta .nail-focus-meta-line .nail-focus-enter-price,
+      .nail-focus-meta .nail-focus-meta-line .nail-focus-dur {
+        display: inline;
+        margin-left: 0;
+        font-size: 10.5px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .nail-focus-dur {
+        color: var(--secondary);
+        opacity: 0.9;
+      }
+      /* 进区以来涨幅徽章：强势(≥10%)高亮、上涨正常色、走弱灰、平灰。 */
+      .nail-focus-gain-tag {
+        display: inline-block;
+        padding: 1px 6px;
+        border-radius: 999px;
+        font-size: 10.5px;
+        font-weight: 650;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .nail-focus-gain-tag.is-strong {
+        color: var(--up);
+        background: color-mix(in srgb, var(--up) 20%, transparent);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--up) 34%, transparent);
+      }
+      .nail-focus-gain-tag.is-up {
+        color: var(--up);
+        background: color-mix(in srgb, var(--up) 12%, transparent);
+      }
+      .nail-focus-gain-tag.is-down {
+        color: var(--down);
+        background: color-mix(in srgb, var(--down) 12%, transparent);
+      }
+      .nail-focus-gain-tag.is-flat {
+        color: var(--secondary);
+        background: color-mix(in srgb, var(--secondary) 12%, transparent);
+      }
+      /* 走弱行整体降透明度，让还在涨的成员更跳。 */
+      .nail-focus-table tr.is-focus-weak {
+        opacity: 0.55;
+      }
+      /* 分段头：今日新进 / 在池老成员（后者可折叠）。 */
+      .nail-focus-group-head {
+        padding: 8px 10px 5px;
+        font-size: 11px;
+        color: var(--secondary);
+        letter-spacing: 0.02em;
+      }
+      .nail-focus-group-head.is-old {
+        padding-top: 10px;
+        border-top: 1px solid color-mix(in srgb, var(--secondary) 16%, transparent);
+      }
+      .nail-focus-group-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0;
+        margin: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      .nail-focus-group-caret {
+        font-size: 10px;
+        opacity: 0.7;
+      }
+      .nail-focus-group-title {
+        font-weight: 650;
+        color: var(--primary, inherit);
+      }
+      .nail-focus-group-count {
+        min-width: 16px;
+        padding: 0 5px;
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 650;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+        color: var(--secondary);
+        background: color-mix(in srgb, var(--secondary) 14%, transparent);
+      }
+      .nail-focus-group-hint {
+        margin-left: 4px;
+        font-size: 10px;
+        opacity: 0.6;
+      }
       .nail-focus-info {
         display: flex;
         align-items: center;
@@ -13719,6 +13820,10 @@
       let focusZoneLoadedAt = 0;
       // 重点区类型筛选：""=全部，"A"=仅潜力，"B"=仅自动盯，"C"=仅续涨；再点一次取消。
       let focusTypeFilter = "";
+      // 重点区分段：24h 内进的归「今日新进」，更早的归「在池老成员」。
+      // 老成员不再按时间沉底，改用「进区以来涨幅」排序，让已经走出来的币排在前面。
+      const FOCUS_FRESH_MS = 24 * 3600 * 1000;
+      let focusOldCollapsed = false;
       function normalizeFocusMembers(raw) {
         const out = {};
         const src =
@@ -19032,18 +19137,83 @@
         return bits.join("");
       }
 
+      // 进区时间：今天只显时分，昨天带「昨」，更早带月-日，避免老成员看着像今天进的。
       function focusTimeText(enteredAt) {
         const at = Number(enteredAt) || 0;
         if (!(at > 0)) return "";
         try {
-          return new Date(at).toLocaleTimeString("zh-CN", {
+          const d = new Date(at);
+          const now = new Date();
+          const hm = d.toLocaleTimeString("zh-CN", {
             hour: "2-digit",
             minute: "2-digit",
             hour12: false,
           });
+          const sameDay =
+            d.getFullYear() === now.getFullYear() &&
+            d.getMonth() === now.getMonth() &&
+            d.getDate() === now.getDate();
+          if (sameDay) return hm;
+          const yest = new Date(
+            now.getFullYear(),
+            now.getMonth(),
+            now.getDate() - 1
+          );
+          if (
+            d.getFullYear() === yest.getFullYear() &&
+            d.getMonth() === yest.getMonth() &&
+            d.getDate() === yest.getDate()
+          ) {
+            return `昨 ${hm}`;
+          }
+          const md = `${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+            d.getDate()
+          ).padStart(2, "0")}`;
+          return `${md} ${hm}`;
         } catch (_) {
           return "";
         }
+      }
+
+      // 在池时长：<1 小时显分钟，<24 小时显 h(±m)，更久显 d + h。
+      function focusDurationText(enteredAt) {
+        const at = Number(enteredAt) || 0;
+        if (!(at > 0)) return "";
+        const ms = Date.now() - at;
+        if (!(ms > 0)) return "";
+        const mins = Math.floor(ms / 60000);
+        if (mins < 60) return `${Math.max(1, mins)}m`;
+        const hours = Math.floor(mins / 60);
+        if (hours < 24) {
+          const restMin = mins % 60;
+          return restMin >= 10 ? `${hours}h${restMin}m` : `${hours}h`;
+        }
+        const days = Math.floor(hours / 24);
+        const restHour = hours % 24;
+        return restHour > 0 ? `${days}d${restHour}h` : `${days}d`;
+      }
+
+      // 进区以来涨幅：现价 / 进区价 − 1。A/B 行统一口径，无进区价时返回 null。
+      function focusEnterGain(row, symbol) {
+        const enter = Number(row && row.enterPrice);
+        if (!(Number.isFinite(enter) && enter > 0)) return null;
+        const ticker = marketMap[symbol] || {};
+        const spot = Number(ticker.price);
+        const price =
+          Number.isFinite(spot) && spot > 0
+            ? spot
+            : Number(row && row.price);
+        if (!(Number.isFinite(price) && price > 0)) return null;
+        return price / enter - 1;
+      }
+
+      // 进区涨幅配色：≥10% 强势，>0 正常，<0 走弱（整行同时降透明度），≈0 平。
+      function focusGainClass(gain) {
+        if (!Number.isFinite(gain)) return "is-flat";
+        if (gain >= 0.1) return "is-strong";
+        if (gain > 0.0005) return "is-up";
+        if (gain < -0.0005) return "is-down";
+        return "is-flat";
       }
 
       function renderNailFocusList() {
@@ -19071,7 +19241,54 @@
         const parts = [
           '<table class="nail-notice-table nail-focus-table"><thead><tr><th>币</th><th>K线</th><th>24h</th><th class="nail-focus-ops-th">放大</th></tr></thead>',
         ];
-        rows.forEach(({ symbol, row }) => {
+        // 分两段：今日新进（按进区时间倒序）+ 在池老成员（按进区以来涨幅降序）。
+        // 老成员以前按 enteredAt 沉底，越久越看不见；改成按涨幅排，走出来的币会顶上来。
+        const focusNowMs = Date.now();
+        const freshRows = [];
+        const oldRows = [];
+        rows.forEach((item) => {
+          const at = Number(item.row && item.row.enteredAt) || 0;
+          if (at >= focusNowMs - FOCUS_FRESH_MS) freshRows.push(item);
+          else oldRows.push(item);
+        });
+        const focusGainOf = (item) => {
+          const g = focusEnterGain(item.row, item.symbol);
+          return Number.isFinite(g) ? g : -Infinity;
+        };
+        oldRows.sort((a, b) => focusGainOf(b) - focusGainOf(a));
+        const focusSegments = [];
+        if (freshRows.length) {
+          focusSegments.push({
+            kind: "fresh",
+            title: "今日新进",
+            rows: freshRows,
+          });
+        }
+        if (oldRows.length) {
+          focusSegments.push({
+            kind: "old",
+            title: "在池老成员",
+            rows: oldRows,
+          });
+        }
+        focusSegments.forEach((seg) => {
+          const isOld = seg.kind === "old";
+          const countHtml = `<span class="nail-focus-group-count">${seg.rows.length}</span>`;
+          if (isOld && focusOldCollapsed) {
+            parts.push(
+              `<tbody class="nail-focus-group"><tr><td colspan="4" class="nail-focus-group-head is-old"><button type="button" class="nail-focus-group-toggle" data-focus-old-toggle="1"><span class="nail-focus-group-caret">▸</span>${seg.title}${countHtml}<span class="nail-focus-group-hint">按进区涨幅</span></button></td></tr></tbody>`
+            );
+            return;
+          }
+          const headInner = isOld
+            ? `<button type="button" class="nail-focus-group-toggle" data-focus-old-toggle="1"><span class="nail-focus-group-caret">▾</span>${seg.title}${countHtml}<span class="nail-focus-group-hint">按进区涨幅</span></button>`
+            : `<span class="nail-focus-group-title">${seg.title}</span>${countHtml}`;
+          parts.push(
+            `<tbody class="nail-focus-group"><tr><td colspan="4" class="nail-focus-group-head ${
+              isOld ? "is-old" : "is-fresh"
+            }">${headInner}</td></tr></tbody>`
+          );
+          seg.rows.forEach(({ symbol, row }) => {
           const label = symbol.replace(/USDT$/i, "");
           const ticker = marketMap[symbol] || {};
           const changeRaw = Number(ticker.change24h);
@@ -19102,19 +19319,37 @@
             }
           }
           const timeText = focusTimeText(row.enteredAt);
+          const durText = focusDurationText(row.enteredAt);
           const enterPriceRaw = Number(row.enterPrice);
           const enterPriceText =
             Number.isFinite(enterPriceRaw) && enterPriceRaw > 0
               ? formatPinPrice(enterPriceRaw)
               : "";
+          // 进区以来涨幅：老成员最该看的数字，A/B 行统一显示。
+          const enterGain = focusEnterGain(row, symbol);
+          const enterGainHtml = Number.isFinite(enterGain)
+            ? `<span class="nail-focus-gain-tag ${focusGainClass(
+                enterGain
+              )}">${escapeHtml(formatPercent(enterGain * 100))}</span>`
+            : "";
           const focusMetaHtml =
-            timeText || enterPriceText
+            timeText || enterPriceText || durText
               ? `<span class="nail-focus-meta">` +
+                `<span class="nail-focus-meta-line">` +
                 (timeText
                   ? `<span class="nail-focus-time">${escapeHtml(timeText)}</span>`
                   : "") +
-                (enterPriceText
-                  ? `<span class="nail-focus-enter-price">${escapeHtml(enterPriceText)}</span>`
+                (durText
+                  ? `<span class="nail-focus-dur">在池 ${escapeHtml(durText)}</span>`
+                  : "") +
+                `</span>` +
+                (enterPriceText || enterGainHtml
+                  ? `<span class="nail-focus-meta-line">` +
+                    (enterPriceText
+                      ? `<span class="nail-focus-enter-price">进 ${escapeHtml(enterPriceText)}</span>`
+                      : "") +
+                    enterGainHtml +
+                    `</span>`
                   : "") +
                 `</span>`
               : "";
@@ -19162,7 +19397,11 @@
               : "";
           parts.push(
             `<tbody class="nail-notice-tbody">`,
-            `<tr class="nail-notice-card nail-notice-row" data-autopin-card="${escapeHtml(symbol)}" data-focus-card="${escapeHtml(symbol)}">`,
+            `<tr class="nail-notice-card nail-notice-row${
+              Number.isFinite(enterGain) && enterGain < -0.0005
+                ? " is-focus-weak"
+                : ""
+            }" data-autopin-card="${escapeHtml(symbol)}" data-focus-card="${escapeHtml(symbol)}">`,
             `<td class="nail-notice-row-name">`,
             `<button type="button" class="nail-notice-name nail-focus-name" data-focus-jump="${escapeHtml(symbol)}" data-focus-sources="${escapeHtml((Array.isArray(row.sources) ? row.sources : []).join(","))}">${escapeHtml(label)}</button>`,
             focusMetaHtml,
@@ -19177,9 +19416,22 @@
             `<tr class="nail-auto-pin-sub nail-focus-sub"><td></td><td colspan="3"><div class="nail-info-grid auto-pin-info nail-focus-info"><div class="nail-info-left">${badge}${cDetailHtml}${gainRows}</div></div></td></tr>`,
             `</tbody>`,
           );
+          });
         });
         parts.push("</table>");
         listEl.innerHTML = parts.join("");
+        const focusOldToggle = listEl.querySelector("[data-focus-old-toggle]");
+        if (focusOldToggle) {
+          focusOldToggle.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            focusOldCollapsed = !focusOldCollapsed;
+            renderNailFocusList();
+            if (typeof paintNailAutoPinCharts === "function") {
+              void paintNailAutoPinCharts();
+            }
+          });
+        }
         listEl.querySelectorAll("[data-focus-jump]").forEach((btn) => {
           const sym = btn.getAttribute("data-focus-jump");
           const sources = (btn.getAttribute("data-focus-sources") || "")
