@@ -6256,6 +6256,17 @@
         color: var(--secondary);
         background: color-mix(in srgb, var(--secondary) 12%, transparent);
       }
+      /* 左侧竖条区分新进 / 老成员：背景不动，只在币名格内侧压一条色条。
+         新进用强调色，老成员用半透明灰；走弱行竖条跟着变淡。 */
+      .nail-focus-table tr.is-focus-fresh .nail-notice-row-name {
+        box-shadow: inset 3px 0 0 var(--accent);
+      }
+      .nail-focus-table tr.is-focus-old .nail-notice-row-name {
+        box-shadow: inset 3px 0 0 color-mix(in srgb, var(--secondary) 35%, transparent);
+      }
+      .nail-focus-table tr.is-focus-weak .nail-notice-row-name {
+        box-shadow: inset 3px 0 0 color-mix(in srgb, var(--secondary) 22%, transparent);
+      }
       /* 走弱行整体降透明度，让还在涨的成员更跳。 */
       .nail-focus-table tr.is-focus-weak {
         opacity: 0.55;
@@ -19395,13 +19406,14 @@
             isA && Number.isFinite(focusGain)
               ? `<span class="nail-flat-gain-watermark nail-focus-gain-wm" data-focus-gain-wm="${escapeHtml(symbol)}" aria-hidden="true">${escapeHtml(formatFlatObserveGainWholePct(focusGain))}</span>`
               : "";
+          const segClass = seg.kind === "old" ? "is-focus-old" : "is-focus-fresh";
+          const weakClass =
+            Number.isFinite(enterGain) && enterGain < -0.0005
+              ? " is-focus-weak"
+              : "";
           parts.push(
             `<tbody class="nail-notice-tbody">`,
-            `<tr class="nail-notice-card nail-notice-row${
-              Number.isFinite(enterGain) && enterGain < -0.0005
-                ? " is-focus-weak"
-                : ""
-            }" data-autopin-card="${escapeHtml(symbol)}" data-focus-card="${escapeHtml(symbol)}">`,
+            `<tr class="nail-notice-card nail-notice-row ${segClass}${weakClass}" data-autopin-card="${escapeHtml(symbol)}" data-focus-card="${escapeHtml(symbol)}">`,
             `<td class="nail-notice-row-name">`,
             `<button type="button" class="nail-notice-name nail-focus-name" data-focus-jump="${escapeHtml(symbol)}" data-focus-sources="${escapeHtml((Array.isArray(row.sources) ? row.sources : []).join(","))}">${escapeHtml(label)}</button>`,
             focusMetaHtml,
