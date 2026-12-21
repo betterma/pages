@@ -30,12 +30,16 @@ const {
 } = require('./github');
 
 // OKX DEX /market/candles 不支持 3D；3D 由 1D 合成。1W 支持。
-// 15m/2H 前端已停用，不再拉取存储，省接口额度与缓存体积。
+// 15m/2H 前端已停用，不再拉取存储，省接口额度与缓存体积；
+// 这里再硬过滤一遍，避免环境变量 OKX_CANDLE_BARS 误配把它们加回来。
+const DISABLED_BARS = new Set(['15m', '2H', '15M', '2h']);
 const RAW_BARS = String(process.env.OKX_CANDLE_BARS || '4H,1D,1W')
   .split(',')
   .map((item) => item.trim())
   .filter(Boolean);
-const BARS = RAW_BARS.filter((bar) => bar !== '3D');
+const BARS = RAW_BARS.filter(
+  (bar) => bar !== '3D' && !DISABLED_BARS.has(bar),
+);
 const OUTPUT_BARS = (() => {
   const out = BARS.slice();
   if (out.includes('1D') && !out.includes('3D')) {
