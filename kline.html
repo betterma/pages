@@ -6016,11 +6016,25 @@
         min-height: 0;
         overflow-y: auto;
       }
+      .nail-focus-toolbar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 10px 0;
+      }
+      .nail-focus-toolbar .nail-focus-subtabs {
+        flex: 1 1 auto;
+        padding: 0;
+      }
+      .nail-focus-refresh {
+        flex: 0 0 auto;
+        min-width: 52px;
+        height: 30px;
+      }
       .nail-focus-subtabs {
         flex: 0 0 auto;
         display: flex;
         gap: 4px;
-        padding: 6px 10px 0;
       }
       .nail-focus-subtab {
         flex: 1 1 0;
@@ -12593,35 +12607,46 @@
             data-nail-seg-panel="focus"
             hidden
           >
-            <div class="nail-focus-subtabs" id="nailFocusTypeTabs">
+            <div class="nail-focus-toolbar">
+              <div class="nail-focus-subtabs" id="nailFocusTypeTabs">
+                <button
+                  type="button"
+                  class="nail-focus-subtab"
+                  data-focus-type="A"
+                >
+                  A 潜力
+                </button>
+                <button
+                  type="button"
+                  class="nail-focus-subtab"
+                  data-focus-type="B"
+                >
+                  B 自动盯
+                </button>
+                <button
+                  type="button"
+                  class="nail-focus-subtab"
+                  data-focus-type="C"
+                >
+                  C 续涨
+                </button>
+                <button
+                  type="button"
+                  class="nail-focus-subtab"
+                  data-focus-type="D"
+                  title="INIT 式主升形态相似度（钉子/持仓/重点/近期命中）"
+                >
+                  D 形态
+                </button>
+              </div>
               <button
                 type="button"
-                class="nail-focus-subtab"
-                data-focus-type="A"
+                class="nail-hold-refresh nail-focus-refresh"
+                id="nailFocusRefreshBtn"
+                title="重新拉取重点观察区快照（成员 / 进区价 / 盯幅）"
               >
-                A 潜力
-              </button>
-              <button
-                type="button"
-                class="nail-focus-subtab"
-                data-focus-type="B"
-              >
-                B 自动盯
-              </button>
-              <button
-                type="button"
-                class="nail-focus-subtab"
-                data-focus-type="C"
-              >
-                C 续涨
-              </button>
-              <button
-                type="button"
-                class="nail-focus-subtab"
-                data-focus-type="D"
-                title="INIT 式主升形态相似度（钉子/持仓/重点/近期命中）"
-              >
-                D 形态
+                <span class="nail-hold-refresh-spin" hidden aria-hidden="true"></span>
+                <span class="nail-hold-refresh-label">刷新</span>
               </button>
             </div>
             <div class="nail-focus-wrap" id="nailFocusList"></div>
@@ -49157,6 +49182,26 @@
       if (nailRefreshBtn) {
         nailRefreshBtn.addEventListener("click", () => {
           void refreshNailDrawer();
+        });
+      }
+      const nailFocusRefreshBtn = document.getElementById("nailFocusRefreshBtn");
+      if (nailFocusRefreshBtn) {
+        nailFocusRefreshBtn.addEventListener("click", async () => {
+          if (nailFocusRefreshBtn.classList.contains("is-loading")) return;
+          const spin = nailFocusRefreshBtn.querySelector(".nail-hold-refresh-spin");
+          nailFocusRefreshBtn.classList.add("is-loading");
+          nailFocusRefreshBtn.disabled = true;
+          if (spin) spin.hidden = false;
+          try {
+            await loadFocusZoneShared(true);
+            showToast("重点区已刷新");
+          } catch (error) {
+            showToast((error && error.message) || "重点区刷新失败");
+          } finally {
+            nailFocusRefreshBtn.classList.remove("is-loading");
+            nailFocusRefreshBtn.disabled = false;
+            if (spin) spin.hidden = true;
+          }
         });
       }
       const nailHeldToggleBtn = document.getElementById("nailHeldToggleBtn");
