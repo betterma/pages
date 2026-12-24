@@ -14223,19 +14223,26 @@
         }
         if (typeof renderNailDrawer === "function") renderNailDrawer();
       }
-      /** 常看段排序：time=加入/最近离场时间新→旧（默认）；gain=24h 当前涨幅高→低。无行情/合成卡沉底。仅本机。 */
+      /** 常看段排序：time=加入/最近离场时间新→旧（默认）；gain=24h 当前涨幅高→低；
+       * sign=签幅（现价相对便签价，即自动盯入钉价或一键平简时刻价）高→低。
+       * 无行情/无便签/合成卡沉底。仅本机。 */
       const NAIL_ALWAYS_SORT_KEY = "kline-nail-always-sort-v1";
       let nailAlwaysSortMode = "time";
       try {
         const savedAlwaysSort = localStorage.getItem(NAIL_ALWAYS_SORT_KEY);
-        if (savedAlwaysSort === "gain" || savedAlwaysSort === "time") {
+        if (
+          savedAlwaysSort === "gain" ||
+          savedAlwaysSort === "sign" ||
+          savedAlwaysSort === "time"
+        ) {
           nailAlwaysSortMode = savedAlwaysSort;
         }
       } catch (_) {
         nailAlwaysSortMode = "time";
       }
       function setNailAlwaysSortMode(mode) {
-        const next = mode === "gain" ? "gain" : "time";
+        const next =
+          mode === "sign" ? "sign" : mode === "gain" ? "gain" : "time";
         if (next === nailAlwaysSortMode) return;
         nailAlwaysSortMode = next;
         try {
@@ -43319,6 +43326,23 @@
             else if (cb == null) return -1;
             else if (ca !== cb) return cb - ca;
           }
+          // 签幅档：现价相对便签价（自动盯入钉价 / 一键平简时刻价）高→低；
+          // 无便签或现价不可用的沉底，同组内回退时间序。
+          if (nailAlwaysSortMode === "sign") {
+            const ga = nailNoteGainPercent(
+              String((a && a.symbol) || "").toUpperCase(),
+            );
+            const gb = nailNoteGainPercent(
+              String((b && b.symbol) || "").toUpperCase(),
+            );
+            const hasA = Number.isFinite(ga);
+            const hasB = Number.isFinite(gb);
+            if (!hasA && !hasB) {
+              // 都无签幅：回退时间序
+            } else if (!hasA) return 1;
+            else if (!hasB) return -1;
+            else if (ga !== gb) return gb - ga;
+          }
           const ia = alwaysIndexOf(a);
           const ib = alwaysIndexOf(b);
           if (ia < 0) return 1;
@@ -43569,10 +43593,12 @@
         const isAlways = section.id === "always";
         if (isAlways) {
           const gain = nailAlwaysSortMode === "gain";
+          const sign = nailAlwaysSortMode === "sign";
           alwaysSort =
             `<span class="nail-flat-observe-sort nail-always-sort" role="group" aria-label="常看区排序">` +
-            `<button type="button" data-always-sort="time" class="${gain ? "" : "is-active"}" title="按加入/最近离场时间新→旧">时间</button>` +
+            `<button type="button" data-always-sort="time" class="${gain || sign ? "" : "is-active"}" title="按加入/最近离场时间新→旧">时间</button>` +
             `<button type="button" data-always-sort="gain" class="${gain ? "is-active" : ""}" title="按 24h 当前涨幅高→低">涨幅</button>` +
+            `<button type="button" data-always-sort="sign" class="${sign ? "is-active" : ""}" title="按签幅（现价相对便签价 = 自动盯入钉价或一键平简时刻价）高→低；无便签沉底">签幅</button>` +
             `</span>`;
         }
         const cycleAttrs = `data-nail-section-cycle="${section.id}" title="双击跳到下一段"`;
