@@ -13236,6 +13236,15 @@
       <button type="button" id="nailRadarRowPinBtn" data-radar-row-pin role="menuitem">
         置顶
       </button>
+      <button
+        type="button"
+        class="is-buy"
+        id="nailRadarRowBuyBtn"
+        data-radar-row-buy
+        role="menuitem"
+      >
+        买入
+      </button>
     </div>
 
     <div id="tradeConfirmDialog" class="trade-confirm-dialog" hidden>
@@ -21253,6 +21262,10 @@
           pinBtn.textContent = alreadyPinned ? "已置顶" : "置顶";
           pinBtn.disabled = alreadyPinned;
         }
+        const buyBtn = document.getElementById("nailRadarRowBuyBtn");
+        if (buyBtn) {
+          buyBtn.disabled = !isManualTradeConfigured();
+        }
         radarRowMenuSymbol = key;
         menu.dataset.symbol = key;
         mask.hidden = false;
@@ -21282,6 +21295,14 @@
         if (typeof refreshNailDrawerState === "function") {
           void refreshNailDrawerState();
         }
+      }
+
+      /** 雷达浮层：打开当前菜单币的买入快捷交易（凭证检查由交易弹层内部兜底）。 */
+      function buyRadarRowSymbol() {
+        const key = radarRowMenuSymbol;
+        if (!key) return;
+        closeRadarRowMenu();
+        void openQuickTradeSheet(key, "buy");
       }
 
       /** 雷达操作列：取消置顶（复用钉子页置顶状态写盘），完成后重渲雷达表。 */
@@ -49870,6 +49891,10 @@
             }
             if (event.target.closest("[data-radar-row-pin]")) {
               void pinRadarRowSymbol();
+              return;
+            }
+            if (event.target.closest("[data-radar-row-buy]")) {
+              buyRadarRowSymbol();
             }
           });
         }
