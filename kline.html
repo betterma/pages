@@ -11773,20 +11773,6 @@
                   <path d="M12 3.5v2.2M12 18.3v2.2M4.9 6.4l1.6 1.6M17.5 16l1.6 1.6M3.5 12h2.2M18.3 12h2.2M4.9 17.6l1.6-1.6M17.5 8l1.6-1.6" />
                 </svg>
               </button>
-              <button
-                type="button"
-                class="nail-insight-btn"
-                id="nailFlatInsightBtn"
-                title="弱规则：潜力筛选（云函数定时识别，开页可现价补算）"
-                aria-label="弱规则潜力筛选"
-                aria-pressed="false"
-                hidden
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M7 4h10a1 1 0 0 1 1 1v15l-6-3.2L6 20V5a1 1 0 0 1 1-1Z" />
-                </svg>
-                <span class="nail-insight-badge" id="nailFlatInsightBadge" hidden></span>
-              </button>
               <div
                 class="nail-digest-lights"
                 id="nailDigestLights"
@@ -14292,6 +14278,15 @@
       let flatObserveInsightBySymbol = Object.create(null);
       let flatObserveInsightAt = 0;
 
+      /** 潜力（tag=potential）币数量，供段头角标与状态同步复用。 */
+      function flatObservePotentialCount() {
+        let n = 0;
+        Object.keys(flatObserveInsightBySymbol || {}).forEach((key) => {
+          if (flatObserveInsightBySymbol[key].tag === "potential") n += 1;
+        });
+        return n;
+      }
+
       function flatObserveInsightOf(symbol) {
         const key = String(symbol || "")
           .trim()
@@ -14590,6 +14585,8 @@
           flatObserveInsightAt = Date.now();
         }
         syncNailFlatInsightUi();
+        // 角标在平简观察段头内，数据变化后重绘段头才能反映新数量。
+        if (typeof renderNailDrawer === "function") renderNailDrawer();
         return {
           potentialN,
           trapN,
@@ -14598,36 +14595,10 @@
       }
 
       function syncNailFlatInsightUi() {
-        const btn = document.getElementById("nailFlatInsightBtn");
-        const badge = document.getElementById("nailFlatInsightBadge");
         const bar = document.getElementById("nailFlatInsightBar");
         const barMeta = document.getElementById("nailFlatInsightBarMeta");
         const showBtn = !!nailFlatObserveMode;
-        if (btn) {
-          btn.hidden = !showBtn;
-          btn.setAttribute(
-            "aria-pressed",
-            nailFlatInsightFilterOn ? "true" : "false",
-          );
-          btn.title = nailFlatInsightFilterOn
-            ? "退出潜力筛选（弱规则）"
-            : "弱规则：潜力筛选（云端定时识别）";
-        }
-        let potentialN = 0;
-        Object.keys(flatObserveInsightBySymbol || {}).forEach((key) => {
-          if (flatObserveInsightBySymbol[key].tag === "potential") {
-            potentialN += 1;
-          }
-        });
-        if (badge) {
-          if (showBtn && potentialN > 0) {
-            badge.hidden = false;
-            badge.textContent = String(potentialN);
-          } else {
-            badge.hidden = true;
-            badge.textContent = "";
-          }
-        }
+        const potentialN = flatObservePotentialCount();
         // 书签筛选开启时不弹底部规则文案卡（计数看书签角标，再点书签退出）
         if (bar) bar.hidden = true;
         if (barMeta) {
@@ -43539,12 +43510,15 @@
         '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
       const NAIL_FLAT_OBSERVE_EYE_OFF_SVG =
         '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.1 3.9"/><path d="M6.1 6.1A17.3 17.3 0 0 0 2 12s3.5 7 10 7a9.8 9.8 0 0 0 4.3-1"/></svg>';
+      const NAIL_INSIGHT_BOOKMARK_SVG =
+        '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-3.2L6 20V5a1 1 0 0 1 1-1Z" /></svg>';
 
       function nailSectionLabelHtml(section) {
         let eye = "";
         let observeSort = "";
         let heldSort = "";
         let alwaysSort = "";
+        let insightBtn = "";
         if (section.id === "pin") {
           eye = `<button type="button" class="nail-pin-review-eye" data-nail-pin-review aria-label="筛选置顶" title="滑动筛选置顶">${NAIL_PIN_REVIEW_EYE_SVG}</button>`;
         } else if (section.id === "flat-observe") {
@@ -43565,6 +43539,19 @@
               ? `收起低于 ${thrPct}% 的观察币`
               : `显示隐藏的 ${hiddenN} 个（低于 ${thrPct}%）`;
             eye = `<button type="button" class="nail-pin-review-eye nail-flat-observe-eye${on ? " is-on" : ""}" data-flat-observe-eye aria-pressed="${on ? "true" : "false"}" aria-label="${tip}" title="${tip}">${on ? NAIL_FLAT_OBSERVE_EYE_OFF_SVG : NAIL_PIN_REVIEW_EYE_SVG}</button>`;
+          }
+          // 潜力筛选（书签）入口：搬进平简观察段头，紧挨小眼睛右侧。
+          if (nailFlatObserveMode) {
+            const insightOn = nailFlatInsightFilterOn;
+            const insightN = flatObservePotentialCount();
+            const insightTip = insightOn
+              ? "退出潜力筛选（弱规则）"
+              : "弱规则：潜力筛选（云端定时识别）";
+            insightBtn =
+              `<button type="button" class="nail-insight-btn" data-flat-insight-toggle aria-pressed="${insightOn ? "true" : "false"}" title="${insightTip}" aria-label="潜力筛选">` +
+              `${NAIL_INSIGHT_BOOKMARK_SVG}` +
+              `${insightN > 0 ? `<span class="nail-insight-badge">${insightN}</span>` : ""}` +
+              `</button>`;
           }
         }
         let pnlBit = "";
@@ -43611,7 +43598,7 @@
           ? Number(section.count)
           : section.items.length;
         const titleHtml = `<span class="nail-section-label-title"><span>${section.label}</span>${pnlBit}</span>`;
-        const endHtml = `<span class="nail-section-label-end">${alwaysActions}${alwaysSort}${heldSort}${observeSort}${eye}<span class="nail-section-count">${countText}</span></span>`;
+        const endHtml = `<span class="nail-section-label-end">${alwaysActions}${alwaysSort}${heldSort}${observeSort}${eye}${insightBtn}<span class="nail-section-count">${countText}</span></span>`;
         if (section.id === "flat-observe") {
           return (
             `<div class="nail-section-label ${section.className} has-flat-trade" data-nail-section="${section.id}"${cycleAttrs}>` +
@@ -48579,6 +48566,17 @@
             setNailFlatObserveShowHidden(!nailFlatObserveShowHidden);
             return;
           }
+          const flatInsightToggle = event.target.closest(
+            "[data-flat-insight-toggle]",
+          );
+          if (flatInsightToggle) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!nailFlatObserveMode) return;
+            setNailSettingsOpen(false);
+            setNailFlatInsightFilterOn(!nailFlatInsightFilterOn);
+            return;
+          }
           const flatObserveSortBtn = event.target.closest(
             "[data-flat-observe-sort]",
           );
@@ -49095,16 +49093,6 @@
         syncNailHideFlatUi();
         nailHideFlatObserveSwitch.addEventListener("click", () => {
           setNailHideFlatObserve(!nailHideFlatObserve);
-        });
-      }
-      const nailFlatInsightBtn = document.getElementById("nailFlatInsightBtn");
-      if (nailFlatInsightBtn) {
-        nailFlatInsightBtn.addEventListener("click", (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          if (!nailFlatObserveMode) return;
-          setNailSettingsOpen(false);
-          setNailFlatInsightFilterOn(!nailFlatInsightFilterOn);
         });
       }
       syncNailFlatInsightUi();
