@@ -21249,7 +21249,64 @@
         });
       }
 
-      /** 切走雷达分栏时记住滚动。 */
+      /** 双击只刷当前行：单币 ticker + 更新该行 24h + 重画该行 K 线，不动其它行。 */
+      async function refreshNailRadarRow(rawSymbol) {
+        const symbol = String(rawSymbol || "").trim().toUpperCase();
+        if (!symbol) return;
+        const body = document.getElementById("nailRadarBody");
+        const esc = CSS.escape ? CSS.escape(symbol) : symbol;
+        const row = body && body.querySelector(`tr[data-radar-symbol="${esc}"]`);
+        if (!row) return;
+        try {
+          await fetchBinanceTickerForSymbol(symbol);
+        } catch (error) {
+          console.warn("radar row ticker failed", symbol, error);
+        }
+        const change24h = Number(
+          marketMap[symbol] && marketMap[symbol].change24h,
+        );
+        const cell = row.children[2]; // 24h 是第 3 列
+        if (cell) {
+          const text = formatPercent(change24h);
+          if (cell.textContent !== text) cell.textContent = text;
+          cell.classList.toggle(
+            "nail-radar-up",
+            Number.isFinite(change24h) && change24h > 0,
+          );
+          cell.classList.toggle(
+            "nail-radar-down",
+            Number.isFinite(change24h) && change24h < 0,
+          );
+        }
+        const canvas = row.querySelector(`canvas[data-radar-chart="${esc}"]`);
+        if (!canvas) return;
+        try {
+          const candles = await fetchKlines(symbol, chartInterval());
+          if (!Array.isArray(candles) || !candles.length) return;
+          const pin = pinItemBySymbol(symbol);
+          const pinPrice =
+            pin && Number(pin.pinPrice) > 0 ? Number(pin.pinPrice) : 0;
+          drawKline(
+            canvas,
+            candles,
+            pinPrice > 0 ? pinPrice : null,
+            pin && Number(pin.pinnedAt) > 0 ? pin.pinnedAt : null,
+            [],
+            null,
+            null,
+            nailCalmKlineOptions({
+              symbol,
+              pinSplitGreen: true,
+              pinSplitGreenUpOnly: true,
+              priceLabel: true,
+            }),
+          );
+        } catch (error) {
+          console.warn("radar row kline failed", symbol, error);
+        } finally {
+          canvas.classList.remove("is-loading");
+        }
+      }
       let nailRadarPendingScrollTop = null;
       let nailRadarContentReady = false;
 
@@ -49687,9 +49744,9 @@
           const isDouble =
             key === lastTapKey && now - lastTapAt <= RADAR_DOUBLE_TAP_MS;
           if (isDouble) {
-            // 双击：刷新整表行情与 K 线，不展开菜单。
+            // 双击：只刷当前行行情与 K 线，不展开菜单、不动其它行。
             closeRadarRowMenu();
-            void refreshNailRadarBoard();
+            void refreshNailRadarRow(key);
             lastTapAt = 0;
             return;
           }
