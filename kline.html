@@ -11858,6 +11858,15 @@
               </button>
               <button
                 type="button"
+                id="nailRadarIntervalBtn"
+                class="nail-radar-toggle"
+                aria-pressed="false"
+                title="雷达小卡片周期：点一下在 4h 与周线（约 2 年）之间切换"
+              >
+                4h
+              </button>
+              <button
+                type="button"
                 id="nailRadarAllKlineBtn"
                 class="nail-radar-toggle"
                 aria-pressed="false"
@@ -13731,6 +13740,7 @@
         "2h": 2 * 60 * 60 * 1000,
         "4h": 4 * 60 * 60 * 1000,
         "1d": 24 * 60 * 60 * 1000,
+        "1w": 7 * 24 * 60 * 60 * 1000,
       };
       const KLINE_VIEWS = {
         "3d-4h": {
@@ -15778,6 +15788,24 @@
           localStorage.getItem(NAIL_RADAR_GROUP_KEY) === "1";
       } catch (_) {
         nailRadarGroupOn = false;
+      }
+      /** 雷达小卡片周期：4h 或周线(1w，约 100 根≈2 年)，状态存本机。 */
+      const NAIL_RADAR_INTERVAL_KEY = "kline-radar-interval-v1";
+      const NAIL_RADAR_WEEKLY_LIMIT = 100;
+      let nailRadarInterval = "4h";
+      try {
+        const savedIv = localStorage.getItem(NAIL_RADAR_INTERVAL_KEY);
+        nailRadarInterval = savedIv === "1w" ? "1w" : "4h";
+      } catch (_) {
+        nailRadarInterval = "4h";
+      }
+      /** 雷达小卡片当前 K 线周期。 */
+      function radarChartInterval() {
+        return nailRadarInterval === "1w" ? "1w" : "4h";
+      }
+      /** 雷达小卡片 K 线根数：周线固定 100 根，4h 沿用全局天数范围算法。 */
+      function radarKlineLimit() {
+        return nailRadarInterval === "1w" ? NAIL_RADAR_WEEKLY_LIMIT : null;
       }
       let nailAutoPinPaintToken = 0;
       let nailAutoPinChartObserver = null;
@@ -20919,7 +20947,12 @@
             .toUpperCase();
           if (!symbol) return;
           try {
-            const candles = await fetchKlines(symbol, chartInterval());
+            const candles = await fetchKlines(
+              symbol,
+              radarChartInterval(),
+              null,
+              radarKlineLimit(),
+            );
             if (token !== nailRadarPaintToken) return;
             if (!Array.isArray(candles) || !candles.length) return;
             const pin = pinItemBySymbol(symbol);
@@ -21135,6 +21168,33 @@
         void paintNailRadarKlines();
       }
 
+      /** 雷达周期按钮的视觉状态。 */
+      function syncNailRadarIntervalUi() {
+        const btn = document.getElementById("nailRadarIntervalBtn");
+        if (!btn) return;
+        const weekly = nailRadarInterval === "1w";
+        btn.textContent = weekly ? "周线" : "4h";
+        btn.setAttribute("aria-pressed", weekly ? "true" : "false");
+        btn.classList.toggle("is-active", weekly);
+        btn.title = weekly
+          ? "当前：周线（约 100 根≈2 年），点一下切回 4h"
+          : "当前：4h，点一下切换到周线（约 100 根≈2 年）";
+      }
+
+      /** 切换雷达小卡片周期：落盘后重画整表 K 线，表格成员与顺序不变。 */
+      function setNailRadarInterval(next) {
+        const nextIv = next === "1w" ? "1w" : "4h";
+        if (nextIv === nailRadarInterval) return;
+        nailRadarInterval = nextIv;
+        try {
+          localStorage.setItem(NAIL_RADAR_INTERVAL_KEY, nextIv);
+        } catch (_) {
+          /* ignore */
+        }
+        syncNailRadarIntervalUi();
+        void paintNailRadarKlines();
+      }
+
       /** 雷达长按浮层：当前菜单币（null 表示未开）。 */
       let radarRowMenuSymbol = null;
 
@@ -21307,7 +21367,12 @@
         const canvas = row.querySelector(`canvas[data-radar-chart="${esc}"]`);
         if (!canvas) return;
         try {
-          const candles = await fetchKlines(symbol, chartInterval());
+          const candles = await fetchKlines(
+            symbol,
+            radarChartInterval(),
+            null,
+            radarKlineLimit(),
+          );
           if (!Array.isArray(candles) || !candles.length) return;
           const pin = pinItemBySymbol(symbol);
           const pinPrice =
@@ -49624,6 +49689,17 @@
         syncNailRadarGroupUi();
         nailRadarGroupBtn.addEventListener("click", () => {
           setNailRadarGroup(!nailRadarGroupOn);
+        });
+      }
+      const nailRadarIntervalBtn = document.getElementById(
+        "nailRadarIntervalBtn",
+      );
+      if (nailRadarIntervalBtn) {
+        syncNailRadarIntervalUi();
+        nailRadarIntervalBtn.addEventListener("click", () => {
+          setNailRadarInterval(
+            nailRadarInterval === "1w" ? "4h" : "1w",
+          );
         });
       }
       const nailRadarMainstreamBtn = document.getElementById(
