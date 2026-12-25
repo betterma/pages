@@ -8,7 +8,8 @@
  * - C：盯后回踩续涨（4h，锚盯点）。盯点所在根 c0 拉起阳 → c1 回踩不破位 → c2 抬升，
  *   c2/c3 或现价站回 c0 收盘；独立于 B 的两个开关，允许与 A/B 双标。
  * - 非粘性：掉出当前集合即从快照删除，再次进入按新进处理。
- * - 新进逐币一条 markdown 文字 + 一张 4h K 线图，推 PINS 群 webhook。
+ * - 企微外发已关闭（WECOM_PUSH_ENABLED = false）：仍照常计算成员并落快照，
+ *   网页端正常显示，只是不再往企微 PINS 群推送新进逐币图文。
  *
  * 快照 watch-focus-zone.json：
  *   { updatedAt, members:{ SYMBOL:{sources,enteredAt,lastSeenAt,notifyAt,price,change24h,enterPrice,pinPrice,windowUp,cPattern} } }
@@ -42,6 +43,10 @@ const AUTO_PIN_SOURCES = new Set([
   'auto-cloud',
   'auto-rewarm',
 ]);
+
+// 企微外发总开关：false 时只落快照、不推企微消息（网页端照常显示）。
+// 恢复推送时改为 true 即可，无需改动其它逻辑。
+const WECOM_PUSH_ENABLED = false;
 
 // —— C 类：盯后回踩续涨（4h，锚盯点）——
 // 盯点所在根 c0（拉起阳）→ 次根 c1 回踩（不破位）→ 再次根 c2 抬升，c2/c3 或现价站回 c0 收盘。
@@ -526,8 +531,8 @@ async function runFocusZone(opts) {
     );
   }
 
-  // —— 新进逐币：markdown 文字 + K 线图 ——
-  if (webhook && newcomers.length) {
+  // —— 新进逐币：markdown 文字 + K 线图（企微外发已由 WECOM_PUSH_ENABLED 关闭）——
+  if (WECOM_PUSH_ENABLED && webhook && newcomers.length) {
     for (const symbol of newcomers) {
       const row = current[symbol];
       const label = labelOf(symbol);
