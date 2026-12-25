@@ -106,6 +106,17 @@
       color: var(--ink);
     }
     .field-row .field-hint { color: var(--muted); font-size: 0.8rem; }
+    .field-row .check-label { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
+    .field-row input[type="checkbox"] { width: auto; margin: 0; }
+    .suffix-input {
+      width: 11rem;
+      padding: 0.5rem 0.6rem;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      font-size: 0.9rem;
+      background: #fbfffe;
+      color: var(--ink);
+    }
     button {
       border: 0;
       border-radius: 6px;
@@ -229,6 +240,11 @@
         <input type="number" id="maxMcapM" min="0" step="0.1" inputmode="decimal">
         <span class="field-hint">仅保留市值落在区间内的地址，默认 5 ~ 30（即 $5M ~ $30M）</span>
       </div>
+      <div class="field-row">
+        <label class="check-label"><input type="checkbox" id="suffixFilterEnabled"> 仅保留指定后缀</label>
+        <input type="text" id="suffixList" class="suffix-input" placeholder="pump,bonk" spellcheck="false" autocomplete="off">
+        <span class="field-hint">勾选后只保留结尾为所列后缀的合约；逗号分隔，留空则不过滤</span>
+      </div>
       <div class="actions">
         <button type="button" id="runBtn">开始流水线</button>
         <button type="button" id="resumeBtn" hidden>从失败步骤继续</button>
@@ -294,6 +310,8 @@
     const addressesEl = document.getElementById("addresses");
     const minMcapEl = document.getElementById("minMcapM");
     const maxMcapEl = document.getElementById("maxMcapM");
+    const suffixEnabledEl = document.getElementById("suffixFilterEnabled");
+    const suffixListEl = document.getElementById("suffixList");
     const runBtn = document.getElementById("runBtn");
     const resumeBtn = document.getElementById("resumeBtn");
     const cancelBtn = document.getElementById("cancelBtn");
@@ -306,6 +324,8 @@
     const RUN_LOCK_KEY = "solana-pipeline-run-lock-v1";
     const MCAP_M_KEY = "solana-pipeline-mcap-m-v1";
     const MCAP_MAX_M_KEY = "solana-pipeline-mcap-max-m-v1";
+    const SUFFIX_ENABLED_KEY = "solana-pipeline-suffix-enabled-v1";
+    const SUFFIX_LIST_KEY = "solana-pipeline-suffix-list-v1";
     const RUN_LOCK_TTL_MS = 45 * 60 * 1000;
     const TAB_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -356,6 +376,28 @@
     }
     if (minMcapEl) minMcapEl.value = String(savedMcapM(MCAP_M_KEY, CONFIG.MIN_MCAP / 1_000_000));
     if (maxMcapEl) maxMcapEl.value = String(savedMcapM(MCAP_MAX_M_KEY, CONFIG.MAX_MCAP / 1_000_000));
+
+    // 后缀过滤：读取并记忆开关与后缀列表；后缀用逗号/空格分隔，去空白去重
+    function getSuffixFilter() {
+      const enabled = Boolean(suffixEnabledEl && suffixEnabledEl.checked);
+      const raw = (suffixListEl && suffixListEl.value) || "";
+      const suffixes = [...new Set(
+        raw.split(/[,，\s]+/).map((s) => s.trim().toLowerCase()).filter(Boolean)
+      )];
+      try {
+        localStorage.setItem(SUFFIX_ENABLED_KEY, enabled ? "1" : "0");
+        localStorage.setItem(SUFFIX_LIST_KEY, raw.trim());
+      } catch (_) { /* 隐私模式忽略 */ }
+      return { enabled, suffixes };
+    }
+
+    function matchesSuffix(addr, suffixes) {
+      const a = String(addr || "").toLowerCase();
+      return suffixes.some((s) => a.endsWith(s));
+    }
+
+    if (suffixEnabledEl) suffixEnabledEl.checked = localStorage.getItem(SUFFIX_ENABLED_KEY) === "1";
+    if (suffixListEl) suffixListEl.value = localStorage.getItem(SUFFIX_LIST_KEY) || "pump,bonk";
 
     function githubToken() {
       if (!window.GithubTokenVault) {
@@ -993,9 +1035,25 @@
         await window.GithubTokenVault.ensureUnlocked();
 
         setStep("parse", "active", "解析 / 本批去重");
-        const parsed = parseAddresses(addressesEl.value);
+        let parsed = parseAddresses(addressesEl.value);
         if (!parsed.length) throw new Error("没有有效合约地址");
-        setStep("parse", "done", `解析完成 · 本批 ${parsed.length} 个（已去重）`);
+
+        // 后缀过滤：勾选后仅保留结尾匹配的地址，不进后续对比 / 查询
+        const suffixFilter = getSuffixFilter();
+        let suffixDropped = 0;
+        if (suffixFilter.enabled && suffixFilter.suffixes.length) {
+          const before = parsed.length;
+          parsed = parsed.filter((addr) => matchesSuffix(addr, suffixFilter.suffixes));
+          suffixDropped = before - parsed.length;
+          appendLog(`后缀过滤（${suffixFilter.suffixes.join("/")}）：保留 ${parsed.length}，剔除 ${suffixDropped}`);
+        }
+
+        if (!parsed.length) throw new Error("后缀过滤后没有剩余合约地址");
+        setStep(
+          "parse",
+          "done",
+          `解析完成 · ${parsed.length} 个（已去重${suffixDropped ? `，后缀剔 ${suffixDropped}` : ""}）`,
+        );
         appendLog(`本批去重后 ${parsed.length} 个地址`);
 
         setStep("compare", "active", "对比 toAll…");
