@@ -3712,73 +3712,8 @@
         border-color: var(--accent, #2f8f6e);
         color: var(--accent, #2f8f6e);
       }
-      /* 焦点选中（复刻自动盯分栏）：点行高亮成「选中框」+ 底部操作栏。 */
       .nail-radar-table tbody tr:not(.is-radar-sep) {
         cursor: pointer;
-      }
-      .nail-radar-table tr.is-radar-selected td {
-        background: color-mix(
-          in srgb,
-          var(--accent, #2f8f6e) 22%,
-          var(--elevated, #fff)
-        ) !important;
-        border-top: 1px solid var(--accent, #2f8f6e);
-        border-bottom: 1px solid var(--accent, #2f8f6e);
-      }
-      .nail-radar-table tr.is-radar-selected td:nth-child(1) {
-        box-shadow: inset 3px 0 0 var(--accent, #2f8f6e);
-      }
-      .nail-radar-table tr.is-radar-selected td:nth-child(-n + 2) {
-        background: color-mix(
-          in srgb,
-          var(--accent, #2f8f6e) 26%,
-          var(--elevated, #fff)
-        ) !important;
-      }
-      .nail-radar-batch-bar {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 8px 12px 10px;
-        border-top: 1px solid rgba(0, 0, 0, 0.06);
-        background: rgba(255, 255, 255, 0.92);
-        flex: 0 0 auto;
-      }
-      .nail-radar-batch-bar[hidden] {
-        display: none !important;
-      }
-      .nail-radar-batch-label {
-        margin-right: auto;
-        font-size: 13px;
-        font-weight: 750;
-        color: var(--accent, #2f8f6e);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .nail-radar-batch-bar button {
-        border: none;
-        background: rgba(0, 0, 0, 0.05);
-        color: rgba(28, 28, 30, 0.78);
-        height: 30px;
-        padding: 0 12px;
-        border-radius: 8px;
-        font-size: 12px;
-        font-weight: 650;
-        cursor: pointer;
-        white-space: nowrap;
-      }
-      .nail-radar-batch-bar button.is-primary {
-        color: #fff;
-        background: var(--accent, #2f8f6e);
-      }
-      .nail-radar-batch-bar button:disabled {
-        opacity: 0.5;
-        cursor: default;
-      }
-      .nail-radar-batch-bar button.is-already-pinned {
-        color: var(--secondary);
-        background: rgba(0, 0, 0, 0.05);
       }
       /* 前 100 之后的置顶补位：分组条 + 与主榜区分的淡底。 */
       .nail-radar-table tr.is-radar-sep td {
@@ -11949,18 +11884,6 @@
                 <tbody id="nailRadarBody"></tbody>
               </table>
             </div>
-            <div class="nail-radar-batch-bar" id="nailRadarBatchBar" hidden>
-              <span class="nail-radar-batch-label" id="nailRadarBatchLabel">—</span>
-              <button type="button" id="nailRadarBatchCancelBtn" title="取消选中">取消</button>
-              <button
-                type="button"
-                class="is-primary"
-                id="nailRadarBatchPinBtn"
-                title="置顶到钉子页；已置顶的显示「已置顶」"
-              >
-                置顶
-              </button>
-            </div>
           </div>
           <div class="nail-hold-popover" id="nailHoldPopover" hidden>
             <div class="nail-hold-toolbar">
@@ -13262,6 +13185,29 @@
         role="menuitem"
       >
         卖出
+      </button>
+    </div>
+
+    <!-- 雷达长按浮层：遮罩 + 单行菜单（× / 置顶；双击刷新整表） -->
+    <div id="nailRadarRowMask" class="nail-row-float-mask" hidden></div>
+    <div
+      id="nailRadarRowMenu"
+      class="nail-row-float-menu"
+      hidden
+      role="menu"
+      aria-label="雷达行操作"
+    >
+      <button
+        type="button"
+        class="nail-row-action-close"
+        data-radar-row-close
+        title="收起"
+        aria-label="收起操作菜单"
+      >
+        ×
+      </button>
+      <button type="button" id="nailRadarRowPinBtn" data-radar-row-pin role="menuitem">
+        置顶
       </button>
     </div>
 
@@ -15815,8 +15761,6 @@
       } catch (_) {
         nailRadarGroupOn = false;
       }
-      /** 雷达焦点选中：点一下某行即选中（复刻自动盯分栏的焦点操作栏），点别处切换，关闭浮窗清空。 */
-      let focusedRadarSymbol = null;
       let nailAutoPinPaintToken = 0;
       let nailAutoPinChartObserver = null;
       let nailAutoPinAbort = null;
@@ -20862,13 +20806,11 @@
                   ? "nail-radar-down"
                   : "";
             const keyUpper = String(symbol).trim().toUpperCase();
-            const isFocused = focusedRadarSymbol === keyUpper;
             const rowClass = [
               pool.has(symbol) ? "is-pool" : "",
             rank && rank <= 20 ? "is-top20" : "",
             opts.extra ? "is-radar-extra" : "",
             isMarked ? "is-radar-fixed" : "",
-            isFocused ? "is-radar-selected" : "",
             ]
               .filter(Boolean)
               .join(" ");
@@ -20941,7 +20883,6 @@
         }
         body.innerHTML = rows.join("");
         syncNailRadarStickyColumns();
-        syncNailRadarFocusUi();
       }
 
       /** 给雷达里置顶币的迷你 K 线补图；弹层关闭或重渲时自动作废。 */
@@ -21089,6 +21030,20 @@
         }
       }
 
+      /** 顶部按钮 / 双击共用：刷行情 + 更新 24h 列 + 重画 K 线。 */
+      async function refreshNailRadarBoard() {
+        if (nailRadarRefreshBusy) return;
+        nailRadarRefreshBusy = true;
+        try {
+          await refreshNailRadarTickers();
+          updateNailRadarLiveCells();
+          void paintNailRadarKlines();
+        } finally {
+          nailRadarRefreshBusy = false;
+          syncNailRadarUpdatedUi();
+        }
+      }
+
       /** 雷达头部时效提示：显示最近一次 ticker 补拉时刻；超过 90s 标"偏旧"。 */
       function syncNailRadarUpdatedUi() {
         const el = document.getElementById("nailRadarUpdated");
@@ -21162,61 +21117,77 @@
         void paintNailRadarKlines();
       }
 
-      /** 雷达焦点选中：同步选中行高亮 + 底部操作栏（币名 / 置顶·已置顶）。 */
-      function syncNailRadarFocusUi() {
-        const bar = document.getElementById("nailRadarBatchBar");
-        const labelEl = document.getElementById("nailRadarBatchLabel");
-        const pinBtn = document.getElementById("nailRadarBatchPinBtn");
-        const key = focusedRadarSymbol
-          ? String(focusedRadarSymbol).trim().toUpperCase()
-          : "";
-        document
-          .querySelectorAll("#nailRadarBody tr[data-radar-symbol]")
-          .forEach((tr) => {
-            const rowKey = String(tr.getAttribute("data-radar-symbol") || "")
-              .trim()
-              .toUpperCase();
-            tr.classList.toggle("is-radar-selected", !!key && rowKey === key);
-          });
-        if (!bar) return;
-        if (!key) {
-          bar.hidden = true;
-          return;
+      /** 雷达长按浮层：当前菜单币（null 表示未开）。 */
+      let radarRowMenuSymbol = null;
+
+      function closeRadarRowMenu() {
+        const mask = document.getElementById("nailRadarRowMask");
+        const menu = document.getElementById("nailRadarRowMenu");
+        if (mask) mask.hidden = true;
+        if (menu) {
+          menu.hidden = true;
+          menu.classList.remove("is-busy");
+          delete menu.dataset.symbol;
         }
-        bar.hidden = false;
-        if (labelEl) labelEl.textContent = key.replace(/USDT$/i, "");
+        radarRowMenuSymbol = null;
+      }
+
+      function positionRadarRowMenu(key) {
+        const menu = document.getElementById("nailRadarRowMenu");
+        if (!menu || menu.hidden) return;
+        const esc = CSS.escape ? CSS.escape(key) : key;
+        const row = document.querySelector(
+          `#nailRadarBody tr[data-radar-symbol="${esc}"]`,
+        );
+        let rect = null;
+        if (row) {
+          const r = row.getBoundingClientRect();
+          if (r && r.width > 0 && r.height > 0) rect = r;
+        }
+        if (!rect) {
+          rect = {
+            left: window.innerWidth / 2,
+            top: window.innerHeight / 2,
+            width: 0,
+            height: 0,
+          };
+        }
+        const pad = 8;
+        menu.style.left = "0px";
+        menu.style.top = "0px";
+        const mw = menu.offsetWidth || 200;
+        const mh = menu.offsetHeight || 48;
+        let left = rect.left + (rect.width - mw) / 2;
+        let top = rect.top + (rect.height - mh) / 2;
+        left = Math.max(pad, Math.min(left, window.innerWidth - mw - pad));
+        top = Math.max(pad, Math.min(top, window.innerHeight - mh - pad));
+        menu.style.left = `${Math.round(left)}px`;
+        menu.style.top = `${Math.round(top)}px`;
+      }
+
+      function openRadarRowMenu(key) {
+        const menu = document.getElementById("nailRadarRowMenu");
+        const mask = document.getElementById("nailRadarRowMask");
+        if (!menu || !mask) return;
+        const alreadyPinned = radarPinnedSymbols().includes(key);
+        const pinBtn = document.getElementById("nailRadarRowPinBtn");
         if (pinBtn) {
-          const alreadyPinned = radarPinnedSymbols().includes(key);
           pinBtn.textContent = alreadyPinned ? "已置顶" : "置顶";
           pinBtn.disabled = alreadyPinned;
-          pinBtn.classList.toggle("is-already-pinned", alreadyPinned);
-          pinBtn.classList.toggle("is-primary", !alreadyPinned);
         }
+        radarRowMenuSymbol = key;
+        menu.dataset.symbol = key;
+        mask.hidden = false;
+        menu.hidden = false;
+        positionRadarRowMenu(key);
       }
 
-      /** 点行切换焦点：点同一行取消，点别的行切换；空符号或 clear 则清除。 */
-      function toggleRadarFocus(rawSymbol) {
-        const key = String(rawSymbol || "")
-          .trim()
-          .toUpperCase();
-        if (!key) {
-          focusedRadarSymbol = null;
-        } else if (focusedRadarSymbol === key) {
-          focusedRadarSymbol = null;
-        } else {
-          focusedRadarSymbol = key;
-        }
-        syncNailRadarFocusUi();
-      }
-
-      /** 底部操作栏：把当前焦点币置顶到钉子页。 */
-      async function pinFocusedRadarSymbol() {
-        const key = focusedRadarSymbol
-          ? String(focusedRadarSymbol).trim().toUpperCase()
-          : "";
+      /** 雷达浮层：把当前菜单币置顶到钉子页。 */
+      async function pinRadarRowSymbol() {
+        const key = radarRowMenuSymbol;
         if (!key) return;
         if (radarPinnedSymbols().includes(key)) return;
-        const btn = document.getElementById("nailRadarBatchPinBtn");
+        const btn = document.getElementById("nailRadarRowPinBtn");
         if (btn) btn.disabled = true;
         const ok = await pinNoticeSymbolsToNails([key], {
           message: `Pin radar ${key} to nails`,
@@ -21224,8 +21195,7 @@
         });
         if (btn) btn.disabled = false;
         if (!ok) return;
-        // 置顶成功后清除焦点，行内「取消置顶」按钮随之出现。
-        focusedRadarSymbol = null;
+        closeRadarRowMenu();
         const popover = document.getElementById("nailRadarPopover");
         if (popover && !popover.hidden) {
           renderNailRadarTable();
@@ -21245,16 +21215,6 @@
         if (!popover || popover.hidden) return;
         renderNailRadarTable();
         void paintNailRadarKlines();
-      }
-
-      /** 雷达操作列：加入持仓「新增关注」（写 watch-holdings，等云扫描回填余额）。 */
-      async function handleNailRadarWatch(rawSymbol) {
-        const key = String(rawSymbol || "").trim().toUpperCase();
-        if (!key) return;
-        await addNailHoldingSymbol(key);
-        const popover = document.getElementById("nailRadarPopover");
-        if (!popover || popover.hidden) return;
-        renderNailRadarTable();
       }
 
       /** 不重渲整表，只刷新 24h 列数字（K 线由 paintNailRadarKlines 负责）。 */
@@ -21358,6 +21318,7 @@
           startNailRadarLive();
         } else {
           stopNailRadarLive();
+          closeRadarRowMenu();
           // 保活：不清表体；停直播即可。焦点可留着，回来还认得。
           popover.style.top = "";
         }
@@ -49582,22 +49543,6 @@
           setNailRadarGroup(!nailRadarGroupOn);
         });
       }
-      const nailRadarBatchCancelBtn = document.getElementById(
-        "nailRadarBatchCancelBtn",
-      );
-      if (nailRadarBatchCancelBtn) {
-        nailRadarBatchCancelBtn.addEventListener("click", () => {
-          toggleRadarFocus(null);
-        });
-      }
-      const nailRadarBatchPinBtn = document.getElementById(
-        "nailRadarBatchPinBtn",
-      );
-      if (nailRadarBatchPinBtn) {
-        nailRadarBatchPinBtn.addEventListener("click", () => {
-          void pinFocusedRadarSymbol();
-        });
-      }
       const nailRadarMainstreamBtn = document.getElementById(
         "nailRadarMainstreamBtn",
       );
@@ -49610,19 +49555,12 @@
         "nailRadarRefreshBtn",
       );
       if (nailRadarRefreshBtn) {
-        nailRadarRefreshBtn.addEventListener("click", async () => {
+        nailRadarRefreshBtn.addEventListener("click", () => {
           if (nailRadarRefreshBusy) return;
-          nailRadarRefreshBusy = true;
           nailRadarRefreshBtn.disabled = true;
-          try {
-            await refreshNailRadarTickers();
-            updateNailRadarLiveCells();
-            void paintNailRadarKlines();
-          } finally {
-            nailRadarRefreshBusy = false;
+          void refreshNailRadarBoard().finally(() => {
             nailRadarRefreshBtn.disabled = false;
-            syncNailRadarUpdatedUi();
-          }
+          });
         });
       }
       const mainstreamZoomClose = document.getElementById(
@@ -49634,8 +49572,84 @@
         });
       }
       if (nailRadarBody) {
+        const RADAR_DOUBLE_TAP_MS = 300;
+        const RADAR_LONG_PRESS_MS = 450;
+        let lastTapKey = "";
+        let lastTapAt = 0;
+        let longPressTimer = 0;
+        let longPressKey = "";
+        let longPressFired = false;
+        let startX = 0;
+        let startY = 0;
+        let moved = false;
+        const clearRadarLongPress = () => {
+          if (longPressTimer) {
+            window.clearTimeout(longPressTimer);
+            longPressTimer = 0;
+          }
+          longPressKey = "";
+        };
+        const radarRowKeyOf = (target) => {
+          const row = target.closest && target.closest("tr[data-radar-symbol]");
+          return row
+            ? String(row.getAttribute("data-radar-symbol") || "")
+                .trim()
+                .toUpperCase()
+            : "";
+        };
+        const hitRadarControl = (t) =>
+          !!(t.closest && t.closest("button, a, .nail-row-float-menu"));
+
+        nailRadarBody.addEventListener(
+          "pointerdown",
+          (event) => {
+            if (event.pointerType === "mouse" && event.button !== 0) return;
+            if (hitRadarControl(event.target)) {
+              clearRadarLongPress();
+              return;
+            }
+            const key = radarRowKeyOf(event.target);
+            if (!key) {
+              clearRadarLongPress();
+              return;
+            }
+            startX = event.clientX;
+            startY = event.clientY;
+            moved = false;
+            longPressFired = false;
+            clearRadarLongPress();
+            longPressKey = key;
+            longPressTimer = window.setTimeout(() => {
+              longPressTimer = 0;
+              if (moved || longPressKey !== key) return;
+              longPressFired = true;
+              lastTapAt = 0;
+              openRadarRowMenu(key);
+            }, RADAR_LONG_PRESS_MS);
+          },
+          { passive: true },
+        );
+        nailRadarBody.addEventListener(
+          "pointermove",
+          (event) => {
+            const dx = event.clientX - startX;
+            const dy = event.clientY - startY;
+            if (dx * dx + dy * dy > 64) {
+              moved = true;
+              clearRadarLongPress();
+            }
+          },
+          { passive: true },
+        );
+        const endRadarPress = () => clearRadarLongPress();
+        nailRadarBody.addEventListener("pointerup", endRadarPress);
+        nailRadarBody.addEventListener("pointercancel", endRadarPress);
+        nailRadarBody.addEventListener("contextmenu", (event) => {
+          if (radarRowKeyOf(event.target)) event.preventDefault();
+        });
+
         nailRadarBody.addEventListener("click", (event) => {
-          // 放大 K 线：同置顶分栏，不触发行焦点选中。
+          // 放大 K 线：不触发行长按/双击。
           const zoomBtn = event.target.closest("[data-kline-zoom]");
           if (zoomBtn) {
             event.preventDefault();
@@ -49643,42 +49657,63 @@
             void openKlineZoom(zoomBtn.getAttribute("data-kline-zoom"));
             return;
           }
-          // 操作列的三个按钮各走原逻辑，不触发焦点选中。
           const fixBtn = event.target.closest("[data-radar-fixed-toggle]");
           if (fixBtn) {
-            void toggleRadarFixed(
-              fixBtn.getAttribute("data-radar-fixed-toggle"),
-            );
+            void toggleRadarFixed(fixBtn.getAttribute("data-radar-fixed-toggle"));
             return;
           }
           const unpinBtn = event.target.closest("[data-radar-unpin]");
           if (unpinBtn) {
-            void handleNailRadarUnpin(
-              unpinBtn.getAttribute("data-radar-unpin"),
-            );
+            void handleNailRadarUnpin(unpinBtn.getAttribute("data-radar-unpin"));
             return;
           }
-          const watchBtn = event.target.closest("[data-radar-watch]");
-          if (watchBtn) {
-            void handleNailRadarWatch(
-              watchBtn.getAttribute("data-radar-watch"),
-            );
-            return;
-          }
-          // 点币名：跳到置顶分栏并定位（与其它分栏 data-open-nail 一致）。
+          // 点币名：跳到置顶分栏并定位。
           const nameBtn = event.target.closest("[data-nail-radar-symbol]");
           if (nameBtn) {
             event.preventDefault();
             event.stopPropagation();
-            openNailDrawerAtSymbol(
-              nameBtn.getAttribute("data-nail-radar-symbol"),
-            );
+            openNailDrawerAtSymbol(nameBtn.getAttribute("data-nail-radar-symbol"));
             return;
           }
-          // 点行其余区域（名次 / K线 / 24h）切换焦点选中。
-          const row = event.target.closest("tr[data-radar-symbol]");
-          if (row) toggleRadarFocus(row.getAttribute("data-radar-symbol"));
+          const key = radarRowKeyOf(event.target);
+          if (!key || moved) return;
+          if (longPressFired) {
+            longPressFired = false;
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
+          const now = Date.now();
+          const isDouble =
+            key === lastTapKey && now - lastTapAt <= RADAR_DOUBLE_TAP_MS;
+          if (isDouble) {
+            // 双击：刷新整表行情与 K 线，不展开菜单。
+            closeRadarRowMenu();
+            void refreshNailRadarBoard();
+            lastTapAt = 0;
+            return;
+          }
+          lastTapKey = key;
+          lastTapAt = now;
+          // 单击：不选中、不出操作栏。
         });
+
+        const radarRowMask = document.getElementById("nailRadarRowMask");
+        if (radarRowMask) {
+          radarRowMask.addEventListener("click", () => closeRadarRowMenu());
+        }
+        const radarRowMenu = document.getElementById("nailRadarRowMenu");
+        if (radarRowMenu) {
+          radarRowMenu.addEventListener("click", (event) => {
+            if (event.target.closest("[data-radar-row-close]")) {
+              closeRadarRowMenu();
+              return;
+            }
+            if (event.target.closest("[data-radar-row-pin]")) {
+              void pinRadarRowSymbol();
+            }
+          });
+        }
       }
       const nailHoldBtn = document.getElementById("nailHoldBtn");
       const nailHoldPopover = document.getElementById("nailHoldPopover");
