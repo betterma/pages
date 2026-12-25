@@ -3715,6 +3715,24 @@
       .nail-radar-table tbody tr:not(.is-radar-sep) {
         cursor: pointer;
       }
+      /* 双击刷新：整行底色淡入淡出脉冲，不带抖动。 */
+      @keyframes nail-radar-row-flash {
+        0%,
+        100% {
+          background: transparent;
+        }
+        20%,
+        60% {
+          background: color-mix(
+            in srgb,
+            var(--accent, #2f8f6e) 20%,
+            transparent
+          );
+        }
+      }
+      .nail-radar-table tr.is-radar-row-flash td {
+        animation: nail-radar-row-flash 0.8s ease-in-out 1;
+      }
       /* 前 100 之后的置顶补位：分组条 + 与主榜区分的淡底。 */
       .nail-radar-table tr.is-radar-sep td {
         background: color-mix(in srgb, var(--label, #808090) 8%, transparent);
@@ -21257,6 +21275,14 @@
         const esc = CSS.escape ? CSS.escape(symbol) : symbol;
         const row = body && body.querySelector(`tr[data-radar-symbol="${esc}"]`);
         if (!row) return;
+        // 双击后整行短暂脉冲高亮，作为刷新反馈；重复双击先清类再强制重触发。
+        row.classList.remove("is-radar-row-flash");
+        void row.offsetWidth;
+        row.classList.add("is-radar-row-flash");
+        window.setTimeout(
+          () => row.classList.remove("is-radar-row-flash"),
+          900,
+        );
         try {
           await fetchBinanceTickerForSymbol(symbol);
         } catch (error) {
