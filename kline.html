@@ -39058,6 +39058,41 @@
         });
       }
 
+      /**
+       * 冷启动 / 刷新后恢复到上次停留的分栏：置顶已由 renderNailDrawer 出画面，
+       * 其余分栏的列表/弹层/作画只在「进栏」时触发，启动链不会自动跑；这里按当前
+       * 分栏补齐一次，避免面板显示出来却内容为空、必须手动切走再切回才有数据。
+       * 通知分栏只补列表与作画，不自动弹抽屉（沿用「未读由摘要条提示」的既有口径）。
+       */
+      function bootActivateCurrentNailSegment() {
+        const seg = nailSegment;
+        const safe = (fn) => {
+          try {
+            fn();
+          } catch (error) {
+            console.warn("boot activate nail segment failed", seg, error);
+          }
+        };
+        if (seg === "autopin") {
+          safe(() => void setNailAutoPinPopoverOpen(true));
+        } else if (seg === "radar") {
+          safe(() => void setNailRadarPopoverOpen(true));
+        } else if (seg === "focus") {
+          safe(() => {
+            renderNailFocusList();
+            void paintNailAutoPinCharts();
+            void loadFocusZoneShared(true);
+          });
+        } else if (seg === "notice") {
+          safe(() => {
+            renderNailAutoPinList();
+            renderNailNoticeList();
+            void paintNailAutoPinCharts();
+          });
+        }
+        // pinned：置顶已渲染，无需重复。
+      }
+
       async function openNailDrawerWithBrowse() {
         // 蒙蔽关闭时：不拉 browse 元数据、不 stamp，直接渲染可见 K 线
         if (!NAIL_BROWSE_MASK_ENABLED) {
@@ -39531,7 +39566,9 @@
           // 轻提醒轮询与自动刷新开关解耦：进了钉子页就常驻。
           startNailReminderPoll();
           if (entering || opts.forceRefresh) {
-            void openNailDrawerWithBrowse();
+            void openNailDrawerWithBrowse().then(() =>
+              bootActivateCurrentNailSegment(),
+            );
           } else {
             renderNailDrawer();
             startNailAutoRefresh();
