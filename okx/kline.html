@@ -445,6 +445,58 @@
         background: rgba(141, 119, 113, 0.16);
         color: #8d7771;
       }
+      .kline-card.is-selected {
+        outline: 2px solid #8d7771;
+        outline-offset: 1px;
+        background: #f7f2f0;
+        border-color: #cbbcb6;
+      }
+      .select-tick {
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        z-index: 2;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        border: 1px solid #c9d0cd;
+        background: #fff;
+        color: transparent;
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 1;
+        pointer-events: none;
+      }
+      body.is-select-mode .select-tick {
+        display: flex;
+      }
+      body.is-select-mode .kline-card.is-selected .select-tick {
+        background: #8d7771;
+        border-color: #8d7771;
+        color: #fff;
+      }
+      body.is-select-mode .remove-card-btn {
+        display: none;
+      }
+      .batch-bar .batch-count {
+        flex: 0 0 auto;
+        padding: 0 2px;
+        font-size: 13px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .batch-bar button[disabled] {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .topbar-actions button.is-active {
+        background: #dfe8e4;
+        border-color: #9eb0aa;
+        font-weight: 600;
+      }
       .confirm-gate {
         position: fixed;
         inset: 0;
@@ -662,6 +714,14 @@
           <a class="nav-link" href="https://betterma.github.io/">蚂蚱导航</a>
         </div>
         <div class="topbar-actions">
+          <button
+            id="selectModeBtn"
+            type="button"
+            aria-pressed="false"
+            title="进入多选，勾选多个币后一次移出"
+          >
+            多选
+          </button>
           <button id="refreshBtn" type="button">刷新</button>
         </div>
       </div>
@@ -671,7 +731,7 @@
         <span id="statusText">等待启动...</span>
       </div>
       <p class="hint">
-        自选按 Solana / Robinhood 分 tab · 按当前周期涨跌分区 · 点名称复制合约 · 操作栏「评分」填 DexTools 分（有分才显示）· 点 K 线出操作栏 · ⊖ 移出自选 ·
+        自选按 Solana / Robinhood 分 tab · 按当前周期涨跌分区 · 点名称复制合约 · 操作栏「评分」填 DexTools 分（有分才显示）· 点 K 线出操作栏 · ⊖ 移出自选 · 顶栏「多选」可批量勾选后一次移出 ·
         K 线由定时云函数写入缓存（新加币 / 新周期需等下一轮）
       </p>
 
@@ -799,6 +859,24 @@
       <button type="button" class="is-danger" id="cardFocusRemove">移出</button>
     </div>
 
+    <div id="batchBar" class="card-focus-bar batch-bar" hidden>
+      <button
+        type="button"
+        class="card-focus-close"
+        id="batchClose"
+        title="退出多选"
+        aria-label="退出多选"
+      >
+        ×
+      </button>
+      <span class="batch-count" id="batchCount">已选 0</span>
+      <button type="button" id="batchSelectAll">全选</button>
+      <button type="button" class="is-danger" id="batchRemove" disabled>
+        移除
+      </button>
+      <button type="button" id="batchExit">完成</button>
+    </div>
+
     <div
       id="confirmGate"
       class="confirm-gate"
@@ -879,6 +957,9 @@
       let busyDepth = 0;
       let klineAbort = null;
       let focusCardKey = null;
+      /** 多选模式：点卡片勾选，底部条一次移出所选。 */
+      let selectMode = false;
+      const selectedKeys = new Set();
 
       function barMeta(barId) {
         return (
@@ -922,6 +1003,9 @@
         if (refreshBtn) refreshBtn.disabled = blocked;
         if (addOneBtn) addOneBtn.disabled = blocked;
         if (addBatchBtn) addBatchBtn.disabled = blocked;
+        const selectBtn = document.getElementById("selectModeBtn");
+        if (selectBtn) selectBtn.disabled = blocked;
+        syncBatchBar();
       }
 
       async function withPageBusy(label, fn) {
@@ -1213,6 +1297,108 @@
           return;
         }
         showFocusBarForCard(card);
+      }
+
+      /* ---------- 多选移出 ---------- */
+
+      function visibleCardKeys() {
+        return Array.from(document.querySelectorAll(".kline-card"))
+          .map((card) => String(card.dataset.key || ""))
+          .filter(Boolean);
+      }
+
+      function syncBatchBar() {
+        const count = selectedKeys.size;
+        const countEl = document.getElementById("batchCount");
+        if (countEl) countEl.textContent = `已选 ${count}`;
+        const blocked = busyDepth > 0 || loading || saving;
+        const removeBtn = document.getElementById("batchRemove");
+        if (removeBtn) {
+          removeBtn.disabled = blocked || count === 0;
+          removeBtn.textContent = count ? `移除 ${count}` : "移除";
+        }
+        const allBtn = document.getElementById("batchSelectAll");
+        if (allBtn) {
+          const keys = visibleCardKeys();
+          const allOn =
+            keys.length > 0 && keys.every((key) => selectedKeys.has(key));
+          allBtn.textContent = allOn ? "取消全选" : "全选";
+          allBtn.disabled = blocked || keys.length === 0;
+        }
+      }
+
+      function applySelectionToDom() {
+        document.querySelectorAll(".kline-card").forEach((card) => {
+          const key = String(card.dataset.key || "");
+          card.classList.toggle("is-selected", selectedKeys.has(key));
+        });
+        syncBatchBar();
+      }
+
+      function toggleCardSelection(card) {
+        if (!card) return;
+        const key = String(card.dataset.key || "");
+        if (!key) return;
+        if (selectedKeys.has(key)) selectedKeys.delete(key);
+        else selectedKeys.add(key);
+        card.classList.toggle("is-selected", selectedKeys.has(key));
+        syncBatchBar();
+      }
+
+      function setSelectMode(on) {
+        const next = Boolean(on);
+        selectMode = next;
+        if (next) clearCardFocus();
+        else selectedKeys.clear();
+        document.body.classList.toggle("is-select-mode", next);
+        const btn = document.getElementById("selectModeBtn");
+        if (btn) {
+          btn.textContent = next ? "退出多选" : "多选";
+          btn.classList.toggle("is-active", next);
+          btn.setAttribute("aria-pressed", next ? "true" : "false");
+        }
+        const bar = document.getElementById("batchBar");
+        if (bar) bar.hidden = !next;
+        applySelectionToDom();
+      }
+
+      function toggleSelectAllVisible() {
+        const keys = visibleCardKeys();
+        if (!keys.length) return;
+        const allOn = keys.every((key) => selectedKeys.has(key));
+        keys.forEach((key) => {
+          if (allOn) selectedKeys.delete(key);
+          else selectedKeys.add(key);
+        });
+        applySelectionToDom();
+      }
+
+      async function removeSelectedTokens() {
+        if (saving || loading || busyDepth > 0) return false;
+        if (!selectedKeys.size) return false;
+        const keys = new Set(selectedKeys);
+        const list = OkxFavorites.normalizeList(items);
+        const remain = list.filter(
+          (item) =>
+            !keys.has(
+              OkxFavorites.tokenKey(item.chainIndex, item.tokenContractAddress),
+            ),
+        );
+        const removed = list.length - remain.length;
+        if (!removed) {
+          showToast("选中的自选已不存在");
+          return false;
+        }
+        const ok = await askConfirm(`确定移出选中的 ${removed} 个自选？`);
+        if (!ok) return false;
+        setSelectMode(false);
+        await persist(
+          remain,
+          `Remove ${removed} OKX watch tokens`,
+          `移出 ${removed} 个…`,
+        );
+        showToast(`已移出 ${removed} 个`);
+        return true;
       }
 
       function syncIntervalButtons() {
@@ -1755,6 +1941,7 @@
           : "";
         const focused =
           focusCardKey && focusCardKey === packed.key ? " is-focus" : "";
+        const selected = selectedKeys.has(packed.key) ? " is-selected" : "";
         const isNew = OkxFavorites.isNewItem(item);
         const newClass = isNew ? " is-new" : "";
         const newBadge = isNew
@@ -1780,7 +1967,8 @@
           ? `<button type="button" class="dext-score ${scoreClass}" data-score-edit title="DexTools 评分 ${score}（点击修改）">评分 <span class="dext-score-val">${score}</span></button>`
           : "";
         return [
-          `<div class="kline-card${focused}${newClass}" data-key="${packed.key}" data-chain="${item.chainIndex}" data-address="${item.tokenContractAddress}">`,
+          `<div class="kline-card${focused}${newClass}${selected}" data-key="${packed.key}" data-chain="${item.chainIndex}" data-address="${item.tokenContractAddress}">`,
+          `<span class="select-tick" aria-hidden="true">✓</span>`,
           `<div class="kline-card-head">`,
           `<div class="kline-card-title">`,
           `<span class="symbol-left">${logoHtml}<button type="button" class="symbol-copy" data-copy="${item.tokenContractAddress}" title="点击复制合约">${label}${newBadge}${staleBadge}<span class="chain-tag">${chain}</span></button></span>`,
@@ -1886,6 +2074,10 @@
             ) {
               return;
             }
+            if (selectMode) {
+              toggleCardSelection(card);
+              return;
+            }
             toggleCardFocus(card);
           });
         });
@@ -1971,6 +2163,7 @@
           if (card) showFocusBarForCard(card);
           else clearCardFocus();
         }
+        applySelectionToDom();
       }
 
       async function loadAndRender(options) {
@@ -2218,6 +2411,31 @@
       document.getElementById("addBatchBtn").addEventListener("click", addBatch);
       document.getElementById("refreshBtn").addEventListener("click", loadAndRender);
 
+      const selectModeBtn = document.getElementById("selectModeBtn");
+      if (selectModeBtn) {
+        selectModeBtn.addEventListener("click", () =>
+          setSelectMode(!selectMode),
+        );
+      }
+      const batchSelectAll = document.getElementById("batchSelectAll");
+      if (batchSelectAll) {
+        batchSelectAll.addEventListener("click", toggleSelectAllVisible);
+      }
+      const batchRemove = document.getElementById("batchRemove");
+      if (batchRemove) {
+        batchRemove.addEventListener("click", () => {
+          removeSelectedTokens();
+        });
+      }
+      const batchExit = document.getElementById("batchExit");
+      if (batchExit) {
+        batchExit.addEventListener("click", () => setSelectMode(false));
+      }
+      const batchClose = document.getElementById("batchClose");
+      if (batchClose) {
+        batchClose.addEventListener("click", () => setSelectMode(false));
+      }
+
       document.querySelectorAll(".interval-btn").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const bar = btn.dataset.bar;
@@ -2237,6 +2455,7 @@
       document.querySelectorAll(".chain-tab").forEach((btn) => {
         btn.addEventListener("click", () => {
           clearCardFocus();
+          if (selectMode) setSelectMode(false);
           setChainTab(btn.dataset.chain);
         });
       });
@@ -2273,7 +2492,12 @@
         });
       }
       document.addEventListener("keydown", (event) => {
-        if (event.key === "Escape") clearCardFocus();
+        if (event.key !== "Escape") return;
+        if (selectMode) {
+          setSelectMode(false);
+          return;
+        }
+        clearCardFocus();
       });
 
       if (!CONFIG.BARS.some((item) => item.id === activeBar)) {
