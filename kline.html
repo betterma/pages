@@ -3038,7 +3038,7 @@
         background: color-mix(in srgb, var(--label, #808080) 5%, transparent);
         cursor: pointer;
       }
-      /* 礼花：盯锚点至今上涨根数 > 下跌根数，卡片铺金色礼花背景（仅前端高亮，不隐藏卡片）。 */
+      /* 礼花：锚点下一根至今上涨根数 > 下跌根数，卡片铺金色礼花背景（仅前端高亮，不隐藏卡片）。 */
       .nail-auto-pin-card.is-pin-fireworks,
       .nail-auto-pin-row.is-pin-fireworks {
         background:
@@ -11869,7 +11869,7 @@
                   id="nailAutoPinFireworksSwitch"
                   role="switch"
                   aria-checked="false"
-                  title="锚点至今上涨根数 > 下跌根数的卡片铺金色背景（仅自动盯，保存在本机）"
+                  title="锚点下一根至今上涨根数 > 下跌根数的卡片铺金色背景（仅自动盯，保存在本机）"
                   aria-label="礼花金色背景"
                 ></button>
               </span>
@@ -18540,7 +18540,9 @@
       /** 礼花：从锚点下一根 K 线到最后一根，上涨(收>开)根数是否 > 下跌(收<开)根数；十字星不计。无锚点返回 false。 */
       function pinFireworksBias(candles, pinnedAt) {
         if (!Array.isArray(candles) || !candles.length) return false;
-        const idx = findCandleIndexAt(candles, pinnedAt);
+        const at = Number(pinnedAt);
+        if (!Number.isFinite(at) || at <= 0) return false; // 无锚点不参与判定
+        const idx = findCandleIndexAt(candles, at);
         // 不含锚点那一根：从锚点下一根开始数上涨/下跌。
         const start = idx >= 0 ? idx + 1 : 0;
         if (start >= candles.length) return false;
@@ -19721,6 +19723,18 @@
             olderCards.push({ symbol: key, at, count: stat.count });
           });
         });
+
+        // 礼花基线清理：把已不在本列表的币剔除，避免离池币长期留在基线（重新出现才算新冒）。
+        if (autoPinFireworksOn && fireworksBaseline.size) {
+          let pruned = false;
+          for (const key of fireworksBaseline) {
+            if (!recentSeen.has(key)) {
+              fireworksBaseline.delete(key);
+              pruned = true;
+            }
+          }
+          if (pruned) writeFireworksBaseline();
+        }
 
         // 俯瞰置顶块：迁入「通知」分栏，仍可折叠；自动盯列表只放近期/更早记录。
         let overlookHtml = "";
@@ -42226,7 +42240,7 @@
         if (!sw) return;
         sw.setAttribute("aria-checked", autoPinFireworksOn ? "true" : "false");
         sw.title = autoPinFireworksOn
-          ? "锚点至今上涨根数 > 下跌根数的卡片铺金色背景（仅自动盯，保存在本机）"
+          ? "锚点下一根至今上涨根数 > 下跌根数的卡片铺金色背景（仅自动盯，保存在本机）"
           : "礼花背景关闭（仅自动盯，保存在本机）";
       }
 
