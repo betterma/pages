@@ -3038,6 +3038,16 @@
         background: color-mix(in srgb, var(--label, #808080) 5%, transparent);
         cursor: pointer;
       }
+      /* 礼花：盯锚点至今上涨根数 > 下跌根数，卡片铺金色礼花背景（仅前端高亮，不隐藏卡片）。 */
+      .nail-auto-pin-card.is-pin-fireworks {
+        background:
+          radial-gradient(circle at 18% 24%, rgba(255, 224, 130, 0.5), transparent 42%),
+          radial-gradient(circle at 82% 20%, rgba(255, 196, 60, 0.45), transparent 40%),
+          radial-gradient(circle at 30% 80%, rgba(255, 236, 170, 0.4), transparent 45%),
+          radial-gradient(circle at 88% 74%, rgba(230, 170, 40, 0.3), transparent 42%),
+          linear-gradient(165deg, #fff9ea 0%, #fdf3d9 55%, #f7ecd2 100%);
+        border-color: #d9a93f;
+      }
       .nail-auto-pin-card.is-focus:not(.is-overlook) {
         box-shadow: 0 0 0 2px
           color-mix(in srgb, var(--accent, #2f8f6e) 55%, transparent);
@@ -11841,6 +11851,18 @@
                   aria-label="只看现价高于盯住水平"
                 ></button>
               </span>
+              <span class="nail-auto-pin-filter-chip">
+                <span class="nail-auto-pin-rising-label">礼花</span>
+                <button
+                  type="button"
+                  class="nail-switch nail-fireworks-switch"
+                  id="nailAutoPinFireworksSwitch"
+                  role="switch"
+                  aria-checked="false"
+                  title="锚点至今上涨根数 > 下跌根数的卡片铺金色背景（仅自动盯，保存在本机）"
+                  aria-label="礼花金色背景"
+                ></button>
+              </span>
             </div>
             <div class="nail-auto-pin-list" id="nailAutoPinList"></div>
           </div>
@@ -13840,6 +13862,17 @@
         }
       } catch (_) {
         autoPinAbovePinFilterOn = false;
+      }
+      // 自动盯·礼花：独立状态，仅影响自动盯分栏；本地保存，不上云。
+      // 打开后，从盯锚点 K 线到当前 K 线，上涨根数 > 下跌根数的卡片铺金色背景。
+      const AUTO_PIN_FIREWORKS_KEY = "kline-auto-pin-fireworks-v1";
+      let autoPinFireworksOn = false;
+      try {
+        const savedFw = localStorage.getItem(AUTO_PIN_FIREWORKS_KEY);
+        if (savedFw === "1") autoPinFireworksOn = true;
+        else if (savedFw === "0") autoPinFireworksOn = false;
+      } catch (_) {
+        autoPinFireworksOn = false;
       }
       // 重点观察区快照（后端 watch-focus-zone.json）：members 按 enteredAt 倒序展示。
       let focusZoneMembers = {};
@@ -18485,6 +18518,24 @@
         return price > base;
       }
 
+      /** 礼花：从锚点 K 线（含）到最后一根，上涨(收>开)根数是否 > 下跌(收<开)根数；十字星不计。无锚点返回 false。 */
+      function pinFireworksBias(candles, pinnedAt) {
+        if (!Array.isArray(candles) || !candles.length) return false;
+        const idx = findCandleIndexAt(candles, pinnedAt);
+        const start = idx >= 0 ? idx : 0;
+        let up = 0;
+        let down = 0;
+        for (let i = start; i < candles.length; i += 1) {
+          const c = candles[i];
+          const o = Number(c && c.open);
+          const cl = Number(c && c.close);
+          if (!(Number.isFinite(o) && Number.isFinite(cl))) continue;
+          if (cl > o) up += 1;
+          else if (cl < o) down += 1;
+        }
+        return up > down;
+      }
+
       /** 重点 B 池固定双开：当前窗上涨（强制开启）。持有币放行。 */
       function strictRisingOk(key) {
         if (heldKey(key)) return true;
@@ -19914,6 +19965,14 @@
                 priceLabel: true,
               }),
             );
+            // 礼花：仅自动盯列表，锚点至今上涨根数 > 下跌根数则铺金色背景。
+            if (card && canvas.closest("#nailAutoPinList")) {
+              const pinnedAt =
+                pin && Number(pin.pinnedAt) > 0 ? pin.pinnedAt : null;
+              const showFireworks =
+                autoPinFireworksOn && pinFireworksBias(candles, pinnedAt);
+              card.classList.toggle("is-pin-fireworks", !!showFireworks);
+            }
             // 出图后按最新现价刷新本卡盯幅/签幅。
             if (card) syncNailAutoPinInfo(card);
           } catch (error) {
@@ -42070,6 +42129,15 @@
           : "展示全部（仅自动盯，保存在本机）";
       }
 
+      function syncAutoPinFireworksUi() {
+        const sw = document.getElementById("nailAutoPinFireworksSwitch");
+        if (!sw) return;
+        sw.setAttribute("aria-checked", autoPinFireworksOn ? "true" : "false");
+        sw.title = autoPinFireworksOn
+          ? "锚点至今上涨根数 > 下跌根数的卡片铺金色背景（仅自动盯，保存在本机）"
+          : "礼花背景关闭（仅自动盯，保存在本机）";
+      }
+
       function syncNailSelectUi() {
         const btn = document.getElementById("nailSelectBtn");
         const bar = document.getElementById("nailBatchBar");
@@ -42952,6 +43020,29 @@
           /* ignore */
         }
         syncNailAbovePinFilterUi();
+        if (typeof renderNailAutoPinList === "function") {
+          renderNailAutoPinList();
+          if (
+            nailSegment === "autopin" &&
+            typeof paintNailAutoPinCharts === "function"
+          ) {
+            void paintNailAutoPinCharts();
+          }
+        }
+      }
+
+      // 自动盯·礼花：只刷新自动盯；本地保存，不上云。
+      function setAutoPinFireworks(on) {
+        autoPinFireworksOn = !!on;
+        try {
+          localStorage.setItem(
+            AUTO_PIN_FIREWORKS_KEY,
+            autoPinFireworksOn ? "1" : "0",
+          );
+        } catch (_) {
+          /* ignore */
+        }
+        syncAutoPinFireworksUi();
         if (typeof renderNailAutoPinList === "function") {
           renderNailAutoPinList();
           if (
@@ -49226,6 +49317,13 @@
         syncNailAbovePinFilterUi();
         nailAbovePinSw.addEventListener("click", () => {
           setNailAbovePinFilter(!autoPinAbovePinFilterOn);
+        });
+      }
+      const nailFireworksSw = document.getElementById("nailAutoPinFireworksSwitch");
+      if (nailFireworksSw) {
+        syncAutoPinFireworksUi();
+        nailFireworksSw.addEventListener("click", () => {
+          setAutoPinFireworks(!autoPinFireworksOn);
         });
       }
       const nailShowBstockSwitch = document.getElementById(
