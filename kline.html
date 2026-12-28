@@ -5990,6 +5990,11 @@
         min-width: 52px;
         height: 30px;
       }
+      .nail-autopin-refresh {
+        flex: 0 0 auto;
+        min-width: 52px;
+        height: 30px;
+      }
       .nail-focus-subtabs {
         flex: 0 0 auto;
         display: flex;
@@ -11859,6 +11864,15 @@
                   aria-label="礼花细金边提示"
                 ></button>
               </span>
+              <button
+                type="button"
+                class="nail-hold-refresh nail-autopin-refresh"
+                id="nailAutoPinRefreshBtn"
+                title="重新拉取自动盯记录、清 K 线缓存并重绘"
+              >
+                <span class="nail-hold-refresh-spin" hidden aria-hidden="true"></span>
+                <span class="nail-hold-refresh-label">刷新</span>
+              </button>
             </div>
             <div class="nail-auto-pin-list" id="nailAutoPinList"></div>
           </div>
@@ -15857,6 +15871,7 @@
       let nailAutoPinPaintToken = 0;
       let nailAutoPinChartObserver = null;
       let nailAutoPinAbort = null;
+      let nailAutoPinRefreshBusy = false;
       /** 冲榜雷达迷你 K 线的绘制令牌：重渲/关闭即作废。 */
       let nailRadarPaintToken = 0;
       /** 雷达浮窗开着时的实时刷新定时器：让当前窗口的 K 线肉眼可见地生长。 */
@@ -19831,6 +19846,25 @@
         }
         list.innerHTML = parts.join("");
         bindNailAutoPinOverlookToggle();
+      }
+
+      /** 手动刷新自动盯：重拉共享动作日志、清 K 线缓存、重建列表并重画 K 线。 */
+      async function refreshNailAutoPinBoard() {
+        if (nailAutoPinRefreshBusy) return;
+        nailAutoPinRefreshBusy = true;
+        try {
+          await loadSharedActionLog({ skipBodyRender: true });
+          klineFetchCache.clear();
+          renderNailAutoPinList();
+          if (
+            nailSegment === "autopin" &&
+            typeof paintNailAutoPinCharts === "function"
+          ) {
+            void paintNailAutoPinCharts();
+          }
+        } finally {
+          nailAutoPinRefreshBusy = false;
+        }
       }
 
       /** 打开自动盯时把第一条带「新」的卡片滚进视野；已在视野内就不动。 */
@@ -49429,6 +49463,26 @@
         syncAutoPinFireworksUi();
         nailFireworksSw.addEventListener("click", () => {
           setAutoPinFireworks(!autoPinFireworksOn);
+        });
+      }
+      const nailAutoPinRefreshBtn = document.getElementById("nailAutoPinRefreshBtn");
+      if (nailAutoPinRefreshBtn) {
+        nailAutoPinRefreshBtn.addEventListener("click", async () => {
+          if (nailAutoPinRefreshBusy) return;
+          const spin = nailAutoPinRefreshBtn.querySelector(".nail-hold-refresh-spin");
+          nailAutoPinRefreshBtn.classList.add("is-loading");
+          nailAutoPinRefreshBtn.disabled = true;
+          if (spin) spin.hidden = false;
+          try {
+            await refreshNailAutoPinBoard();
+            showToast("自动盯已刷新");
+          } catch (error) {
+            showToast((error && error.message) || "自动盯刷新失败");
+          } finally {
+            nailAutoPinRefreshBtn.classList.remove("is-loading");
+            nailAutoPinRefreshBtn.disabled = false;
+            if (spin) spin.hidden = true;
+          }
         });
       }
       const nailShowBstockSwitch = document.getElementById(
