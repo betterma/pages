@@ -3052,6 +3052,12 @@
       .nail-auto-pin-row.is-pin-fireworks + .nail-auto-pin-sub {
         background: linear-gradient(165deg, #fdf3d9 0%, #f7ecd2 100%);
       }
+      /* 新冒出来的礼花币：一次性跳到近 8h 组最前，加金色描边提示。 */
+      .nail-auto-pin-card.is-pin-fireworks-new,
+      .nail-auto-pin-row.is-pin-fireworks-new {
+        outline: 2px solid #e8b339;
+        box-shadow: 0 2px 10px rgba(217, 169, 63, 0.35);
+      }
       .nail-auto-pin-card.is-focus:not(.is-overlook) {
         box-shadow: 0 0 0 2px
           color-mix(in srgb, var(--accent, #2f8f6e) 55%, transparent);
@@ -13868,9 +13874,18 @@
         autoPinAbovePinFilterOn = false;
       }
       // 自动盯·礼花：独立状态，仅影响自动盯分栏；本地保存，不上云。
-      // 打开后，从盯锚点 K 线到当前 K 线，上涨根数 > 下跌根数的卡片铺金色背景。
+      // 打开后，从盯锚点下一根 K 线到当前 K 线，上涨根数 > 下跌根数的卡片铺金色背景。
       const AUTO_PIN_FIREWORKS_KEY = "kline-auto-pin-fireworks-v1";
+      const AUTO_PIN_FIREWORKS_SEEN_KEY = "kline-auto-pin-fireworks-seen-v1";
       let autoPinFireworksOn = false;
+      // 上一轮已符合金色的币基线（本地持久化，用于识别「新冒出来」的礼花币）。
+      let fireworksBaseline = new Set();
+      let fireworksBaselineReady = true;
+      try {
+        fireworksBaseline = readFireworksBaseline();
+      } catch (_) {
+        fireworksBaseline = new Set();
+      }
       try {
         const savedFw = localStorage.getItem(AUTO_PIN_FIREWORKS_KEY);
         if (savedFw === "1") autoPinFireworksOn = true;
@@ -18522,11 +18537,13 @@
         return price > base;
       }
 
-      /** 礼花：从锚点 K 线（含）到最后一根，上涨(收>开)根数是否 > 下跌(收<开)根数；十字星不计。无锚点返回 false。 */
+      /** 礼花：从锚点下一根 K 线到最后一根，上涨(收>开)根数是否 > 下跌(收<开)根数；十字星不计。无锚点返回 false。 */
       function pinFireworksBias(candles, pinnedAt) {
         if (!Array.isArray(candles) || !candles.length) return false;
         const idx = findCandleIndexAt(candles, pinnedAt);
-        const start = idx >= 0 ? idx : 0;
+        // 不含锚点那一根：从锚点下一根开始数上涨/下跌。
+        const start = idx >= 0 ? idx + 1 : 0;
+        if (start >= candles.length) return false;
         let up = 0;
         let down = 0;
         for (let i = start; i < candles.length; i += 1) {
@@ -18538,6 +18555,61 @@
           else if (cl < o) down += 1;
         }
         return up > down;
+      }
+
+      function readFireworksBaseline() {
+        try {
+          const raw = localStorage.getItem(AUTO_PIN_FIREWORKS_SEEN_KEY);
+          const list = raw ? JSON.parse(raw) : [];
+          return Array.isArray(list) ? new Set(list.map(String)) : new Set();
+        } catch (_) {
+          return new Set();
+        }
+      }
+
+      function writeFireworksBaseline() {
+        try {
+          localStorage.setItem(
+            AUTO_PIN_FIREWORKS_SEEN_KEY,
+            JSON.stringify(Array.from(fireworksBaseline)),
+          );
+        } catch (_) {
+          /* ignore */
+        }
+      }
+
+      /** 把新冒出来的礼花币一次性提到「近 8h」组最前；更早段不跨组。 */
+      function hoistFireworksCardToRecentTop(card) {
+        if (!card) return;
+        const list = document.getElementById("nailAutoPinList");
+        if (!list) return;
+        if (card.classList.contains("nail-auto-pin-row")) {
+          const tbody = card.parentElement;
+          if (!tbody) return;
+          const rows = Array.from(tbody.children);
+          const olderIdx = rows.findIndex((r) => {
+            const t = String(r.textContent || "");
+            return r.classList.contains("nail-auto-pin-sep") && t.indexOf("更早") >= 0;
+          });
+          const cardIdx = rows.indexOf(card);
+          if (olderIdx >= 0 && cardIdx > olderIdx) return; // 更早段，不跨组
+          // 副行紧随卡片行，一起移动避免配对拆散。
+          const sub = card.nextElementSibling;
+          const subRow =
+            sub && sub.classList.contains("nail-auto-pin-sub") ? sub : null;
+          const recentSep = rows.find((r) =>
+            r.classList.contains("nail-auto-pin-sep"),
+          );
+          const anchor = recentSep ? recentSep.nextSibling : tbody.firstChild;
+          tbody.insertBefore(card, anchor);
+          if (subRow) tbody.insertBefore(subRow, card.nextSibling);
+        } else {
+          const grid = card.parentElement;
+          if (!grid || !grid.classList.contains("nail-auto-pin-grid")) return;
+          const grids = Array.from(list.querySelectorAll(".nail-auto-pin-grid"));
+          if (grids[0] !== grid) return; // 非近 8h grid
+          grid.insertBefore(card, grid.firstElementChild);
+        }
       }
 
       /** 重点 B 池固定双开：当前窗上涨（强制开启）。持有币放行。 */
@@ -19969,13 +20041,29 @@
                 priceLabel: true,
               }),
             );
-            // 礼花：仅自动盯列表，锚点至今上涨根数 > 下跌根数则铺金色背景。
+            // 礼花：仅自动盯列表，锚点下一根至今上涨根数 > 下跌根数则铺金色背景。
             if (card && canvas.closest("#nailAutoPinList")) {
               const pinnedAt =
                 pin && Number(pin.pinnedAt) > 0 ? pin.pinnedAt : null;
-              const showFireworks =
+              const qualifies =
                 autoPinFireworksOn && pinFireworksBias(candles, pinnedAt);
-              card.classList.toggle("is-pin-fireworks", !!showFireworks);
+              card.classList.toggle("is-pin-fireworks", !!qualifies);
+              if (autoPinFireworksOn) {
+                if (qualifies) {
+                  if (!fireworksBaselineReady) {
+                    // 首轮播种：已符合的记入基线，不跳顶。
+                    fireworksBaseline.add(symbol);
+                  } else if (!fireworksBaseline.has(symbol)) {
+                    // 新冒出来：记入基线，一次性提到近 8h 组最前。
+                    fireworksBaseline.add(symbol);
+                    card.classList.add("is-pin-fireworks-new");
+                    hoistFireworksCardToRecentTop(card);
+                  }
+                } else {
+                  fireworksBaseline.delete(symbol);
+                }
+                writeFireworksBaseline();
+              }
             }
             // 出图后按最新现价刷新本卡盯幅/签幅。
             if (card) syncNailAutoPinInfo(card);
@@ -43038,6 +43126,17 @@
       // 自动盯·礼花：只刷新自动盯；本地保存，不上云。
       function setAutoPinFireworks(on) {
         autoPinFireworksOn = !!on;
+        if (autoPinFireworksOn) {
+          fireworksBaseline = readFireworksBaseline();
+          fireworksBaselineReady = true;
+        } else {
+          fireworksBaseline = new Set();
+          fireworksBaselineReady = false;
+          writeFireworksBaseline();
+          document
+            .querySelectorAll("#nailAutoPinList .is-pin-fireworks-new")
+            .forEach((el) => el.classList.remove("is-pin-fireworks-new"));
+        }
         try {
           localStorage.setItem(
             AUTO_PIN_FIREWORKS_KEY,
