@@ -39,6 +39,8 @@
   const SELL_TASKS_PATH = "watch-sell-tasks.json";
   const BUY_TASKS_PATH = "watch-buy-tasks.json";
   const NAILS_PATH = "watch-nails.json";
+  /** 自动盯：上次「记录」时展示的普通卡片币种快照（网页覆盖写入，diff NEW 角标用）。 */
+  const AUTOPIN_SNAPSHOT_PATH = "watch-autopin-snapshot.json";
   const NAIL_GREEN_NOTICES_PATH = "watch-nail-green-notices.json";
   const NAIL_GREEN_NOTICES_TTL_MS = 24 * 60 * 60 * 1000;
   /** 天平 / 直拉通知页列表（云函数命中写入）。 */
@@ -2825,6 +2827,67 @@
       }
     }
     throw lastError || new Error("保存分栏布局失败");
+  }
+
+  function normalizeAutopinSnapshot(raw) {
+    const base = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    const list = Array.isArray(base.symbols) ? base.symbols : [];
+    const symbols = [
+      ...new Set(
+        list.map((s) => String(s || "").trim().toUpperCase()).filter(Boolean),
+      ),
+    ];
+    return { at: Number(base.at) || 0, symbols };
+  }
+
+  async function loadAutopinSnapshotRaw(options) {
+    const repo = (options && options.repo) || DEFAULT_REPO;
+    const path = (options && options.path) || AUTOPIN_SNAPSHOT_PATH;
+    // 404 由 fetchJsonFile 自然返回 { data: null, sha: null }；网络/服务端错误向上抛出。
+    const current = await fetchJsonFile({
+      repo,
+      path,
+      token: options && options.token,
+    });
+    return { data: normalizeAutopinSnapshot(current.data), sha: current.sha };
+  }
+
+  async function patchAutopinSnapshot(options) {
+    const repo = (options && options.repo) || DEFAULT_REPO;
+    const path = (options && options.path) || AUTOPIN_SNAPSHOT_PATH;
+    const maxAttempts = (options && options.maxAttempts) || 3;
+    const symbols = Array.isArray(options && options.symbols)
+      ? [
+          ...new Set(
+            options.symbols.map((s) => String(s || "").trim().toUpperCase()).filter(Boolean),
+          ),
+        ]
+      : [];
+    let lastError = null;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        let current = { data: normalizeAutopinSnapshot(null), sha: null };
+        try {
+          current = await fetchJsonFile({ repo, path, token: options && options.token });
+        } catch (_) {
+          current = { data: normalizeAutopinSnapshot(null), sha: null };
+        }
+        const nextData = { at: Date.now(), symbols };
+        await writeJsonFile({
+          repo,
+          path,
+          token: options && options.token,
+          data: nextData,
+          sha: current.sha,
+          message: options.message || "记录自动盯当前展示币种快照",
+        });
+        return { snapshot: nextData };
+      } catch (error) {
+        lastError = error;
+        if (error.code !== "conflict") throw error;
+      }
+    }
+    throw lastError || new Error("保存自动盯快照失败");
   }
 
   function normalizeHomePref(value) {
@@ -6693,10 +6756,14 @@
     loadFocusPrefsRaw,
     patchFocusPrefs,
     NAIL_LAYOUT_PATH,
+    AUTOPIN_SNAPSHOT_PATH,
     NAIL_SEGMENT_IDS,
     normalizeNailLayout,
     loadNailLayoutRaw,
     patchNailLayout,
+    normalizeAutopinSnapshot,
+    loadAutopinSnapshotRaw,
+    patchAutopinSnapshot,
     NOTES_RANK_PREFS_PATH,
     NOTES_RANK_PREFS_DEFAULT,
     normalizeNotesRankPrefs,

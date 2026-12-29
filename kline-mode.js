@@ -29,6 +29,7 @@
       HOLDINGS_PATH: "watch-holdings.json",
       SELL_TASKS_PATH: "watch-sell-tasks.json",
       BUY_TASKS_PATH: "watch-buy-tasks.json",
+      AUTOPIN_SNAPSHOT_PATH: "watch-autopin-snapshot.json",
     },
   };
 

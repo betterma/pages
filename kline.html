@@ -3027,6 +3027,7 @@
         grid-column: span 2;
       }
       .nail-auto-pin-card {
+        position: relative;
         display: flex;
         flex-direction: column;
         gap: 6px;
@@ -5989,6 +5990,11 @@
         min-width: 52px;
         height: 30px;
       }
+      .nail-autopin-record {
+        flex: 0 0 auto;
+        min-width: 52px;
+        height: 30px;
+      }
       .nail-focus-subtabs {
         flex: 0 0 auto;
         display: flex;
@@ -6379,6 +6385,32 @@
       /* 自动盯卡头是 flex，标签别被币名挤没。 */
       .nail-auto-pin-new {
         flex-shrink: 0;
+      }
+      /* 远端快照 diff 的 NEW 角标：贴卡片/行左上角，独立 accent 绿，区别于币名旁的红色「新」。 */
+      .nail-auto-pin-row-cell {
+        position: relative;
+      }
+      .nail-auto-pin-snap-new {
+        position: absolute;
+        top: 6px;
+        left: 8px;
+        z-index: 1;
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: color-mix(in srgb, var(--accent, #2f8f6e) 16%, transparent);
+        color: var(--accent, #2f8f6e);
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 1.25;
+      }
+      /* 角标占左上角空间，币名让出宽度避免重叠。 */
+      .nail-auto-pin-card > .nail-auto-pin-snap-new + .nail-auto-pin-card-head {
+        padding-left: 32px;
+      }
+      .nail-auto-pin-row-cell > .nail-auto-pin-snap-new + .nail-auto-pin-card-name {
+        margin-left: 32px;
       }
       .nail-notice-name {
         border: none;
@@ -11848,6 +11880,15 @@
               </span>
               <button
                 type="button"
+                class="nail-hold-refresh nail-autopin-record"
+                id="nailAutoPinRecordBtn"
+                title="把当前展示的币种记录到远端快照，作为后续 NEW 角标的基线"
+              >
+                <span class="nail-hold-refresh-spin" hidden aria-hidden="true"></span>
+                <span class="nail-hold-refresh-label">记录</span>
+              </button>
+              <button
+                type="button"
                 class="nail-hold-refresh nail-autopin-refresh"
                 id="nailAutoPinRefreshBtn"
                 title="重新拉取自动盯记录、清 K 线缓存并重绘"
@@ -13699,6 +13740,9 @@
         OVERLOOK_PATH: KLINE_PATHS.OVERLOOK_PATH || "watch-overlook.json",
         FOCUS_ZONE_PATH:
           KLINE_PATHS.FOCUS_ZONE_PATH || "watch-focus-zone.json",
+        AUTOPIN_SNAPSHOT_PATH:
+          KLINE_PATHS.AUTOPIN_SNAPSHOT_PATH ||
+          "watch-autopin-snapshot.json",
         FLAT_OBSERVE_PATH:
           KLINE_PATHS.FLAT_OBSERVE_PATH || "watch-flat-observe.json",
         FLAT_OBSERVE_ARCHIVE_PATH:
@@ -15142,6 +15186,10 @@
       const AUTO_PIN_SEEN_KEY = "kline-nail-autopin-seen-v1";
       const OVERLOOK_SEEN_KEY = "kline-overlook-seen-v1";
       const PULLBACK_SEEN_KEY = "kline-pullback-digest-seen-v1";
+      /** 自动盯远端快照：上次「记录」时展示的普通卡片币种集合；当前展示中不在集合内的打 NEW 角标。 */
+      let autopinSnapshotSymbols = new Set();
+      let autopinSnapshotLoaded = false;
+      let autopinSnapshotBusy = false;
       /** 俯瞰类：云函数写入 watch-overlook.json；置顶摘要条优先展示强俯瞰。 */
       let overlookItems = [];
       let overlookSeenAt = 0;
@@ -19011,6 +19059,11 @@
           !overlook && nailAutoPinIsNewAt(at)
             ? '<span class="nail-auto-pin-new">新</span>'
             : "";
+        // 远端快照 diff：当前展示里不在上次记录集合内的币，打独立 NEW 角标。
+        const snapNewTag =
+          !overlook && autopinSnapshotLoaded && !autopinSnapshotHas(key)
+            ? '<span class="nail-auto-pin-snap-new">NEW</span>'
+            : "";
         const pin = pinItemBySymbol(key);
         const pinPrice =
           pin && Number(pin.pinPrice) > 0 ? Number(pin.pinPrice) : 0;
@@ -19034,9 +19087,10 @@
             : "";
         return [
           `<article class="nail-auto-pin-card${overlook ? " is-overlook" : ""}${selected ? " is-selected" : ""}" data-autopin-card="${escapeHtml(key)}"${overlook ? ` data-autopin-overlook="1"` : ""}>`,
+          snapNewTag,
           `<div class="nail-auto-pin-card-head">`,
           `<button type="button" class="nail-auto-pin-card-name" data-nail-auto-symbol="${escapeHtml(key)}">${label}</button>`,
-          newTag,
+          `${newTag}`,
           overPctText,
           pinBtn,
           `<button type="button" class="nail-zoom" data-kline-zoom="${escapeHtml(key)}" title="放大 K 线" aria-label="放大 K 线">${KLINE_ZOOM_ICON_SVG}</button>`,
@@ -19069,6 +19123,10 @@
           !overlook && nailAutoPinIsNewAt(at)
             ? '<span class="nail-auto-pin-new">新</span>'
             : "";
+        const snapNewTag =
+          !overlook && autopinSnapshotLoaded && !autopinSnapshotHas(key)
+            ? '<span class="nail-auto-pin-snap-new">NEW</span>'
+            : "";
         const change24h = Number(
           marketMap[key] && marketMap[key].change24h,
         );
@@ -19098,7 +19156,7 @@
             : "";
         return [
           `<tr class="nail-auto-pin-row${overlook ? " is-overlook" : ""}${selected ? " is-selected" : ""}" data-autopin-card="${escapeHtml(key)}"${overlook ? ` data-autopin-overlook="1"` : ""}>`,
-          `<td>${check}<button type="button" class="nail-auto-pin-card-name" data-nail-auto-symbol="${escapeHtml(key)}">${label}</button>${newTag}${meta}</td>`,
+          `<td class="nail-auto-pin-row-cell">${check}${snapNewTag}<button type="button" class="nail-auto-pin-card-name" data-nail-auto-symbol="${escapeHtml(key)}">${label}</button>${newTag}${meta}</td>`,
           `<td><canvas class="nail-auto-pin-kline is-loading" data-kline="${escapeHtml(key)}" data-autopin-chart="${escapeHtml(key)}" data-price-label="1"></canvas></td>`,
           `<td class="${chCls}">${escapeHtml(formatPercent(change24h))}</td>`,
           `<td class="nail-auto-pin-ops"><button type="button" class="nail-zoom" data-kline-zoom="${escapeHtml(key)}" title="放大 K 线" aria-label="放大 K 线">${KLINE_ZOOM_ICON_SVG}</button></td>`,
@@ -19737,6 +19795,91 @@
           }
         } finally {
           nailAutoPinRefreshBusy = false;
+        }
+      }
+
+      /** 拉取远端自动盯快照到内存；失败/不存在视为空集，避免全量误标 NEW。 */
+      async function loadAutopinSnapshotShared() {
+        if (typeof WatchFavorites === "undefined" || !WatchFavorites.loadAutopinSnapshotRaw) return;
+        try {
+          const res = await WatchFavorites.loadAutopinSnapshotRaw({
+            repo: CONFIG.GITHUB_REPO,
+            path: CONFIG.AUTOPIN_SNAPSHOT_PATH,
+          });
+          const data = res && res.data;
+          autopinSnapshotSymbols = new Set(
+            (Array.isArray(data && data.symbols) ? data.symbols : [])
+              .map((s) => String(s || "").trim().toUpperCase())
+              .filter(Boolean),
+          );
+          autopinSnapshotLoaded = true;
+          if (
+            nailSegment === "autopin" &&
+            typeof renderNailAutoPinList === "function"
+          ) {
+            renderNailAutoPinList();
+            if (typeof paintNailAutoPinCharts === "function") {
+              void paintNailAutoPinCharts();
+            }
+          }
+        } catch (_) {
+          // 读取失败（网络/服务端异常）：不参与 diff，避免把全量误标 NEW。
+          autopinSnapshotSymbols = new Set();
+          autopinSnapshotLoaded = false;
+        }
+      }
+
+      /** 该币是否在远端快照里（快照已加载才参与判定）。 */
+      function autopinSnapshotHas(symbol) {
+        const k = String(symbol || "").trim().toUpperCase();
+        return autopinSnapshotSymbols.has(k);
+      }
+
+      /** 从当前 DOM 收集自动盯普通卡片（排除俯瞰块）的币种，去重大写。 */
+      function collectAutopinVisibleSymbols() {
+        const list = document.getElementById("nailAutoPinList");
+        if (!list) return [];
+        const out = new Set();
+        list
+          .querySelectorAll('[data-autopin-card]:not([data-autopin-overlook])')
+          .forEach((el) => {
+            const s = String(
+              el.getAttribute("data-autopin-card") || "",
+            )
+              .trim()
+              .toUpperCase();
+            if (s) out.add(s);
+          });
+        return [...out];
+      }
+
+      /** 把当前展示币种覆盖写入远端快照；成功后更新内存并重绘，返回记录个数。 */
+      async function recordAutopinSnapshot() {
+        if (autopinSnapshotBusy) return 0;
+        autopinSnapshotBusy = true;
+        try {
+          const symbols = collectAutopinVisibleSymbols();
+          if (!symbols.length) return 0;
+          if (typeof WatchFavorites === "undefined" || !WatchFavorites.patchAutopinSnapshot) {
+            throw new Error("远端保存通道不可用");
+          }
+          await WatchFavorites.patchAutopinSnapshot({
+            repo: CONFIG.GITHUB_REPO,
+            path: CONFIG.AUTOPIN_SNAPSHOT_PATH,
+            symbols,
+          });
+          autopinSnapshotSymbols = new Set(symbols);
+          autopinSnapshotLoaded = true;
+          renderNailAutoPinList();
+          if (
+            nailSegment === "autopin" &&
+            typeof paintNailAutoPinCharts === "function"
+          ) {
+            void paintNailAutoPinCharts();
+          }
+          return symbols.length;
+        } finally {
+          autopinSnapshotBusy = false;
         }
       }
 
@@ -28243,6 +28386,9 @@
           }),
           soft("focusZone", "重点观察区", async () => {
             await loadFocusZoneShared(false);
+          }),
+          soft("autopinSnapshot", "自动盯快照", async () => {
+            await loadAutopinSnapshotShared();
           }),
           soft("homePrefs", "首页偏好", async () => {
             await loadHomePrefsShared();
@@ -49278,6 +49424,26 @@
           } finally {
             nailAutoPinRefreshBtn.classList.remove("is-loading");
             nailAutoPinRefreshBtn.disabled = false;
+            if (spin) spin.hidden = true;
+          }
+        });
+      }
+      const nailAutoPinRecordBtn = document.getElementById("nailAutoPinRecordBtn");
+      if (nailAutoPinRecordBtn) {
+        nailAutoPinRecordBtn.addEventListener("click", async () => {
+          if (autopinSnapshotBusy) return;
+          const spin = nailAutoPinRecordBtn.querySelector(".nail-hold-refresh-spin");
+          nailAutoPinRecordBtn.classList.add("is-loading");
+          nailAutoPinRecordBtn.disabled = true;
+          if (spin) spin.hidden = false;
+          try {
+            const n = await recordAutopinSnapshot();
+            showToast(n > 0 ? `已记录 ${n} 个币种` : "当前没有可记录的币种");
+          } catch (error) {
+            showToast((error && error.message) || "记录失败");
+          } finally {
+            nailAutoPinRecordBtn.classList.remove("is-loading");
+            nailAutoPinRecordBtn.disabled = false;
             if (spin) spin.hidden = true;
           }
         });
