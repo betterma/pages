@@ -71,19 +71,6 @@ try {
   );
 }
 
-let runBalanceAlerts = async () => ({
-  skipped: true,
-  reason: 'module-missing',
-});
-try {
-  runBalanceAlerts = require('./balance-alert').runBalanceAlerts;
-} catch (error) {
-  console.warn(
-    'balance-alert module missing — 请整包上传 cloud-function-notify',
-    error && error.message ? error.message : error,
-  );
-}
-
 let runOverlookDetect = async () => ({
   skipped: true,
   reason: 'module-missing',
@@ -93,20 +80,6 @@ try {
 } catch (error) {
   console.warn(
     'overlook-pin module missing — 请整包上传 cloud-function-notify',
-    error && error.message ? error.message : error,
-  );
-}
-
-let runPullbackVolumeDetect = async () => ({
-  skipped: true,
-  reason: 'module-missing',
-});
-try {
-  runPullbackVolumeDetect =
-    require('./pullback-volume').runPullbackVolumeDetect;
-} catch (error) {
-  console.warn(
-    'pullback-volume module missing — 请整包上传 cloud-function-notify',
     error && error.message ? error.message : error,
   );
 }
@@ -281,7 +254,7 @@ const CONFIG = {
     Number(process.env.PIN_LOOKBACK_MS || 3 * 24 * 3600 * 1000),
   ),
   PUSHPLUS_TOKEN: String(process.env.PUSHPLUS_TOKEN || '').trim(),
-  // 新自动盯默认不再推送；天平命中才发企微（见 balance-alert）。
+  // 新自动盯默认不再推送。
   AUTO_PIN_PUSHPLUS:
     String(process.env.AUTO_PIN_PUSHPLUS === undefined ? '0' : process.env.AUTO_PIN_PUSHPLUS) !==
     '0',
@@ -1366,39 +1339,6 @@ async function processPriceAlerts(now, alertsPath, options) {
 }
 
 
-function summarizeBalanceHealth(result) {
-  const r = result && typeof result === 'object' ? result : {};
-  const errors = Array.isArray(r.errors) ? r.errors.map(String) : [];
-  const due = Number(r.due) || 0;
-  const cool = Number(r.skippedFetch) || 0;
-  const autoPins =
-    Number(r.autoPins) > 0
-      ? Number(r.autoPins)
-      : due + cool > 0
-        ? due + cool
-        : 0;
-  return {
-    skipped: !!r.skipped,
-    reason: r.reason != null ? String(r.reason) : null,
-    autoPins,
-    due,
-    checked: Number(r.checked) || 0,
-    hits: Number(r.hits) || 0,
-    sent: Number(r.sent) || 0,
-    wecomDue: Number(r.wecomDue) || 0,
-    wecomQueued: Number(r.wecomQueued) || 0,
-    wecomDeferred: Number(r.wecomDeferred) || 0,
-    skippedWecomWindow: Number(r.skippedWecomWindow) || 0,
-    checkMax: Number(r.checkMax) || 0,
-    sendMax: Number(r.sendMax) || 0,
-    checkCursor: Number(r.checkCursor) || 0,
-    cooldownMs: Number(r.cooldownMs) || 0,
-    cooldownSkipped: cool,
-    errorCount: errors.length,
-    errors: errors.slice(0, 5),
-  };
-}
-
 function summarizeNailGreenHealth(result) {
   const r = result && typeof result === 'object' ? result : {};
   const errors = Array.isArray(r.errors) ? r.errors.map(String) : [];
@@ -1760,7 +1700,7 @@ async function main(event, context) {
   }
 
   async function sendAutoPinAlert() {
-    // 产品改为：自动盯本身不推；仅天平新命中推企微。
+    // 自动盯本身默认不推。
     if (!CONFIG.AUTO_PIN_PUSHPLUS && !CONFIG.AUTO_PIN_WECOM) return null;
     const alert = buildAutoPinAlert();
     if (!alert) return null;
@@ -1789,7 +1729,7 @@ async function main(event, context) {
     momNotes = [];
   }
 
-  // 首绿落盘 / 天平企微：不依赖持仓与记一笔，空仓早退前也要跑。
+  // 首绿落盘：不依赖持仓与记一笔，空仓早退前也要跑。
   let nailGreenAlert = { skipped: true, reason: 'not-run', sent: 0, symbols: [] };
   try {
     nailGreenAlert = await runNailGreenAlerts({
@@ -1812,64 +1752,19 @@ async function main(event, context) {
     };
   }
 
-  let balanceAlert = { skipped: true, reason: 'not-run', sent: 0, symbols: [] };
-  try {
-    // 天平/直拉不再推企微（仅保留网页 notices 与冷却状态）；push 置 false 走不发分支。
-    balanceAlert = await runBalanceAlerts({
-      now,
-      pins,
-      push: false,
-      webhook: '',
-    });
-    console.log('balance-alert', JSON.stringify(balanceAlert));
-  } catch (error) {
-    console.warn(
-      'balance-alert failed',
-      error && error.message ? error.message : error,
-    );
-    balanceAlert = {
-      skipped: true,
-      reason: 'error',
-      errors: [error && error.message ? error.message : String(error)],
-      checked: 0,
-      hits: 0,
-      sent: 0,
-    };
-  }
-
-  // 回踩观察/放量：仅自动盯池；写 notices kinds，不推企微。
-  let pullbackVolume = { skipped: true, reason: 'not-run' };
-  try {
-    pullbackVolume = await runPullbackVolumeDetect({
-      now,
-      pins,
-    });
-    console.log('pullback-volume', JSON.stringify(pullbackVolume));
-  } catch (error) {
-    console.warn(
-      'pullback-volume failed',
-      error && error.message ? error.message : error,
-    );
-    pullbackVolume = {
-      skipped: true,
-      reason: 'error',
-      error: error && error.message ? error.message : String(error),
-    };
-  }
-
   // 检测段一结束就写心跳：后面业务再崩，网页仍能看到「本轮已跑过」。
   try {
-    const balanceHealth = summarizeBalanceHealth(balanceAlert);
     const nailGreenHealth = summarizeNailGreenHealth(nailGreenAlert);
+    const autoPinCount = pins.filter((p) =>
+      AUTO_PIN_NAIL_SOURCES.has(String(p && p.source)),
+    ).length;
     const healthBody = {
       updatedAt: Date.now(),
       lastRunAt: now,
       ok: true,
       error: null,
       durationMs: Date.now() - now,
-      // 自动盯口径：天平候选池（auto-*），不是全部 pins。
-      autoPins: Number(balanceHealth.autoPins) || 0,
-      balance: balanceHealth,
+      autoPins: autoPinCount,
       nailGreen: nailGreenHealth,
       staleNailPrune: summarizeStaleNailHealth(staleNailPrune),
     };
@@ -1882,21 +1777,10 @@ async function main(event, context) {
         ),
       );
     }
-    if (balanceAlert && balanceAlert.reason === 'error') {
-      failBits.push(
-        String((balanceAlert.errors && balanceAlert.errors[0]) || 'balance'),
-      );
-    }
     // 模块缺失 / 显式关闭：心跳在，但检测没真正跑——标坏，避免「绿灯却从不查」。
     ['module-missing', 'disabled'].forEach((bad) => {
-      if (balanceHealth.reason === bad) failBits.push(`balance:${bad}`);
       if (nailGreenHealth.reason === bad) failBits.push(`nail-green:${bad}`);
     });
-    if (balanceHealth.errorCount > 0) {
-      softBits.push(
-        `balance×${balanceHealth.errorCount}:${balanceHealth.errors[0] || 'err'}`,
-      );
-    }
     if (nailGreenHealth.errorCount > 0) {
       softBits.push(
         `nail-green×${nailGreenHealth.errorCount}:${nailGreenHealth.errors[0] || 'err'}`,
@@ -1964,7 +1848,6 @@ async function main(event, context) {
       autoPinned,
       autoDropped,
       nailGreenAlert,
-      balanceAlert,
       staleNailPrune: {
         skipped: !!(staleNailPrune && staleNailPrune.skipped),
         reason: (staleNailPrune && staleNailPrune.reason) || null,
@@ -2183,18 +2066,12 @@ async function main(event, context) {
     console.warn('holdings failed', message);
   }
 
-  // nailGreenAlert / balanceAlert 已在空仓早退前跑过；此处只汇总到 sent。
+  // nailGreenAlert 已在空仓早退前跑过；此处只汇总到 sent。
   if (nailGreenAlert && nailGreenAlert.hits) {
     sent.push(`nail-green-page:${nailGreenAlert.hits}`);
   }
   if (nailGreenAlert && nailGreenAlert.errors && nailGreenAlert.errors.length) {
     sendErrors.push(...nailGreenAlert.errors.slice(0, 5));
-  }
-  if (balanceAlert && balanceAlert.sent) {
-    sent.push(`balance/straight:${balanceAlert.sent}`);
-  }
-  if (balanceAlert && balanceAlert.errors && balanceAlert.errors.length) {
-    sendErrors.push(...balanceAlert.errors.slice(0, 5));
   }
 
   // 网页盯一下文案更新即推进 lastPinPrices（@@@ 相对上次网页公布价）。
@@ -2297,7 +2174,6 @@ async function main(event, context) {
       sellTasks,
       buyTasks,
       nailGreenAlert,
-      balanceAlert,
       overlookDetect,
       staleNailPrune: staleNailPruneSummary,
       sendErrors,
@@ -2320,8 +2196,6 @@ async function main(event, context) {
     sellTasks,
     buyTasks,
     nailGreenAlert,
-    balanceAlert,
-    pullbackVolume,
     overlookDetect,
     staleNailPrune: staleNailPruneSummary,
     sendErrors,

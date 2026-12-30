@@ -11465,7 +11465,7 @@
                 class="nail-digest-lights"
                 id="nailDigestLights"
                 role="toolbar"
-                aria-label="通知指示灯：红俯瞰、绿回踩、黄通知"
+                aria-label="通知指示灯：红俯瞰、黄通知"
               >
                 <button
                   type="button"
@@ -11473,14 +11473,6 @@
                   data-digest-light="overlook"
                   title="俯瞰"
                   aria-label="俯瞰"
-                  aria-pressed="false"
-                ></button>
-                <button
-                  type="button"
-                  class="nail-digest-light is-green"
-                  data-digest-light="pullback"
-                  title="回踩"
-                  aria-label="回踩"
                   aria-pressed="false"
                 ></button>
                 <button
@@ -12154,7 +12146,7 @@
             data-nail-seg="notice"
             role="tab"
             aria-selected="false"
-            title="天平·直拉命中（近 24h）"
+            title="俯瞰与价格提醒（近 24h）"
           >
             通知<span class="nail-seg-badge" id="nailSegNoticeBadge" hidden></span>
           </button>
@@ -12188,28 +12180,6 @@
               class="nail-digest-dismiss"
               title="关闭俯瞰摘要（标已读）"
               aria-label="关闭俯瞰摘要"
-            >
-              ×
-            </button>
-          </div>
-          <div
-            class="nail-digest is-pullback"
-            id="nailDigestPullback"
-            data-digest-mode="pullback"
-            role="button"
-            tabindex="0"
-            hidden
-          >
-            <div class="nail-digest-copy">
-              <strong class="nail-digest-text">回踩</strong>
-              <span class="nail-digest-sub" hidden></span>
-            </div>
-            <span class="nail-digest-go">去看 →</span>
-            <button
-              type="button"
-              class="nail-digest-dismiss"
-              title="关闭回踩摘要（标已读）"
-              aria-label="关闭回踩摘要"
             >
               ×
             </button>
@@ -12447,7 +12417,7 @@
       >
         <div class="nail-notice-head">
           <div class="nail-notice-toolbar">
-            <h3 id="nailNoticeTitle">天平·直拉</h3>
+            <h3 id="nailNoticeTitle">通知</h3>
             <button
               type="button"
               id="nailNoticeHealthBtn"
@@ -12465,63 +12435,6 @@
               健康
                 </button>
           <div class="nail-notice-head-actions">
-            <div
-              class="nail-notice-delta-filter"
-              id="nailNoticeDeltaFilter"
-              role="group"
-                aria-label="按当前4h窗筛选"
-                title="相对当前4h开盘：全部 / 窗上涨 / 窗下跌。卡片染绿仍按便签水位，与此筛选无关。"
-            >
-              <button
-                type="button"
-                data-notice-delta-filter="all"
-                class="is-active"
-              >
-                全部
-              </button>
-                <button
-                  type="button"
-                  data-notice-delta-filter="up"
-                  title="现价高于当前4h开盘"
-                >
-                  窗上涨
-              </button>
-                <button
-                  type="button"
-                  data-notice-delta-filter="down"
-                  title="现价低于当前4h开盘"
-                >
-                  窗下跌
-              </button>
-            </div>
-            <button
-              type="button"
-                id="nailNoticeBalanceBtn"
-              class="nail-notice-deblue"
-              aria-pressed="false"
-                title="打开：只显示天平（盯后曾跌破 pin，现价高于跌破K最低收盘且不低于盯价；不要求当前窗上涨）。可与「直拉」同开（并集）；在全部/窗上涨/窗下跌下均可用。偏好保存在本机。"
-            >
-                天平
-            </button>
-              <button
-                type="button"
-                id="nailNoticeStraightBtn"
-                class="nail-notice-deblue"
-                aria-pressed="false"
-                title="打开：只显示直拉（盯后实体从未跌破 pin，下影线不算；现价高于盯价；不要求当前窗上涨）。可与「天平」同开（并集）；在全部/窗上涨/窗下跌下均可用。偏好保存在本机。"
-              >
-                直拉
-              </button>
-              <button
-                type="button"
-                id="nailNoticePullbackBtn"
-                class="nail-notice-deblue"
-                aria-pressed="false"
-                title="打开：显示回踩观察+回踩放量（自动盯池；观察=缩量预警，放量=确认）。可与天平/直拉同开（并集）。偏好保存在本机。"
-              >
-                回踩
-              </button>
-            </div>
             <div class="nail-notice-toolbar-end">
             <button
               type="button"
@@ -12819,7 +12732,7 @@
       <button
         type="button"
         data-focus-action="remove-overlook"
-        title="从俯瞰/回踩置顶区移出"
+        title="从俯瞰置顶区移出"
       >
         移出
       </button>
@@ -35549,41 +35462,14 @@
       }
 
       function nailGreenUnreadCount() {
-        const read = Number(nailGreenNoticesReadAt) || 0;
-        const visibleNotices = (nailGreenNotices || []).filter((item) =>
-          nailBstockVisible(item && item.symbol),
-        );
-        let count;
-        if (typeof WatchFavorites.countUnreadBalanceNotices === "function") {
-          count = WatchFavorites.countUnreadBalanceNotices(
-            visibleNotices,
-            nailGreenNoticesReadAt,
-          );
-        } else {
-          count = visibleNotices.filter((item) => Number(item.at) > read)
-            .length;
-        }
-        // 到价提醒与天平/直拉共用一个角标，命中由云函数写 hitAt。
-        return count + priceAlertUnreadCount();
+        // 通知角标只统计价格提醒（天平/直拉/回踩模块已下线）。
+        return priceAlertUnreadCount();
       }
 
       /** 未读通知里最新一条的币名（进通知分栏时滚到对应 K 线）。 */
       function latestUnreadNoticeJumpSymbol() {
         let bestSym = "";
         let bestAt = 0;
-        const noticeRead = Number(nailGreenNoticesReadAt) || 0;
-        (nailGreenNotices || []).forEach((item) => {
-          const at = Number(item && item.at) || 0;
-          if (!(at > noticeRead)) return;
-          const sym = String((item && item.symbol) || "")
-            .trim()
-            .toUpperCase();
-          if (!sym || !nailBstockVisible(sym)) return;
-          if (at >= bestAt) {
-            bestAt = at;
-            bestSym = sym;
-          }
-        });
         (priceAlertNoticeItems() || []).forEach((item) => {
           const at = Number(item && item.hitAt) || 0;
           if (!(at > (Number(priceAlertReadAt) || 0))) return;
@@ -35604,10 +35490,7 @@
         const meta = document.getElementById("nailNoticeEntryMeta");
         const unread = nailGreenUnreadCount();
         // 总数与未读同一口径：隐藏 bStock 时不把藏掉的算进角标旁数字。
-        const visibleGreen = (nailGreenNotices || []).filter((item) =>
-          nailBstockVisible(item && item.symbol),
-        ).length;
-        const total = visibleGreen + priceAlertNoticeItems().length;
+        const total = priceAlertNoticeItems().length;
         if (entry) entry.classList.toggle("has-unread", unread > 0);
         if (meta) {
           if (!total) meta.textContent = "";
@@ -35625,53 +35508,11 @@
         void refreshSharedPriceAlerts(!!opts.force);
         // 跨端已读基线：轮询里走 30s 节流兜底，打开分栏时另做一次强制同步。
         void syncSharedUiReadState(false);
-        // 通知页：天平/直拉命中列表（近 24h）。
-        if (
-          !WatchFavorites ||
-          typeof WatchFavorites.loadBalanceNoticesRaw !== "function"
-        ) {
-          nailGreenNotices = [];
-          nailGreenNoticesReadAt = 0;
-          syncNailNoticeEntryUi();
-          return { items: [], readAt: 0 };
-        }
-        try {
-          const state = await WatchFavorites.loadBalanceNoticesRaw({
-            repo: CONFIG.GITHUB_REPO,
-            path:
-              WatchFavorites.BALANCE_NOTICES_PATH ||
-              CONFIG.BALANCE_NOTICES_PATH,
-            force: !!opts.force,
-          });
-          if (
-            opts.force &&
-            state &&
-            state.source === "empty" &&
-            (nailGreenNotices || []).length
-          ) {
-            syncNailNoticeEntryUi();
-            return {
-              items: nailGreenNotices,
-              readAt: nailGreenNoticesReadAt,
-              stale: true,
-            };
-          }
-          nailGreenNotices = state.items || [];
-          nailGreenNoticesReadAt = Number(state.readAt) || 0;
-          syncNailNoticeEntryUi();
-          return {
-            items: nailGreenNotices,
-            readAt: nailGreenNoticesReadAt,
-          };
-              } catch (error) {
-          console.warn("load balance/straight notices failed", error);
-          syncNailNoticeEntryUi();
-          return {
-            items: nailGreenNotices,
-            readAt: nailGreenNoticesReadAt,
-            error,
-          };
-        }
+        // 天平/直拉/回踩命中列表已下线，本地不再拉取对应通知。
+        nailGreenNotices = [];
+        nailGreenNoticesReadAt = 0;
+        syncNailNoticeEntryUi();
+        return { items: [], readAt: 0 };
       }
 
       function formatNoticeTime(at) {
@@ -35986,88 +35827,28 @@
         const risingOk = (symbol, at) =>
           nailBstockVisible(symbol) &&
           (isFreshNotice(at) || nailSymbolPassesRisingFilter(symbol));
-        const items = (Array.isArray(nailGreenNotices) ? nailGreenNotices : []).filter(
-          (item) => risingOk(item && item.symbol, item && item.at),
-        );
         const alerts = priceAlertNoticeItems().filter((item) =>
           risingOk(item && item.symbol, item && item.hitAt),
         );
-        const pullbackFocusRows = visiblePullbackFocusRows().filter((row) =>
-          risingOk(row && row.symbol, row && row.at),
-        );
-        const pullbackFocusSet = new Set(
-          pullbackFocusRows.map((row) =>
-            String((row && row.symbol) || "")
-              .trim()
-              .toUpperCase(),
-          ),
-        );
-        const listItems = pullbackFocusSet.size
-          ? items.filter(
-              (item) =>
-                !pullbackFocusSet.has(
-                  String((item && item.symbol) || "")
-                    .trim()
-                    .toUpperCase(),
-                ),
-            )
-          : items;
         if (metaEl) {
-          const bits = [];
-          if (items.length) {
-            bits.push(`${items.length} 条命中 · 按形态聚合`);
-          }
-          if (alerts.length) bits.push(`${alerts.length} 条价格提醒`);
-          if (pullbackFocusRows.length) {
-            bits.push(`回踩置顶 ${pullbackFocusRows.length}`);
-          }
-          metaEl.textContent = bits.length
-            ? `近 24h · ${bits.join(" · ")} · 最新在上`
-            : "近 24h 暂无命中与价格提醒";
+          metaEl.textContent = alerts.length
+            ? `近 24h · ${alerts.length} 条价格提醒 · 最新在上`
+            : "近 24h 暂无价格提醒";
         }
         listEl.classList.toggle("is-selecting", nailNoticeSelectMode);
-        if (!items.length && !alerts.length && !pullbackFocusRows.length) {
-          if (
-            focusActionScope === "notice" ||
-            focusActionScope === "pullback"
-          ) {
+        if (!alerts.length) {
+          if (focusActionScope === "notice") {
             setFocusActionSymbol(null);
           }
           listEl.innerHTML =
             nailOverlookHtml ||
-            '<div class="nail-notice-empty">暂无命中与价格提醒</div>';
+            '<div class="nail-notice-empty">暂无价格提醒</div>';
           syncNailNoticeSelectUi();
           restoreNailNoticeScroll(listEl, scrollSnap);
           return;
         }
         const parts = [];
         if (nailOverlookHtml) parts.push(nailOverlookHtml);
-        if (pullbackFocusRows.length) {
-          const pbList = nailNoticeViewMode === "list";
-          const pbOpen = isNoticeGroupOpen("pullback-focus", "双命中");
-          parts.push(
-            `<section class="nail-notice-pullback-focus${pbOpen ? "" : " is-collapsed"}" id="nailNoticePullbackFocusSection">`,
-            `<h4 class="nail-notice-pullback-focus-head is-group-toggle" data-notice-section-toggle="pullback-focus" title="点击展开/收起">`,
-            `<span class="nail-notice-group-caret">▾</span>`,
-            `<span>回踩置顶 · ${pullbackFocusRows.length} 个</span>`,
-            `</h4>`,
-            pbList ? `<table class="nail-notice-table"><thead><tr><th>币</th><th>K线</th><th>24h</th></tr></thead>` : `<div class="nail-notice-batch-list">`,
-            pullbackFocusRows.map((row) => pbList
-              ? buildNailNoticeRowHtml(
-                  findPullbackNoticeItem(row.symbol, row.at) || {
-                    symbol: row.symbol,
-                    label: row.label || String(row.symbol || "").replace(/USDT$/i, ""),
-                    at: Number(row.at) || 0,
-                    kinds: Array.isArray(row.kinds) ? row.kinds : [row.tier === "watch" ? "回踩观察" : "回踩放量"],
-                    id: `pb-focus:${row.symbol}:${Number(row.at) || 0}`,
-                  },
-                  { pullbackFocus: true },
-                )
-              : buildPullbackFocusCardHtml(row)).join(""),
-            pbList ? `</table>` : `</div>`,
-            `</section>`,
-          );
-        }
         if (alerts.length) {
           const alertOpen = isNoticeGroupOpen("price-alert", "双命中");
           parts.push(
@@ -36082,47 +35863,7 @@
             `</div></section>`,
           );
         }
-        // 形态 × 时间窗 聚合：双命中默认展开，弱信号默认折叠，点组头切换。
-        const kindGroups = groupNailNoticesByKind(listItems);
-        kindGroups.forEach((g) => {
-          const key = `${g.kind}|${g.window}`;
-          const open = isNoticeGroupOpen(
-            key,
-            g.kind,
-            g.items.some((item) => isFreshNotice(item && item.at)),
-          );
-          const strongest = g.kind === "双命中";
-          parts.push(
-            `<section class="nail-notice-batch${open ? "" : " is-collapsed"}" data-notice-kind-group="${escapeHtml(key)}">`,
-            `<h4 class="nail-notice-batch-head is-group-toggle" data-notice-group-toggle="${escapeHtml(key)}" title="点击展开/收起">`,
-            `<span class="nail-notice-group-caret">▾</span>`,
-            `<span>${escapeHtml(g.kind)} · ${escapeHtml(g.window)}</span>`,
-            `<span class="nail-notice-group-tag${strongest ? " is-strong" : ""}">${strongest ? "强信号" : ""}</span>`,
-            `<span class="nail-notice-batch-count">${g.items.length}个</span>`,
-            `</h4>`,
-            nailNoticeViewMode === "list"
-              ? `<table class="nail-notice-table"><thead><tr><th>币</th><th>K线</th><th>24h</th></tr></thead>`
-              : `<div class="nail-notice-batch-list">`,
-            g.items.map((item) => nailNoticeViewMode === "list"
-              ? buildNailNoticeRowHtml(item)
-              : buildNailNoticeCardHtml(item)).join(""),
-            nailNoticeViewMode === "list" ? `</table>` : `</div>`,
-            `</section>`,
-          );
-        });
         listEl.innerHTML = parts.join("");
-        // 形态分组头点击：只切 class（不碰 hidden，避免与筛选的 batch.hidden 冲突）
-        listEl.querySelectorAll("[data-notice-group-toggle]").forEach((head) => {
-          head.addEventListener("click", (event) => {
-            event.preventDefault();
-            const key = head.getAttribute("data-notice-group-toggle");
-            const section = head.closest(".nail-notice-batch");
-            if (!key || !section) return;
-            const nextOpen = section.classList.contains("is-collapsed");
-            section.classList.toggle("is-collapsed", !nextOpen);
-            nailNoticeGroupOpen.set(key, nextOpen);
-          });
-        });
         // 俯瞰段头：每次渲染后直接绑定，避免列表节点被重建后委托监听丢失。
         listEl.querySelectorAll("[data-autopin-overlook-toggle]").forEach((head) => {
           head.addEventListener("click", (event) => {
@@ -36144,14 +35885,12 @@
             setNailAutoPinOverlookCollapsed(nextCollapsed);
           });
         });
-        // 回踩置顶 / 价格提醒：同样可折叠
+        // 价格提醒：可折叠
         listEl.querySelectorAll("[data-notice-section-toggle]").forEach((head) => {
           head.addEventListener("click", (event) => {
             event.preventDefault();
             const key = head.getAttribute("data-notice-section-toggle");
-            const section =
-              head.closest(".nail-notice-pullback-focus") ||
-              head.closest(".nail-price-alert-section");
+            const section = head.closest(".nail-price-alert-section");
             if (!key || !section) return;
             const nextOpen = section.classList.contains("is-collapsed");
             section.classList.toggle("is-collapsed", !nextOpen);
@@ -36206,21 +35945,13 @@
           });
         });
         if (focusActionScope === "notice") {
-          const stillVisible = listItems.some(
+          const stillVisible = alerts.some(
             (item) =>
               String(item.symbol || "").toUpperCase() === focusActionSymbol,
           );
           if (stillVisible) applyFocusActionChrome();
           else setFocusActionSymbol(null);
-        } else if (focusActionScope === "pullback") {
-          const stillVisible = pullbackFocusSet.has(
-            String(focusActionSymbol || "").toUpperCase(),
-          );
-          if (stillVisible) applyFocusActionChrome();
-          else setFocusActionSymbol(null);
         }
-        syncNailNoticeDeltaFilterUi();
-        applyNailNoticeDeltaFilter();
         syncNailNoticeSelectUi();
         void paintNailNoticeCharts();
         restoreNailNoticeScroll(listEl, scrollSnap);
@@ -37674,7 +37405,6 @@
             `<p class="nh-foot">无法读取 watch-notify-health.json</p>`;
           return info;
         }
-        const bal = data.balance || {};
         const ng = data.nailGreen || {};
         const stale = data.staleNailPrune || {};
         const when =
@@ -37687,22 +37417,8 @@
           data.ok === false && data.error
             ? humanizeHealthErrorBlob(data.error)
             : "";
-        const balErrParts = (
-          Number(bal.errorCount) > 0 && Array.isArray(bal.errors)
-            ? bal.errors.slice(0, 3)
-            : []
-        )
-          .map((item) => humanizeHealthError(item))
-          .filter(Boolean);
-        const balErrUnique = [...new Set(balErrParts)];
-        // 顶栏错误若已与天平错误同义，只保留一条，避免两行重复刷屏。
-        const errLine =
-          topErrText &&
-          !(balErrUnique.length === 1 && balErrUnique[0] === topErrText)
-            ? `<div class="nh-row"><span class="nh-k">说明</span><span class="nh-v">${escapeHtml(topErrText)}</span></div>`
-            : "";
-        const balErr = balErrUnique.length
-          ? `<div class="nh-row"><span class="nh-k">推送说明</span><span class="nh-v">${escapeHtml(balErrUnique.join("；"))}</span></div>`
+        const errLine = topErrText
+          ? `<div class="nh-row"><span class="nh-k">说明</span><span class="nh-v">${escapeHtml(topErrText)}</span></div>`
           : "";
         panel.innerHTML = [
           `<p class="nh-status" data-level="${info.level}">${escapeHtml(info.label)} · ${escapeHtml(formatHealthAge(info.ageMs))}</p>`,
@@ -37710,9 +37426,6 @@
           `<div class="nh-row"><span class="nh-k">耗时</span><span class="nh-v">${Number(data.durationMs) > 0 ? `${Math.round(Number(data.durationMs) / 1000)}s` : "—"}</span></div>`,
           `<div class="nh-row"><span class="nh-k">自动盯</span><span class="nh-v">${Number(data.autoPins) || 0}</span></div>`,
           errLine,
-          `<div class="nh-row"><span class="nh-k">天平·直拉</span><span class="nh-v">${escapeHtml(balanceHealthProgressText(bal))}</span></div>`,
-          `<div class="nh-row"><span class="nh-k">命中 / 推送</span><span class="nh-v">${escapeHtml(balanceHealthHitsText(bal))}</span></div>`,
-          balErr,
           `<div class="nh-row"><span class="nh-k">荧光绿</span><span class="nh-v">${escapeHtml(nailGreenHealthProgressText(ng))}</span></div>`,
           `<div class="nh-row"><span class="nh-k">过期清钉</span><span class="nh-v">查 ${Number(stale.checked) || 0} · 候选 ${Number(stale.candidate) || 0} · 清 ${Number(stale.removed) || 0}${stale.skipped ? ` · 跳过 ${escapeHtml(String(stale.reason || ""))}` : ""}</span></div>`,
           `<p class="nh-foot">云函数约每 5 分钟写一次心跳。超过 15 分钟偏慢，2 小时告警，12 小时（半天）标红。</p>`,
@@ -37843,49 +37556,19 @@
           initNailSegments();
           applyNailSegmentUi();
         }
-        // 打开通知页时恢复本机筛选：全部/蓝/红 + 天平/直拉/回踩。
-        nailNoticeDeltaFilter = readLocalNailNoticeDelta();
-        nailNoticeBalanceEnabled = readLocalNailNoticeBalance();
-        nailNoticeStraightEnabled = readLocalNailNoticeStraight();
-        nailNoticePullbackEnabled = readLocalNailNoticePullback();
-        if (opts.pullbackFilter || opts.pullbackFocus) {
-          nailNoticePullbackEnabled = true;
-          writeLocalNailNoticePullback(true);
-        }
-        if (opts.pullbackFocus) {
-          mergePullbackFocusFromUnread();
-        }
-        syncNailNoticeDeltaFilterUi();
-        syncNailNoticeBalanceUi();
-        syncNailNoticeStraightUi();
-        syncNailNoticePullbackUi();
         // 先开抽屉（用内存名单立刻出画面），再后台强刷，避免点击半秒停顿。
-        if (
-          (nailGreenNotices || []).length ||
-          priceAlertNoticeItems().length ||
-          visiblePullbackFocusRows().length
-        ) {
+        if (priceAlertNoticeItems().length) {
           renderNailNoticeList();
         }
-        applyNailNoticeDeltaFilter();
         setNailNoticeDrawerMode("open");
         const jumpKey = String(opts.jumpSymbol || "")
           .trim()
           .toUpperCase();
-        const preferPullbackFocus = !!opts.pullbackFocus;
         const jumpNoticeCard = (behavior) => {
           if (!jumpKey) return false;
-          const card =
-            (preferPullbackFocus &&
-              document.querySelector(
-                `#nailNoticeList .nail-notice-card.is-pullback-focus[data-notice-symbol="${jumpKey}"]`,
-              )) ||
-            document.querySelector(
-              `#nailNoticeList .nail-notice-card.is-pullback-focus[data-notice-symbol="${jumpKey}"]`,
-            ) ||
-            document.querySelector(
-              `#nailNoticeList .nail-notice-card[data-notice-symbol="${jumpKey}"]`,
-            );
+          const card = document.querySelector(
+            `#nailNoticeList [data-notice-symbol="${jumpKey}"], #nailNoticeList [data-price-alert-jump="${jumpKey}"]`,
+          );
           if (!card) return false;
           scrollJumpTargetIntoView(card, {
             behavior: behavior || "smooth",
@@ -37904,21 +37587,11 @@
           });
         }
         if (!opts.skipMarkRead) {
-          void markNailNoticesRead();
           markPriceAlertsRead();
-        }
-        // 已在通知页点回踩摘要：只重渲置顶区并跳锚点，不强制整表重载。
-        if (alreadyOpen && opts.pullbackFocus) {
-          renderNailNoticeList();
-          applyNailNoticeDeltaFilter();
-          void paintNailNoticeCharts();
-          requestAnimationFrame(() => jumpNoticeCard("smooth"));
-          return;
         }
         void reloadNailNoticeList({ force: true, forceRender: true })
           .then(() => {
-            if (!jumpKey && !opts.pullbackFocus) return;
-            if (opts.pullbackFocus) renderNailNoticeList();
+            if (!jumpKey) return;
             requestAnimationFrame(() => {
               jumpNoticeCard("smooth");
             });
@@ -38640,7 +38313,7 @@
       const NAIL_SEG_TITLES = {
         pinned: "",
         autopin: "自动盯记录（近 8h 带 K 线）",
-        notice: "天平·直拉命中（近 24h）",
+        notice: "俯瞰与价格提醒（近 24h）",
         radar: "冲榜雷达（24h 排名）",
       };
       function visibleSegmentOrder() {
@@ -39643,13 +39316,11 @@
         });
       }
 
-      /** 置顶分栏顶部：俯瞰 / 回踩 / 其它通知各一条，互不合并；仅 × 关闭。 */
+      /** 置顶分栏顶部：俯瞰 / 通知两条，互不合并；仅 × 关闭。 */
       function syncNailDigest() {
         const overs = unreadOverlookItems();
-        const pullbacks = unreadPullbackNoticeItems();
-        const generals = unreadGeneralDigestNotices();
         const priceUnread = priceAlertUnreadCount();
-        const noticeUnread = generals.length + priceUnread;
+        const noticeUnread = priceUnread;
 
         const overlookBar = document.getElementById("nailDigestOverlook");
         if (overs.length) {
@@ -39683,58 +39354,11 @@
           fillDigestBar(overlookBar, { show: false });
         }
 
-        const pullbackBar = document.getElementById("nailDigestPullback");
-        if (pullbacks.length) {
-          const top = pullbacks[0];
-          const name =
-            String(top.label || "").replace(/USDT$/i, "") || top.symbol;
-          const watchN = pullbacks.filter((row) => row.tier === "watch").length;
-          const confirmN = pullbacks.length - watchN;
-          let tierLabel = "回踩";
-          if (watchN && !confirmN) tierLabel = "回踩观察";
-          else if (!watchN && confirmN) tierLabel = "回踩放量";
-          else if (watchN && confirmN) tierLabel = "回踩观察/放量";
-          const bits = pullbacks.map((row) => {
-            const shown = String(row.label || row.symbol || "").replace(
-              /USDT$/i,
-              "",
-            );
-            const tag = row.tier === "watch" ? "观察 " : "放量 ";
-            const key = String(row.symbol || "")
-              .trim()
-              .toUpperCase();
-            return `<button type="button" class="nail-digest-sym" data-digest-jump="${escapeHtml(key)}" title="去通知看 ${escapeHtml(shown)}">${escapeHtml(tag + shown)}</button>`;
-          });
-          fillDigestBar(pullbackBar, {
-            show: true,
-            symbol: String(top.symbol || ""),
-            text:
-              pullbacks.length === 1
-                ? `${tierLabel} ${name}`
-                : `${tierLabel} · 未读 ${pullbacks.length}`,
-            subHtml: bits.join('<span class="nail-digest-sep">·</span>'),
-            go: "去看 →",
-          });
-        } else {
-          fillDigestBar(pullbackBar, { show: false });
-        }
-
         const noticeBar = document.getElementById("nailDigestNotice");
         if (noticeUnread > 0) {
-          const readAt = Number(nailGreenNoticesReadAt) || 0;
-          let fresh = 0;
-          generals.forEach((item) => {
-            const at = Number(item.at) || 0;
-            if (at <= readAt) return;
-            const first =
-              Number(item.firstSeenAt) > 0 ? Number(item.firstSeenAt) : at;
-            if (at - first <= 5 * 60 * 1000) fresh += 1;
-          });
           fillDigestBar(noticeBar, {
             show: true,
-            text: fresh
-              ? `新通知 ${noticeUnread} · 首次进通知 ${fresh}`
-              : `新通知 ${noticeUnread}`,
+            text: `新通知 ${noticeUnread}`,
             go: "查看 →",
           });
         } else {
@@ -39743,7 +39367,6 @@
 
         syncDigestMobileLightsUi({
           overlook: overs.length > 0,
-          pullback: pullbacks.length > 0,
           notice: noticeUnread > 0,
         });
       }
@@ -40001,9 +39624,8 @@
               const bar = dismiss.closest(".nail-digest");
               const mode = String((bar && bar.dataset.digestMode) || "");
               if (mode === "overlook") markOverlookSeen();
-              else if (mode === "pullback") markPullbackSeen();
               else if (mode === "notice") {
-                void markNailNoticesRead();
+                markPriceAlertsRead();
                 syncNailDigest();
               }
               return;

@@ -1,4 +1,4 @@
-# 自动盯 · 天平企微
+# 自动盯 · 通知
 
 定时事件函数：默认每 5 分钟读取 GitHub 盯一下、记住、持仓，拉币安现价。  
 观察池 `watch-data`：只读 **GitHub 热库**（含紧凑名次 `r[]`，读入展开为 ranks）。
@@ -27,51 +27,15 @@
 **置顶钉子除外**（`pinned` / `pinnedAt`）。不写入 `dismissedNails`，以便回前 30 时再自动盯可重新钉入。
 
 - `STALE_AUTO_PIN_NAILS`：默认 `1`；`0` 关闭
-- `STALE_NAIL_LIMIT`：默认 `18`；`STALE_NAIL_CHECK_MAX` 默认 `12`（防与天平/染绿叠超时；`0`=全查）；并发 `STALE_NAIL_CONCURRENCY`（默认 4）
+- `STALE_NAIL_LIMIT`：默认 `18`；`STALE_NAIL_CHECK_MAX` 默认 `12`（防与染绿叠超时；`0`=全查）；并发 `STALE_NAIL_CONCURRENCY`（默认 4）
 - 剩余时间不足 25s 时本轮跳过清退
 ## 检测健康度（网页入口）
 
-每轮定时在天平 / 荧光绿跑完后写入 `watch-notify-health.json`（与业务状态分离，避免 `notify-state` 条件保存漏心跳）。  
+每轮定时在荧光绿跑完后写入 `watch-notify-health.json`（与业务状态分离，避免 `notify-state` 条件保存漏心跳）。  
 网页通知页标题旁「健康」可读：上次跑到何时、本轮应查/已查、是否全量扫完、游标（`CHECK_MAX>0` 时）、命中/推送、错误。  
 超过约 15 分钟未更新视为偏慢，2 小时告警，**12 小时（半天）标红**——用来发现云函数停摆。
 
 - 路径：`NOTIFY_HEALTH_PATH`（默认 `watch-notify-health.json`）
-
-## 天平 / 直拉（企微文字 + K 线）
-
-对自动盯（`auto-rising` / `auto-cloud` / `auto-rewarm`）每轮检查（默认**全查**冷却到期的）：
-
-1. **天平**：盯后曾 `low < pinPrice`（影线算跌破），现价 **>** 跌破 K 最低收盘，且现价 **>=** 盯价（含等于；盯价与当前窗方向无关）  
-2. **直拉**：盯后实体从未跌破 pin（`min(open,close)`；下影不算），现价 **>** 盯价  
-
-形态命中后：
-1. **网页** `watch-balance-notices.json`：落盘（近 24h，同币只留最新）——**不要求**当前 4h 窗上涨；按企微批次 `batchAt` 分组展示  
-2. **企微**：仅窗上涨时发一条摘要：`======20.27======` + 换行 + `N个`（不再逐币发图）；详情看网页  
-
-冷却拆开（默认各 30 分钟）：网页用 `lastNoticeAt`，企微用 `lastSentAt`。未窗上涨时不写企微冷却。币被新批次带走后，旧批次若空则网页不再显示该时段。
-
-- 去重状态：`watch-balance-alert.json`
-- 网页列表：`watch-balance-notices.json`（`BALANCE_NOTICES_PATH`）
-- `BALANCE_ALERT`：默认 `1`；`0` 关闭
-- `BALANCE_ALERT_COOLDOWN_MS`：默认 `1800000`（30 分钟）
-- Webhook：`WECOM_WEBHOOK_PINS` → 否则 `WECOM_WEBHOOK_POSITIONS` / `WECOM_WEBHOOK_URL`
-- `BALANCE_ALERT_SEND_MAX`：默认 `0`=窗上涨命中全部计入本批摘要；设为正数可限制单批个数
-- 若设置了限推：优先从未发过企微的，再按冷却更久 / 首次进通知更早
-- 企微每批仅 1 条文本摘要（时间戳 + 数量）
-- 企微推送失败**不写**企微冷却与 `batchAt`，下轮再发
-- `BALANCE_ALERT_CHECK_MAX`：默认 `0`=**企微冷却到期全查**；设为正数则单轮限量并用 `checkCursor` 轮询
-- 并发 `BALANCE_ALERT_CONCURRENCY`（默认 8）；全查时建议函数超时 ≥ 120s
-
-## 回踩观察 / 回踩放量（仅网页，不发企微）
-
-仅扫描**自动盯池** 4h K（含成交量）：启动大实体 → 回踩 → 缩量观察 → 放量收阳确认。
-
-- `kinds`：`回踩观察`（预警）/ `回踩放量`（执行确认），写入同一 `watch-balance-notices.json`（与天平/直拉并集；同币 kinds 合并）
-- 网页筛选芯片：**回踩**（观察 + 放量）；独立摘要条；点摘要进通知分栏「回踩置顶」区（置顶/刷新/移出；移出后本命中不再进摘要，直到再次命中）
-- 回踩置顶快照 + 移出水位：`watch-ui-read-state.json` 的 `pullbackFocusRows` / `pullbackFocusAt` / `pullbackFocusDismissed`（与俯瞰 `overlookFocus*` 同模式，电脑/手机一致）
-- 状态：`watch-pullback-volume.json`；同币同 tier 默认冷却 4h
-- `PULLBACK_VOLUME`：默认 `1`；`0` 关闭
-- `PULLBACK_VOLUME_CHECK_MAX`：默认 `24`；并发 `PULLBACK_VOLUME_CONCURRENCY`（默认 6）
 
 ## 排序动态（notes-rank 快照）
 
@@ -128,7 +92,7 @@
 
 ## 部署
 
-1. **整包上传**本目录全部 `.js`（至少 `index.js` + `notify.js` + `auto-pin.js` + `github-wecom.js` + `kline-chart.js` + `mom-notes-shared.js` + `notes-rank-snap.js` + `nail-green-alert.js` + `balance-alert.js` + `overlook-pin.js` + `pullback-volume.js` + `prune-stale-auto-pin-nails.js` + `nail-daily-reset.js` + `flat-observe.js` + `holdings.js` + `runtime-env.js` + `binance-spot.js` + `sell-tasks.js` + `buy-tasks.js` + `entry-stop.js` + `trade-pnl.js` + `trade-action-log.js`）。只更新 `index.js` 会出现 `main is not a function`。漏传 `overlook-pin.js` / `pullback-volume.js` 时定时任务仍能跑，但俯瞰/回踩会静默跳过；漏传 `flat-observe.js` 时平简观察区静默跳过；漏传 `mom-notes-shared.js` 时记一笔/排行会降级（见 `notify.js` 软加载）。
+1. **整包上传**本目录全部 `.js`（至少 `index.js` + `notify.js` + `auto-pin.js` + `github-wecom.js` + `kline-chart.js` + `mom-notes-shared.js` + `notes-rank-snap.js` + `nail-green-alert.js` + `overlook-pin.js` + `prune-stale-auto-pin-nails.js` + `nail-daily-reset.js` + `flat-observe.js` + `holdings.js` + `runtime-env.js` + `binance-spot.js` + `sell-tasks.js` + `buy-tasks.js` + `entry-stop.js` + `trade-pnl.js` + `trade-action-log.js`）。只更新 `index.js` 会出现 `main is not a function`。漏传 `overlook-pin.js` 时俯瞰会静默跳过；漏传 `flat-observe.js` 时平简观察区静默跳过；漏传 `mom-notes-shared.js` 时记一笔/排行会降级（见 `notify.js` 软加载）。
 2. Handler：`index.handler`，Node.js 18+
 3. **超时建议 ≥ 60～120 秒**
 4. 定时触发器（主任务）：`0 */5 * * * *`（约每 5 分钟：盯价 / 俯瞰 / 买卖任务全量等）
@@ -138,11 +102,10 @@
 | 变量 | 必填 | 说明 |
 |------|------|------|
 | `GITHUB_TOKEN` | 是 | 读写 GitHub JSON |
-| `WECOM_WEBHOOK_PINS` | 天平推送建议 | 天平企微 webhook（可回落到 POSITIONS/URL） |
+| `WECOM_WEBHOOK_PINS` | 否 | 企微 webhook（可回落到 POSITIONS/URL） |
 | `AUTO_PIN_PUSHPLUS` | 否 | 默认 `0` |
 | `AUTO_PIN_WECOM` | 否 | 默认 `0` |
 | `PUSHPLUS_TOKEN` | 否* | 仅当 `AUTO_PIN_PUSHPLUS=1` |
-| `BALANCE_ALERT` | 否 | 默认 `1` |
 | `PRICE_ALERTS_PUSH` | 否 | 默认 `false`：价格提醒**仅页面提醒**（只写 `hitAt` 给网页，不推企微/微信）。设为 `true` 才恢复企微/PushPlus 连推 |
 | `NOTES_RANK_SNAP_ENABLED` | 否 | 默认 `0`（记一笔排序快照关闭） |
 | `MOM_NOTES_AUTO_WRITE` | 否 | 默认 `0`；`1` 时自动盯写 mom-notes |

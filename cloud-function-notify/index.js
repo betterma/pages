@@ -88,7 +88,7 @@ exports.handler = async (event, context) => {
       notify && typeof notify === 'object' ? Object.keys(notify) : [];
     const message =
       `notify.main is not a function (got ${typeof (notify && notify.main)}). ` +
-      `请整包上传 cloud-function-notify（含 notify.js / balance-alert.js）。exports=[${keys.join(',')}]`;
+      `请整包上传 cloud-function-notify（含 notify.js）。exports=[${keys.join(',')}]`;
     console.error(message);
     return { ok: false, errorType: 'TypeError', errorMessage: message };
   }
