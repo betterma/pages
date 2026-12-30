@@ -9,13 +9,75 @@
       "editable": true,
       "note": "生卒年 / 年代不用你填：我按事实核查表的结论写进稿子和画面提示词里。",
       "fields": [
-        { "key": "人物", "label": "人物", "type": "text", "hint": "改这个等于重开一条片子，全流程重跑" },
-        { "key": "叙事结构", "label": "叙事结构", "type": "select", "options": ["T1 命运回溯", "T2 单点爆发", "T3 反差并列", "T4 追问式", "T5 器物线", "T6 时间线"], "hint": "只重写稿，不动图" },
-        { "key": "钩子类型", "label": "开头钩子", "type": "select", "options": ["K1 名签式", "K2 数字反差", "K3 身份反差", "K4 时间地点", "K5 对话", "K6 悬念提问", "K7 否定式", "K8 遗物式", "K9 最后一句话"], "hint": "只重写前 3 秒，稿子和字幕要同步改" },
-        { "key": "字数", "label": "正文字数", "type": "number", "min": 800, "max": 2000, "hint": "字数一变，配音时长变，24 镜时间轴全部重排" },
-        { "key": "写稿模型", "label": "写稿模型", "type": "select", "options": ["doubao", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"], "hint": "只影响谁写稿，不重跑其他步骤" },
-        { "key": "允许自动降级", "label": "首选模型不可用时自动降级", "type": "switch", "hint": "关掉=我会停下来问你；打开=自动换下一个" },
-        { "key": "事实核查", "label": "生成事实核查表", "type": "switch", "hint": "关掉能省 5 分钟，但被举报一次权重掉很久" }
+        {
+          "key": "人物",
+          "label": "人物",
+          "type": "text",
+          "hint": "改这个等于重开一条片子，全流程重跑"
+        },
+        {
+          "key": "叙事结构",
+          "label": "叙事结构",
+          "type": "select",
+          "options": [
+            "T1 命运回溯",
+            "T2 单点爆发",
+            "T3 反差并列",
+            "T4 追问式",
+            "T5 器物线",
+            "T6 时间线"
+          ],
+          "hint": "只重写稿，不动图"
+        },
+        {
+          "key": "钩子类型",
+          "label": "开头钩子",
+          "type": "select",
+          "options": [
+            "K1 名签式",
+            "K2 数字反差",
+            "K3 身份反差",
+            "K4 时间地点",
+            "K5 对话",
+            "K6 悬念提问",
+            "K7 否定式",
+            "K8 遗物式",
+            "K9 最后一句话"
+          ],
+          "hint": "只重写前 3 秒，稿子和字幕要同步改"
+        },
+        {
+          "key": "字数",
+          "label": "正文字数",
+          "type": "number",
+          "min": 800,
+          "max": 2000,
+          "hint": "字数一变，配音时长变，24 镜时间轴全部重排"
+        },
+        {
+          "key": "写稿模型",
+          "label": "写稿模型",
+          "type": "select",
+          "options": [
+            "doubao",
+            "gemini-3.8-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-3-flash-preview"
+          ],
+          "hint": "只影响谁写稿，不重跑其他步骤"
+        },
+        {
+          "key": "允许自动降级",
+          "label": "首选模型不可用时自动降级",
+          "type": "switch",
+          "hint": "关掉=我会停下来问你；打开=自动换下一个"
+        },
+        {
+          "key": "事实核查",
+          "label": "生成事实核查表",
+          "type": "switch",
+          "hint": "关掉能省 5 分钟，但被举报一次权重掉很久"
+        }
       ]
     },
     {
@@ -24,9 +86,28 @@
       "sub": "出声 · 你填",
       "editable": true,
       "fields": [
-        { "key": "音色ID", "label": "音色 ID", "type": "text", "hint": "换音色 = 重配音 + 重对齐 + 重出草稿，几毛钱" },
-        { "key": "音色说明", "label": "音色备注", "type": "text", "hint": "只是给你自己看的备忘" },
-        { "key": "语音资源", "label": "语音资源", "type": "select", "options": ["seed-tts-2.0", "seed-icl-2.0"], "hint": "2.0 支持列表里的音色；3.0 当前脚本不支持" }
+        {
+          "key": "音色ID",
+          "label": "音色 ID",
+          "type": "text",
+          "hint": "换音色 = 重配音 + 重对齐 + 重出草稿，几毛钱"
+        },
+        {
+          "key": "音色说明",
+          "label": "音色备注",
+          "type": "text",
+          "hint": "只是给你自己看的备忘"
+        },
+        {
+          "key": "语音资源",
+          "label": "语音资源",
+          "type": "select",
+          "options": [
+            "seed-tts-2.0",
+            "seed-icl-2.0"
+          ],
+          "hint": "2.0 支持列表里的音色；3.0 当前脚本不支持"
+        }
       ]
     },
     {
@@ -36,10 +117,44 @@
       "editable": true,
       "note": "人物母版不用你填：三种画风各自一张母版，我在配图第一步按你选的画风生成并回填。",
       "fields": [
-        { "key": "画风", "label": "画风", "type": "select", "options": ["黑白纪实 MN01", "厚涂历史漫画 HC01", "写实彩色 RC01"], "hint": "最贵的一项：改画风 24 张全部重出" },
-        { "key": "生图通道", "label": "生图通道", "type": "select", "options": ["内置通道", "codex", "即梦", "Midjourney", "自备 API"], "hint": "换通道要重出图；内置通道不花钱但要我在线" },
-        { "key": "镜头数", "label": "镜头数", "type": "number", "min": 8, "max": 40, "hint": "改完要重排时间轴并重出草稿" },
-        { "key": "人物母版", "label": "人物母版图", "type": "readonly", "hint": "一个画风一张母版（MN01 / HC01 / RC01 各一张）；换画风我会重新出母版，一致性靠它，不用你管" }
+        {
+          "key": "画风",
+          "label": "画风",
+          "type": "select",
+          "options": [
+            "黑白纪实 MN01",
+            "厚涂历史漫画 HC01",
+            "写实彩色 RC01"
+          ],
+          "hint": "最贵的一项：改画风 24 张全部重出"
+        },
+        {
+          "key": "生图通道",
+          "label": "生图通道",
+          "type": "select",
+          "options": [
+            "内置通道",
+            "codex",
+            "即梦",
+            "Midjourney",
+            "自备 API"
+          ],
+          "hint": "换通道要重出图；内置通道不花钱但要我在线"
+        },
+        {
+          "key": "镜头数",
+          "label": "镜头数",
+          "type": "number",
+          "min": 8,
+          "max": 40,
+          "hint": "改完要重排时间轴并重出草稿"
+        },
+        {
+          "key": "人物母版",
+          "label": "人物母版图",
+          "type": "readonly",
+          "hint": "一个画风一张母版（MN01 / HC01 / RC01 各一张）；换画风我会重新出母版，一致性靠它，不用你管"
+        }
       ]
     },
     {
@@ -49,12 +164,48 @@
       "editable": false,
       "note": "整组由我在出草稿时填入，高亮词表也由我按稿子自动挑。要改就跟我说一句，别在页上改。",
       "fields": [
-        { "key": "字幕字号", "label": "字幕字号", "type": "number", "min": 4, "max": 12, "step": 0.5, "hint": "只重出草稿，1 分钟" },
-        { "key": "字幕位置Y", "label": "字幕位置 Y", "type": "number", "min": -1, "max": 1, "step": 0.05, "hint": "只重出草稿；负数往下，-0.55 是定稿值" },
-        { "key": "高亮颜色", "label": "关键词高亮色", "type": "color", "hint": "只重出草稿；暖黄 #FFC75C 已定稿" },
-        { "key": "高亮词", "label": "高亮词表", "type": "list", "hint": "只重出草稿；由我从稿子里自动挑人名/地名/关键数字，不用你填" },
-        { "key": "逗号断行", "label": "逗号处换行并去掉逗号", "type": "switch", "hint": "只重出草稿" },
-        { "key": "句号断行", "label": "句号处换行并去掉句号", "type": "switch", "hint": "只重出草稿" }
+        {
+          "key": "字幕字号",
+          "label": "字幕字号",
+          "type": "number",
+          "min": 4,
+          "max": 12,
+          "step": 0.5,
+          "hint": "只重出草稿，1 分钟"
+        },
+        {
+          "key": "字幕位置Y",
+          "label": "字幕位置 Y",
+          "type": "number",
+          "min": -1,
+          "max": 1,
+          "step": 0.05,
+          "hint": "只重出草稿；负数往下，-0.55 是定稿值"
+        },
+        {
+          "key": "高亮颜色",
+          "label": "关键词高亮色",
+          "type": "color",
+          "hint": "只重出草稿；暖黄 #FFC75C 已定稿"
+        },
+        {
+          "key": "高亮词",
+          "label": "高亮词表",
+          "type": "list",
+          "hint": "只重出草稿；由我从稿子里自动挑人名/地名/关键数字，不用你填"
+        },
+        {
+          "key": "逗号断行",
+          "label": "逗号处换行并去掉逗号",
+          "type": "switch",
+          "hint": "只重出草稿"
+        },
+        {
+          "key": "句号断行",
+          "label": "句号处换行并去掉句号",
+          "type": "switch",
+          "hint": "只重出草稿"
+        }
       ]
     },
     {
@@ -64,25 +215,89 @@
       "editable": false,
       "note": "整组由我在封面环节填入：先挑有脸的那张分镜，再按反差写两行大字，出图后回填这里给你看。",
       "fields": [
-        { "key": "素材镜头", "label": "用哪张分镜", "type": "text", "hint": "换素材只要 10 秒" },
-        { "key": "文案第一行", "label": "第一行（暖黄）", "type": "text", "hint": "换字 10 秒" },
-        { "key": "文案第二行", "label": "第二行（白）", "type": "text", "hint": "换字 10 秒" },
-        { "key": "大字位置", "label": "大字位置", "type": "select", "options": ["top", "bottom", "center"], "hint": "有脸的镜头用 top，压住脸就废" },
-        { "key": "大字字号", "label": "字号（画面宽占比）", "type": "number", "min": 0.06, "max": 0.2, "step": 0.005, "hint": "超宽会自动缩，不会劈词" }
+        {
+          "key": "素材镜头",
+          "label": "用哪张分镜",
+          "type": "text",
+          "hint": "换素材只要 10 秒"
+        },
+        {
+          "key": "文案第一行",
+          "label": "第一行（暖黄）",
+          "type": "text",
+          "hint": "换字 10 秒"
+        },
+        {
+          "key": "文案第二行",
+          "label": "第二行（白）",
+          "type": "text",
+          "hint": "换字 10 秒"
+        },
+        {
+          "key": "大字位置",
+          "label": "大字位置",
+          "type": "select",
+          "options": [
+            "top",
+            "bottom",
+            "center"
+          ],
+          "hint": "有脸的镜头用 top，压住脸就废"
+        },
+        {
+          "key": "大字字号",
+          "label": "字号（画面宽占比）",
+          "type": "number",
+          "min": 0.06,
+          "max": 0.2,
+          "step": 0.005,
+          "hint": "超宽会自动缩，不会劈词"
+        }
       ]
     },
     {
       "key": "publish",
       "title": "发布",
-      "sub": "视频号 · 我填",
+      "sub": "视频号 · 你发",
       "editable": false,
-      "note": "整组由我在成片后按稿子填：标题、简介、话题、AI 声明。你发布前扫一眼就行。",
+      "note": "发布不算流水线步骤：封面完成即流程结束。这一组是我给你备好的标题/简介/话题，发布由你自己点；改这里不影响任何已产出文件。",
       "fields": [
-        { "key": "标题", "label": "标题", "type": "text", "hint": "不重跑任何步骤，发布时用" },
-        { "key": "简介", "label": "简介", "type": "textarea", "hint": "同上" },
-        { "key": "话题", "label": "话题", "type": "list", "hint": "同上；不带 # 号，页面自动加" },
-        { "key": "AI声明", "label": "勾选内容由 AI 生成", "type": "switch", "hint": "平台要求，建议常开" },
-        { "key": "带货", "label": "带货", "type": "select", "options": ["暂不挂", "结尾挂书", "中段借物", "全程铺垫"], "hint": "第一条建议暂不挂，先测数据" }
+        {
+          "key": "标题",
+          "label": "标题",
+          "type": "text",
+          "hint": "不重跑任何步骤，发布时用"
+        },
+        {
+          "key": "简介",
+          "label": "简介",
+          "type": "textarea",
+          "hint": "同上"
+        },
+        {
+          "key": "话题",
+          "label": "话题",
+          "type": "list",
+          "hint": "同上；不带 # 号，页面自动加"
+        },
+        {
+          "key": "AI声明",
+          "label": "勾选内容由 AI 生成",
+          "type": "switch",
+          "hint": "平台要求，建议常开"
+        },
+        {
+          "key": "带货",
+          "label": "带货",
+          "type": "select",
+          "options": [
+            "暂不挂",
+            "结尾挂书",
+            "中段借物",
+            "全程铺垫"
+          ],
+          "hint": "第一条建议暂不挂，先测数据"
+        }
       ]
     }
   ],
@@ -90,11 +305,26 @@
     "title": "锁死项（页面不给改）",
     "note": "这些改了流水线会坏，需要改直接跟我说。",
     "items": [
-      { "label": "代理", "value": "http://127.0.0.1:7897" },
-      { "label": "Python", "value": "%LOCALAPPDATA%\\story-studio\\venv\\Scripts\\python.exe" },
-      { "label": "ffmpeg / Coli / 草稿根目录", "value": "runtime.json" },
-      { "label": "豆包语音 Key、Gemini Key", "value": "DPAPI 加密文件，不入库" },
-      { "label": "成片视频", "value": "不进 git（447MB/条），只在本地 export 目录" }
+      {
+        "label": "代理",
+        "value": "http://127.0.0.1:7897"
+      },
+      {
+        "label": "Python",
+        "value": "%LOCALAPPDATA%\\story-studio\\venv\\Scripts\\python.exe"
+      },
+      {
+        "label": "ffmpeg / Coli / 草稿根目录",
+        "value": "runtime.json"
+      },
+      {
+        "label": "豆包语音 Key、Gemini Key",
+        "value": "DPAPI 加密文件，不入库"
+      },
+      {
+        "label": "成片视频",
+        "value": "不进 git（447MB/条），只在本地 export 目录"
+      }
     ]
   }
 }
