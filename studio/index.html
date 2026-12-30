@@ -97,6 +97,16 @@
   .path{font-family:"IBM Plex Mono",monospace;font-size:.7rem;color:#9fb3c8;background:#0a121e;
     border:1px solid var(--line);border-radius:7px;padding:.4rem .55rem;word-break:break-all;margin-bottom:.55rem}
   .acts{display:flex;flex-wrap:wrap;gap:.45rem}
+  /* 发布文案区：标题 / 描述 / 话题 */
+  .pub{margin:.15rem 0 .6rem;padding:.55rem .65rem;border:1px solid var(--line);border-radius:8px;
+    background:rgba(8,15,26,.6)}
+  .pub .ptitle{font-size:.82rem;line-height:1.5;color:var(--ink);font-weight:600;margin-bottom:.28rem}
+  .pub .pdesc{font-size:.74rem;line-height:1.62;color:#a9bccf;white-space:pre-wrap}
+  .pub .label{font-family:"IBM Plex Mono",monospace;font-size:.62rem;color:var(--accent);
+    letter-spacing:.1em;margin-right:.35rem}
+  .tags{display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.45rem}
+  .tagpill{font-family:"IBM Plex Mono",monospace;font-size:.62rem;color:#9fb3c8;
+    border:1px solid var(--line);border-radius:999px;padding:.08rem .45rem}
   .msg{font-size:.76rem;margin-top:.7rem;min-height:1.1rem}
   .msg.ok{color:var(--ok)} .msg.bad{color:var(--bad)} .msg.warn{color:var(--warn)}
   .footer{margin-top:2.4rem;display:flex;flex-wrap:wrap;gap:.6rem;justify-content:space-between;
@@ -335,6 +345,7 @@ function renderLocked() {
 }
 
 /* ---------- 项目卡 ---------- */
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function renderProjects(list) {
   const wrap = $('projects');
   if (!list.length) { wrap.innerHTML = '<div class="mono" style="color:var(--muted);font-size:.78rem">还没有项目</div>'; return; }
@@ -347,9 +358,12 @@ function renderProjects(list) {
     const cover = p.artifacts && p.artifacts['封面'] ? `<img src="../${p.artifacts['封面']}" alt="封面" loading="lazy"/>`
                   : `<div class="mono" style="width:112px;height:149px;display:grid;place-items:center;border:1px dashed var(--line);border-radius:8px;font-size:.66rem;color:var(--muted)">NO COVER</div>`;
     const A = p.artifacts || {};
+    const P = p.publish || {};
     const vidURL = A['成片直链'] || '';
     const coverDL = A['封面全尺寸'] || A['封面直链'] || '';
     const coverHref = /^https?:/i.test(coverDL) ? coverDL : (coverDL ? '../' + coverDL : '#');
+    const tags = (P.话题 || []).map(t => `<span class="tagpill">#${esc(t)}</span>`).join('');
+    const pubText = [P.标题 || '', (P.简介 || ''), (P.话题 || []).map(t => '#' + t).join(' ')].filter(Boolean).join('\n\n');
     card.innerHTML = `
       ${cover}
       <div>
@@ -357,10 +371,16 @@ function renderProjects(list) {
         <div class="work">${p.作品 || ''}</div>
         <div class="steps">${steps.map(([k, v]) => `<span class="step ${v === 'done' ? 'done' : (v === 'cur' ? 'cur' : '')}">${k}</span>`).join('')}
           <span class="step mono">${done}/${steps.length}</span></div>
+        ${(P.标题 || P.简介) ? `<div class="pub">
+          ${P.标题 ? `<div class="ptitle"><span class="label">标题</span>${esc(P.标题)}</div>` : ''}
+          ${P.简介 ? `<div class="pdesc"><span class="label">描述</span>${esc(P.简介)}</div>` : ''}
+          ${tags ? `<div class="tags">${tags}</div>` : ''}
+        </div>` : ''}
         <div class="path">${p.folder || '（路径待回填）'}</div>
         <div class="acts">
           <a href="${vidURL || '#'}" ${vidURL ? 'target="_blank" rel="noopener"' : 'style="pointer-events:none;opacity:.45"'}><button title="下载成片，手机端可直接存进相册">${vidURL ? '⬇ 成片下载' : '成片待挂'}</button></a>
           <a href="${coverHref}" ${coverDL ? 'download target="_blank" rel="noopener"' : 'style="pointer-events:none;opacity:.45"'}><button class="ghost" title="下载封面图">⬇ 封面下载</button></a>
+          ${pubText ? `<button class="ghost" data-copy="${esc(pubText)}" title="复制标题、描述和话题">复制文案</button>` : ''}
           <button class="ghost" data-copy="${p.folder||''}">复制路径</button>
           <a href="studio://open/${encodeURIComponent(p.folder||'')}"><button class="ghost">打开目录 ↗</button></a>
           ${A['封面'] ? `<a href="../${A['封面']}" target="_blank"><button class="ghost">看封面</button></a>` : ''}
