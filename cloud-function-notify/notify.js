@@ -158,19 +158,6 @@ try {
   );
 }
 
-let runFocusZone = async () => ({
-  skipped: true,
-  reason: 'module-missing',
-});
-try {
-  runFocusZone = require('./focus-zone').runFocusZone;
-} catch (error) {
-  console.warn(
-    'focus-zone module missing — 请整包上传 cloud-function-notify',
-    error && error.message ? error.message : error,
-  );
-}
-
 let runHoldingsSync = async () => ({
   skipped: true,
   reason: 'module-missing',
@@ -288,7 +275,7 @@ const CONFIG = {
   NOTIFY_DEBOUNCE_MS: Number(process.env.NOTIFY_DEBOUNCE_MS || 90 * 1000),
   // Parallel symbol fetches for 5m/15m momentum (each symbol = 2 kline calls).
   MOMENTUM_CONCURRENCY: Number(process.env.MOMENTUM_CONCURRENCY || 5),
-  // 盯价回溯窗口：超 3 天的陈旧盯价不进热度信号/重点区，与前端口径一致。
+  // 盯价回溯窗口：超 3 天的陈旧盯价不进热度信号，与前端口径一致。
   PIN_LOOKBACK_MS: Math.max(
     0,
     Number(process.env.PIN_LOOKBACK_MS || 3 * 24 * 3600 * 1000),
@@ -2145,27 +2132,6 @@ async function main(event, context) {
     console.warn('flat-observe failed', message);
   }
 
-  // 重点观察区（A 潜力 ∪ B 自动盯）：新进逐币图文推 PINS 群；非粘性 diff。
-  let focusZone = { skipped: true, reason: 'not-run', newcomers: [] };
-  try {
-    focusZone = await runFocusZone({
-      now,
-      pins,
-      loadJson,
-      saveJson,
-      bstockSet,
-      webhook: CONFIG.WECOM_WEBHOOK_PINS || CONFIG.WECOM_WEBHOOK_POSITIONS,
-    });
-    if (Array.isArray(focusZone.newcomers) && focusZone.newcomers.length) {
-      sent.push(`focus:+${focusZone.newcomers.length}`);
-    }
-    console.log('focus-zone', JSON.stringify(focusZone));
-  } catch (error) {
-    const message = error && error.message ? error.message : String(error);
-    sendErrors.push(`focus-zone:${message}`);
-    console.warn('focus-zone failed', message);
-  }
-
   // 先买卖成交记账（FIFO / addBuyLot），再 holdings 同步清卖光成本。
   // 若先 sync 清掉 entryLots，同轮或跨轮卖出成交会无法写入已实现盈亏。
   let sellTasks = { skipped: true, reason: 'not-run' };
@@ -2334,7 +2300,6 @@ async function main(event, context) {
       balanceAlert,
       overlookDetect,
       staleNailPrune: staleNailPruneSummary,
-      focusZone,
       sendErrors,
     }),
   );
@@ -2359,7 +2324,6 @@ async function main(event, context) {
     pullbackVolume,
     overlookDetect,
     staleNailPrune: staleNailPruneSummary,
-    focusZone,
     sendErrors,
   };
 }
