@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Studio · 视频流水线控制台</title>
+<style>
+  :root {
+    --bg0:#070b12; --bg1:#0c1422; --ink:#e8eef7; --muted:#8b9bb0;
+    --line:rgba(120,180,255,.14); --card:rgba(14,22,36,.72);
+    --accent:#3de0c5; --warn:#f0a35e; --bad:#ff6b6b; --ok:#7ee787;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    min-height:100vh;font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);
+    background:radial-gradient(ellipse 90% 55% at 15% -5%,rgba(61,224,197,.14),transparent 55%),
+               linear-gradient(180deg,var(--bg0),var(--bg1));
+    padding:2rem 1.1rem 4rem;
+  }
+  .shell{max-width:1180px;margin:0 auto}
+  .top{display:flex;flex-wrap:wrap;gap:.7rem;align-items:baseline;justify-content:space-between;margin-bottom:1.2rem}
+  h1{font-size:1.7rem;letter-spacing:-.03em}
+  h1 sup{font-family:"IBM Plex Mono",monospace;font-size:.62rem;color:var(--accent);margin-left:.4rem;vertical-align:super}
+  .nav a{font-family:"IBM Plex Mono",monospace;font-size:.78rem;color:var(--muted);text-decoration:none;
+    border:1px solid var(--line);padding:.4rem .7rem;border-radius:8px;margin-left:.4rem}
+  .nav a:hover{color:var(--accent);border-color:var(--accent)}
+  .lede{color:var(--muted);font-size:.92rem;line-height:1.65;margin-bottom:1.4rem}
+  .mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+  .bar{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;padding:.8rem 1rem;border:1px solid var(--line);
+    background:var(--card);border-radius:12px;margin-bottom:1.6rem}
+  .bar input{flex:1;min-width:220px;background:#0a121e;border:1px solid var(--line);color:var(--ink);
+    padding:.5rem .7rem;border-radius:8px;font-family:"IBM Plex Mono",monospace;font-size:.78rem}
+  button{cursor:pointer;font-family:"IBM Plex Mono",monospace;font-size:.78rem;color:#04120f;background:var(--accent);
+    border:none;padding:.5rem .9rem;border-radius:8px;font-weight:600}
+  button.ghost{background:transparent;color:var(--muted);border:1px solid var(--line);font-weight:400}
+  button.ghost:hover{color:var(--accent);border-color:var(--accent)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  h2{font-size:1.02rem;margin:1.8rem 0 .8rem;display:flex;align-items:center;gap:.6rem}
+  h2 .sub{font-family:"IBM Plex Mono",monospace;font-size:.68rem;color:var(--accent);letter-spacing:.14em}
+  h2 .line{flex:1;height:1px;background:var(--line)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:.9rem}
+  .group{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:1rem 1.1rem}
+  .group h3{font-size:.92rem;margin-bottom:.15rem}
+  .group .gsub{font-family:"IBM Plex Mono",monospace;font-size:.66rem;color:var(--muted);margin-bottom:.9rem}
+  .field{margin-bottom:.85rem}
+  .field label{display:block;font-size:.78rem;color:#c8d6e6;margin-bottom:.3rem}
+  .field .hint{display:block;font-size:.68rem;color:var(--muted);margin-top:.28rem;line-height:1.5}
+  .field input[type=text],.field input[type=number],.field select,.field textarea{
+    width:100%;background:#0a121e;border:1px solid var(--line);color:var(--ink);padding:.45rem .6rem;
+    border-radius:8px;font-size:.82rem;font-family:inherit}
+  .field textarea{min-height:64px;resize:vertical;font-family:"IBM Plex Mono",monospace;font-size:.76rem}
+  .field input:focus,.field select:focus,.field textarea:focus{outline:none;border-color:var(--accent)}
+  .sw{display:flex;align-items:center;gap:.5rem;font-size:.8rem}
+  .sw input{width:16px;height:16px;accent-color:var(--accent)}
+  .locked{border:1px dashed rgba(240,163,94,.35);background:rgba(240,163,94,.05);border-radius:14px;padding:1rem 1.1rem;margin-top:1rem}
+  .locked h3{font-size:.88rem;color:var(--warn);margin-bottom:.6rem}
+  .locked li{list-style:none;font-size:.76rem;color:var(--muted);padding:.28rem 0;border-bottom:1px solid rgba(255,255,255,.04)}
+  .locked li b{color:#dfe8f3;font-weight:500}
+  .proj{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:1rem;margin-bottom:.9rem;
+    display:grid;grid-template-columns:112px 1fr;gap:1rem}
+  .proj img{width:112px;height:149px;object-fit:cover;border-radius:8px;border:1px solid var(--line);background:#0a121e}
+  .proj .name{font-size:1rem;margin-bottom:.2rem}
+  .proj .work{font-size:.78rem;color:var(--muted);margin-bottom:.6rem}
+  .steps{display:flex;flex-wrap:wrap;gap:.32rem;margin-bottom:.7rem}
+  .step{font-family:"IBM Plex Mono",monospace;font-size:.64rem;padding:.16rem .45rem;border-radius:5px;
+    border:1px solid var(--line);color:var(--muted)}
+  .step.done{color:#04120f;background:var(--ok);border-color:var(--ok);font-weight:600}
+  .step.cur{color:var(--warn);border-color:var(--warn)}
+  .path{font-family:"IBM Plex Mono",monospace;font-size:.7rem;color:#9fb3c8;background:#0a121e;
+    border:1px solid var(--line);border-radius:7px;padding:.4rem .55rem;word-break:break-all;margin-bottom:.55rem}
+  .acts{display:flex;flex-wrap:wrap;gap:.45rem}
+  .msg{font-size:.76rem;margin-top:.7rem;min-height:1.1rem}
+  .msg.ok{color:var(--ok)} .msg.bad{color:var(--bad)} .msg.warn{color:var(--warn)}
+  .footer{margin-top:2.4rem;display:flex;flex-wrap:wrap;gap:.6rem;justify-content:space-between;
+    font-family:"IBM Plex Mono",monospace;font-size:.68rem;color:var(--muted)}
+  @media(max-width:640px){.proj{grid-template-columns:1fr}.proj img{width:100%;height:auto;max-height:220px}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="top">
+    <div>
+      <h1>Studio<sup>PG-03</sup></h1>
+      <div class="mono" style="font-size:.72rem;color:var(--muted);margin-top:.3rem">VIDEO PIPELINE · 写稿 → 配音 → 配图 → 剪辑 → 封面 → 发布</div>
+    </div>
+    <div class="nav">
+      <a href="../index.html">← 交易台</a>
+      <a href="./runs/index.json" target="_blank">RUNS.JSON</a>
+      <a href="./config.json" target="_blank">CONFIG.JSON</a>
+    </div>
+  </div>
+
+  <p class="lede">改完点<b>保存配置</b>，然后回对话里说一句「<b>配置好了，请开始</b>」。我读的是仓库里的 <span class="mono">studio/config.json</span>，不轮询、不抢写。
+    每个新项目会在本地建一个独立文件夹，路径会回填到下面的项目卡里。</p>
+
+  <div class="bar">
+    <input id="pat" type="password" placeholder="GitHub PAT（只勾 betterma/pages · Contents 读写，存在本机浏览器）" />
+    <button class="ghost" id="savePat">记住</button>
+    <button class="ghost" id="forgetPat">清除</button>
+    <span class="mono" style="font-size:.7rem;color:var(--muted)" id="revInfo">—</span>
+  </div>
+
+  <h2><span class="sub">PROJECTS</span><span>项目</span><span class="line"></span></h2>
+  <div id="projects"></div>
+
+  <h2><span class="sub">CONFIG</span><span>流水线配置</span><span class="line"></span>
+    <button id="save" style="margin-left:.4rem">保存配置</button>
+    <button class="ghost" id="copy">复制 JSON</button>
+  </h2>
+  <div class="grid" id="form"></div>
+  <div class="locked" id="locked"></div>
+  <div class="msg mono" id="msg"></div>
+
+  <div class="footer">
+    <span>PG-03 / STUDIO · 2026</span>
+    <span>配置只有你写、状态只有我写；视频不进 git</span>
+  </div>
+</div>
+
+<script>
+const REPO = { owner: 'betterma', name: 'pages', branch: 'main', path: 'studio/config.json' };
+const $ = (id) => document.getElementById(id);
+const msg = (t, cls='') => { const el = $('msg'); el.textContent = t; el.className = 'mono msg ' + cls; };
+
+let SCHEMA = null, CONFIG = null;
+
+/* ---------- PAT ---------- */
+const PAT_KEY = 'studio_pat';
+$('pat').value = localStorage.getItem(PAT_KEY) || '';
+$('savePat').onclick = () => {
+  const v = $('pat').value.trim();
+  if (!v) return msg('PAT 是空的', 'bad');
+  localStorage.setItem(PAT_KEY, v); msg('PAT 已存在本机浏览器（不写进仓库）', 'ok');
+};
+$('forgetPat').onclick = () => { localStorage.removeItem(PAT_KEY); $('pat').value=''; msg('已清除'); };
+
+/* ---------- 读 ---------- */
+async function getJSON(url) {
+  const r = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' });
+  if (!r.ok) throw new Error(url + ' → HTTP ' + r.status);
+  return r.json();
+}
+
+async function boot() {
+  try {
+    [SCHEMA, CONFIG] = await Promise.all([getJSON('./schema.json'), getJSON('./config.json')]);
+  } catch (e) { return msg('读取配置失败：' + e.message, 'bad'); }
+  $('revInfo').textContent = `rev ${CONFIG.rev} · ${CONFIG.updated_at} · ${CONFIG.updated_by||''}`;
+  renderForm();
+  renderLocked();
+  try {
+    const runs = await getJSON('./runs/index.json');
+    renderProjects(runs.projects || []);
+  } catch (e) { $('projects').innerHTML = '<div class="mono" style="color:var(--muted);font-size:.78rem">还没有 runs/index.json</div>'; }
+}
+
+/* ---------- 渲染表单 ---------- */
+function renderForm() {
+  const wrap = $('form');
+  wrap.innerHTML = '';
+  SCHEMA.groups.forEach(g => {
+    const box = document.createElement('div');
+    box.className = 'group';
+    box.innerHTML = `<h3>${g.title}</h3><div class="gsub">${g.sub||''}</div>`;
+    g.fields.forEach(f => box.appendChild(fieldEl(g.key, f)));
+    wrap.appendChild(box);
+  });
+}
+
+function fieldEl(group, f) {
+  const val = (CONFIG[group] || {})[f.key];
+  const d = document.createElement('div');
+  d.className = 'field';
+  const hint = `<span class="hint">${f.hint || ''}</span>`;
+  let input = '';
+
+  if (f.type === 'switch') {
+    input = `<label class="sw"><input type="checkbox" data-g="${group}" data-k="${f.key}" ${val ? 'checked' : ''}/> ${val ? '开' : '关'}</label>`;
+    d.innerHTML = `<label>${f.label}</label>${input}${hint}`;
+    const cb = d.querySelector('input');
+    cb.onchange = () => {
+      CONFIG[group][f.key] = cb.checked;
+      cb.parentElement.lastChild.textContent = ' ' + (cb.checked ? '开' : '关');
+    };
+    return d;
+  }
+  if (f.type === 'select') {
+    input = `<select data-g="${group}" data-k="${f.key}">${f.options.map(o =>
+      `<option ${o === val ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
+  } else if (f.type === 'number') {
+    input = `<input type="number" data-g="${group}" data-k="${f.key}" value="${val ?? ''}" step="${f.step||1}" ${f.min!=null?`min="${f.min}"`:''} ${f.max!=null?`max="${f.max}"`:''}/>`;
+  } else if (f.type === 'textarea') {
+    input = `<textarea data-g="${group}" data-k="${f.key}">${val ?? ''}</textarea>`;
+  } else if (f.type === 'list') {
+    input = `<textarea data-g="${group}" data-k="${f.key}" data-list="1">${(val || []).join('\n')}</textarea>`;
+  } else if (f.type === 'color') {
+    input = `<input type="text" data-g="${group}" data-k="${f.key}" value="${val ?? ''}" placeholder="#FFC75C"/>`;
+  } else {
+    input = `<input type="text" data-g="${group}" data-k="${f.key}" value="${val ?? ''}"/>`;
+  }
+  d.innerHTML = `<label>${f.label}</label>${input}${hint}`;
+
+  const el = d.querySelector('input,select,textarea');
+  el.onchange = () => {
+    let v = el.value;
+    if (f.type === 'number') v = (v === '' ? null : Number(v));
+    else if (f.type === 'list') v = v.split('\n').map(s => s.trim()).filter(Boolean);
+    CONFIG[group][f.key] = v;
+  };
+  return d;
+}
+
+function renderLocked() {
+  const L = SCHEMA.locked;
+  $('locked').innerHTML = `<h3>⚠ ${L.title}</h3><div class="mono" style="font-size:.7rem;color:var(--muted);margin-bottom:.5rem">${L.note}</div>
+    <ul>${L.items.map(i => `<li><b>${i.label}</b> · ${i.value}</li>`).join('')}</ul>`;
+}
+
+/* ---------- 项目卡 ---------- */
+function renderProjects(list) {
+  const wrap = $('projects');
+  if (!list.length) { wrap.innerHTML = '<div class="mono" style="color:var(--muted);font-size:.78rem">还没有项目</div>'; return; }
+  wrap.innerHTML = '';
+  list.forEach(p => {
+    const steps = Object.entries(p.steps || {});
+    const done = steps.filter(([, v]) => v === 'done').length;
+    const card = document.createElement('div');
+    card.className = 'proj';
+    const cover = p.artifacts && p.artifacts['封面'] ? `<img src="../${p.artifacts['封面']}" alt="封面" loading="lazy"/>`
+                  : `<div class="mono" style="width:112px;height:149px;display:grid;place-items:center;border:1px dashed var(--line);border-radius:8px;font-size:.66rem;color:var(--muted)">NO COVER</div>`;
+    card.innerHTML = `
+      ${cover}
+      <div>
+        <div class="name">${p.人物 || p.id} <span class="mono" style="font-size:.66rem;color:var(--muted)">${p.created||''}</span></div>
+        <div class="work">${p.作品 || ''}</div>
+        <div class="steps">${steps.map(([k, v]) => `<span class="step ${v === 'done' ? 'done' : (v === 'cur' ? 'cur' : '')}">${k}</span>`).join('')}
+          <span class="step mono">${done}/${steps.length}</span></div>
+        <div class="path">${p.folder || '（路径待回填）'}</div>
+        <div class="acts">
+          <button class="ghost" data-copy="${p.folder||''}">复制路径</button>
+          <a href="studio://open/${encodeURIComponent(p.folder||'')}"><button class="ghost">打开目录 ↗</button></a>
+          ${p.artifacts && p.artifacts['封面'] ? `<a href="../${p.artifacts['封面']}" target="_blank"><button class="ghost">看封面</button></a>` : ''}
+        </div>
+        ${p.note ? `<div class="mono" style="font-size:.68rem;color:var(--muted);margin-top:.5rem;line-height:1.5">${p.note}</div>` : ''}
+      </div>`;
+    wrap.appendChild(card);
+  });
+  wrap.querySelectorAll('[data-copy]').forEach(b => {
+    b.onclick = async () => {
+      const t = b.getAttribute('data-copy');
+      if (!t) return;
+      try { await navigator.clipboard.writeText(t); b.textContent = '已复制'; setTimeout(() => b.textContent = '复制路径', 1200); }
+      catch { prompt('复制下面这行：', t); }
+    };
+  });
+}
+
+/* ---------- 存 ---------- */
+$('copy').onclick = async () => {
+  const s = JSON.stringify(CONFIG, null, 2);
+  try { await navigator.clipboard.writeText(s); msg('已复制完整 JSON', 'ok'); }
+  catch { prompt('复制下面这段：', s); }
+};
+
+$('save').onclick = async () => {
+  const pat = ($('pat').value || localStorage.getItem(PAT_KEY) || '').trim();
+  if (!pat) return msg('先填 PAT 再保存（或者点「复制 JSON」把内容给我，我代你提交）', 'warn');
+  const btn = $('save'); btn.disabled = true; msg('保存中…');
+
+  CONFIG.rev = (CONFIG.rev || 0) + 1;
+  CONFIG.updated_at = new Date().toISOString().replace('T', ' ').slice(0, 19) + '+08:00';
+  CONFIG.updated_by = '页面';
+
+  const api = `https://api.github.com/repos/${REPO.owner}/${REPO.name}/contents/${REPO.path}`;
+  const H = { 'Authorization': `Bearer ${pat}`, 'Accept': 'application/vnd.github+json' };
+
+  try {
+    const cur = await fetch(api + '?ref=' + REPO.branch, { headers: H });
+    if (!cur.ok) throw new Error('读当前文件失败 HTTP ' + cur.status + '（PAT 权限或路径不对）');
+    const info = await cur.json();
+    const body = {
+      message: `studio: config rev ${CONFIG.rev}`,
+      content: btoa(unescape(encodeURIComponent(JSON.stringify(CONFIG, null, 2) + '\n'))),
+      sha: info.sha,
+      branch: REPO.branch
+    };
+    const put = await fetch(api, { method: 'PUT', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!put.ok) { const t = await put.text(); throw new Error('写入失败 HTTP ' + put.status + ' ' + t.slice(0, 160)); }
+    $('revInfo').textContent = `rev ${CONFIG.rev} · ${CONFIG.updated_at} · 页面`;
+    msg('已保存到仓库。回对话说一句「配置好了，请开始」就行。', 'ok');
+  } catch (e) {
+    CONFIG.rev -= 1;
+    msg(e.message, 'bad');
+  } finally { btn.disabled = false; }
+};
+
+boot();
+</script>
+</body>
+</html>
