@@ -37139,42 +37139,6 @@
         return { ok: true, firstSeenAt };
       }
 
-      async function markNailNoticesRead() {
-        const now = Date.now();
-        const latest = (nailGreenNotices || []).reduce(
-          (max, item) => Math.max(max, Number(item.at) || 0),
-          0,
-        );
-        const nextReadAt = Math.max(now, latest, Number(nailGreenNoticesReadAt) || 0);
-        if (nextReadAt <= (Number(nailGreenNoticesReadAt) || 0)) {
-          syncNailNoticeEntryUi();
-          return;
-        }
-        nailGreenNoticesReadAt = nextReadAt;
-        syncNailNoticeEntryUi();
-        if (
-          !WatchFavorites ||
-          typeof WatchFavorites.patchBalanceNotices !== "function"
-        ) {
-          return;
-        }
-        try {
-          await WatchFavorites.patchBalanceNotices({
-            repo: CONFIG.GITHUB_REPO,
-            path:
-              WatchFavorites.BALANCE_NOTICES_PATH ||
-              CONFIG.BALANCE_NOTICES_PATH,
-            message: "Mark balance/straight notices read",
-            mutate: (items, meta) => ({
-              items,
-              readAt: Math.max(nextReadAt, Number(meta && meta.readAt) || 0),
-            }),
-          });
-        } catch (error) {
-          console.warn("mark balance notices read failed", error);
-        }
-      }
-
       function setNailNoticeDrawerMode(mode) {
         const drawer = document.getElementById("nailNoticeDrawer");
         if (!drawer) return;
