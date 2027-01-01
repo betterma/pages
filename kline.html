@@ -13836,81 +13836,11 @@
         autoPinAbovePinFilterOn = false;
       }
       // 重点观察区快照（后端 watch-focus-zone.json）：members 按 enteredAt 倒序展示。
-      let focusZoneMembers = {};
-      let focusZoneLoadedAt = 0;
       // 重点区类型筛选：""=全部，"A"=仅潜力，"B"=仅自动盯，"C"=仅续涨；再点一次取消。
-      let focusTypeFilter = "";
       // 重点区分段：24h 内进的归「今日新进」，更早的归「在池老成员」。
       // 老成员不再按时间沉底，改用「进区以来涨幅」排序，让已经走出来的币排在前面。
       const FOCUS_FRESH_MS = 24 * 3600 * 1000;
       let focusOldCollapsed = false;
-      function normalizeFocusMembers(raw) {
-        const out = {};
-        const src =
-          raw && raw.members && typeof raw.members === "object"
-            ? raw.members
-            : {};
-        Object.keys(src).forEach((key) => {
-          const symbol = String(key || "")
-            .trim()
-            .toUpperCase()
-            .replace(/\s+/g, "");
-          if (!symbol || symbol === "USDT") return;
-          if (!symbol.endsWith("USDT")) return;
-          const row = src[key];
-          if (!row || typeof row !== "object") return;
-          const sources = Array.isArray(row.sources)
-            ? row.sources.filter((s) => s === "A" || s === "B" || s === "C")
-            : row.source === "A" || row.source === "B" || row.source === "C"
-              ? [row.source]
-              : [];
-          out[symbol] = {
-            sources,
-            enteredAt: Number(row.enteredAt) || 0,
-            lastSeenAt: Number(row.lastSeenAt) || 0,
-            price: Number(row.price) || null,
-            change24h: Number.isFinite(Number(row.change24h))
-              ? Number(row.change24h)
-              : null,
-            enterPrice: Number.isFinite(Number(row.enterPrice))
-              ? Number(row.enterPrice)
-              : null,
-            pinPrice: Number.isFinite(Number(row.pinPrice))
-              ? Number(row.pinPrice)
-              : null,
-            windowUp: !!row.windowUp,
-            cPattern:
-              row.cPattern && typeof row.cPattern === "object" ? row.cPattern : null,
-          };
-        });
-        return out;
-      }
-      async function loadFocusZoneShared(force) {
-        if (
-          typeof WatchFavorites === "undefined" ||
-          !WatchFavorites.fetchJsonFile
-        ) {
-          return;
-        }
-        const now = Date.now();
-        if (!force && focusZoneLoadedAt > 0 && now - focusZoneLoadedAt < 60 * 1000) {
-          return;
-        }
-        try {
-          const file = await WatchFavorites.fetchJsonFile({
-            repo: CONFIG.GITHUB_REPO,
-            path: CONFIG.FOCUS_ZONE_PATH,
-          });
-          focusZoneMembers = normalizeFocusMembers(file && file.data);
-          focusZoneLoadedAt = now;
-          if (typeof renderNailFocusList === "function") renderNailFocusList();
-          if (typeof paintNailAutoPinCharts === "function") {
-            void paintNailAutoPinCharts();
-          }
-        } catch (error) {
-          console.warn("load focus zone failed", error);
-        }
-      }
       const NAIL_PINNED_ONLY_KEY = "kline-nail-pinned-only-v1";
       let nailPinnedOnlyOn = true;
       try {
@@ -18500,21 +18430,6 @@
       }
 
       /** 重点 B 池是否收录：固定按「窗上涨 + 高于盯价」双开判定，不读任何开关；持仓币放行。 */
-      function focusBPinVisible(symbol) {
-        if (!nailBstockVisible(symbol)) return false;
-        const key = String(symbol || "")
-          .trim()
-          .toUpperCase();
-        if (!key || key === "USDT") return false;
-        if (!heldKey(key)) {
-          const pin = pinItemBySymbol(key);
-          const base = pin && Number(pin.pinPrice);
-          if (!Number.isFinite(base) || base <= 0) return false;
-        }
-        if (!strictRisingOk(key)) return false;
-        if (!strictAbovePinOk(key)) return false;
-        return true;
-      }
 
       /** 自动盯列表是否收录该币。 */
       function autoPinSymbolVisible(symbol) {
@@ -18793,24 +18708,6 @@
             ageH: Math.round(((now - x.at) / 3600000) * 10) / 10,
           }));
 
-        const focus = focusMemberRows().map(({ symbol, row }) => {
-          const cap = latestCapture.get(symbol);
-          return {
-            symbol,
-            sources: Array.isArray(row.sources) ? row.sources : [],
-            ...info(symbol),
-            bstockOk: nailBstockVisible(symbol),
-            rising: strictRisingOk(symbol),
-            abovePin: strictAbovePinOk(symbol),
-            visibleB: focusBPinVisible(symbol),
-            inAuto: locOf(symbol),
-            lastCaptureAt: cap ? cap.at : null,
-            lastCaptureKind: cap ? cap.kind : null,
-            lastCaptureAgeH: cap
-              ? Math.round(((now - cap.at) / 3600000) * 10) / 10
-              : null,
-          };
-        });
 
         return {
           at: new Date().toISOString(),
@@ -18831,11 +18728,6 @@
             overlook: fmt(overlookRows.map((r) => ({ symbol: r.symbol, at: r.at }))),
             recent8h: fmt(recent),
             older3d: fmt(older),
-          },
-          focusB: focus,
-          focusBCount: {
-            all: focus.length,
-            visibleB: focus.filter((f) => f.visibleB).length,
           },
         };
       };
@@ -18896,45 +18788,6 @@
        * 重点分栏点币名：切到自动盯分栏，在列表里找回对应卡片并滚到可视区闪一下；
        * 自动盯（含通知分栏俯瞰块）里都找不到时，弹轻提示告知。
        */
-      function jumpFocusToAutoPin(symbol) {
-        const key = String(symbol || "").trim().toUpperCase();
-        if (!key) return;
-        const find = () => {
-          const esc = CSS.escape ? CSS.escape(key) : key;
-          const roots = [
-            document.getElementById("nailAutoPinList"),
-            document.getElementById("nailNoticeList"),
-          ];
-          for (const root of roots) {
-            if (root) {
-              const card = root.querySelector(`[data-autopin-card="${esc}"]`);
-              if (card) return card;
-            }
-          }
-          return null;
-        };
-        // 列表在切分栏后异步渲染，短轮询等卡片出现；超时仍找不到再提示。
-        const locate = (attempt) => {
-          const card = find();
-          if (card) {
-            scrollJumpTargetIntoView(card, { resettle: true });
-            return;
-          }
-          if (attempt >= 15) {
-            showToast(`${key.replace(/USDT$/i, "")} 不在自动盯列表`, {
-              error: true,
-            });
-            return;
-          }
-          window.setTimeout(() => locate(attempt + 1), 100);
-        };
-        const start = () => locate(0);
-        if (nailSegment !== "autopin") {
-          Promise.resolve(setNailSegment("autopin")).then(start).catch(start);
-        } else {
-          start();
-        }
-      }
 
       /** 行情刷新后，就地更新自动盯卡片/行里的盯幅、签幅文字。可只刷单张卡片。 */
       function syncNailAutoPinInfo(rootScope) {
@@ -19099,420 +18952,6 @@
         ].join("");
       }
 
-      function focusMemberRows() {
-        return Object.keys(focusZoneMembers)
-          .map((symbol) => ({ symbol, row: focusZoneMembers[symbol] }))
-          .sort(
-            (a, b) =>
-              (Number(b.row.enteredAt) || 0) - (Number(a.row.enteredAt) || 0),
-          );
-      }
-
-      // 可见性对齐自动盯：B（自动盯来源）走整套过滤（bStock 开关 + 窗上涨 + 高于盯价）；
-      // A（平简潜力池）只跟随 bStock 开关，不吃盯价/窗上涨闸门。
-      // B（自动盯来源）固定按「窗上涨 + 高于盯价」双开判定，不读本机开关。列表与角标计数共用。
-      function focusVisibleRows() {
-        return focusMemberRows().filter(({ symbol, row }) => {
-          const sources = Array.isArray(row.sources) ? row.sources : [];
-          if (focusTypeFilter === "A" && !sources.includes("A")) return false;
-          if (focusTypeFilter === "B" && !sources.includes("B")) return false;
-          if (focusTypeFilter === "C" && !sources.includes("C")) return false;
-          if (!nailBstockVisible(symbol)) return false;
-          const isB = sources.includes("B");
-          if (isB && !focusBPinVisible(symbol)) return false;
-          return true;
-        });
-      }
-
-      // 去掉类型筛选后的可见行，用于子 tab 计数。
-      function focusTypeBaseRows() {
-        return focusMemberRows().filter(({ symbol, row }) => {
-          if (!nailBstockVisible(symbol)) return false;
-          const sources = Array.isArray(row.sources) ? row.sources : [];
-          if (sources.includes("B") && !focusBPinVisible(symbol)) return false;
-          return true;
-        });
-      }
-
-      function bindFocusTypeTabsOnce() {
-        const tabs = document.getElementById("nailFocusTypeTabs");
-        if (!tabs || tabs.dataset.bound) return;
-        tabs.dataset.bound = "1";
-        tabs.addEventListener("click", (event) => {
-          const btn = event.target.closest("[data-focus-type]");
-          if (!btn) return;
-          const type = btn.dataset.focusType;
-          focusTypeFilter = focusTypeFilter === type ? "" : type;
-          renderNailFocusList();
-          // 筛选重建了画布 DOM，补画 K 线，避免新画布停在转圈。
-          if (typeof paintNailAutoPinCharts === "function") {
-            void paintNailAutoPinCharts();
-          }
-        });
-      }
-
-      function syncFocusTypeTabs() {
-        bindFocusTypeTabsOnce();
-        const tabs = document.getElementById("nailFocusTypeTabs");
-        if (!tabs) return;
-        const base = focusTypeBaseRows();
-        const countOf = (want) =>
-          base.filter(({ row }) =>
-            Array.isArray(row.sources) && row.sources.includes(want)
-          ).length;
-        const countA = countOf("A");
-        const countB = countOf("B");
-        const countC = countOf("C");
-        Array.prototype.forEach.call(
-          tabs.querySelectorAll("[data-focus-type]"),
-          (btn) => {
-            const type = btn.dataset.focusType;
-            btn.classList.toggle("is-active", focusTypeFilter === type);
-            if (type === "D") {
-              btn.textContent = "D 形态";
-              return;
-            }
-            const label = type === "A" ? "A 潜力" : type === "B" ? "B 自动盯" : "C 续涨";
-            const count = type === "A" ? countA : type === "B" ? countB : countC;
-            btn.innerHTML = `${label}<span class="nail-focus-subtab-count">${count}</span>`;
-          }
-        );
-      }
-
-      function focusBadgesHtml(sources) {
-        const bits = [];
-        if (Array.isArray(sources) && sources.includes("A")) {
-          bits.push('<span class="nail-focus-tag is-a">A 潜力</span>');
-        }
-        if (Array.isArray(sources) && sources.includes("B")) {
-          bits.push('<span class="nail-focus-tag is-b">B 自动盯</span>');
-        }
-        if (Array.isArray(sources) && sources.includes("C")) {
-          bits.push('<span class="nail-focus-tag is-c">C 续涨</span>');
-        }
-        return bits.join("");
-      }
-
-      // 进区时间：今天只显时分，昨天带「昨」，更早带月-日，避免老成员看着像今天进的。
-      function focusTimeText(enteredAt) {
-        const at = Number(enteredAt) || 0;
-        if (!(at > 0)) return "";
-        try {
-          const d = new Date(at);
-          const now = new Date();
-          const hm = d.toLocaleTimeString("zh-CN", {
-            hour: "2-digit",
-            minute: "2-digit",
-            hour12: false,
-          });
-          const sameDay =
-            d.getFullYear() === now.getFullYear() &&
-            d.getMonth() === now.getMonth() &&
-            d.getDate() === now.getDate();
-          if (sameDay) return hm;
-          const yest = new Date(
-            now.getFullYear(),
-            now.getMonth(),
-            now.getDate() - 1
-          );
-          if (
-            d.getFullYear() === yest.getFullYear() &&
-            d.getMonth() === yest.getMonth() &&
-            d.getDate() === yest.getDate()
-          ) {
-            return `昨 ${hm}`;
-          }
-          const md = `${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-            d.getDate()
-          ).padStart(2, "0")}`;
-          return `${md} ${hm}`;
-        } catch (_) {
-          return "";
-        }
-      }
-
-      // 在池时长：<1 小时显分钟，<24 小时显 h(±m)，更久显 d + h。
-      function focusDurationText(enteredAt) {
-        const at = Number(enteredAt) || 0;
-        if (!(at > 0)) return "";
-        const ms = Date.now() - at;
-        if (!(ms > 0)) return "";
-        const mins = Math.floor(ms / 60000);
-        if (mins < 60) return `${Math.max(1, mins)}m`;
-        const hours = Math.floor(mins / 60);
-        if (hours < 24) {
-          const restMin = mins % 60;
-          return restMin >= 10 ? `${hours}h${restMin}m` : `${hours}h`;
-        }
-        const days = Math.floor(hours / 24);
-        const restHour = hours % 24;
-        return restHour > 0 ? `${days}d${restHour}h` : `${days}d`;
-      }
-
-      // 进区以来涨幅：现价 / 进区价 − 1。A/B 行统一口径，无进区价时返回 null。
-      function focusEnterGain(row, symbol) {
-        const enter = Number(row && row.enterPrice);
-        if (!(Number.isFinite(enter) && enter > 0)) return null;
-        const ticker = marketMap[symbol] || {};
-        const spot = Number(ticker.price);
-        const price =
-          Number.isFinite(spot) && spot > 0
-            ? spot
-            : Number(row && row.price);
-        if (!(Number.isFinite(price) && price > 0)) return null;
-        return price / enter - 1;
-      }
-
-      // 进区涨幅配色：≥10% 强势，>0 正常，<0 走弱（整行同时降透明度），≈0 平。
-      function focusGainClass(gain) {
-        if (!Number.isFinite(gain)) return "is-flat";
-        if (gain >= 0.1) return "is-strong";
-        if (gain > 0.0005) return "is-up";
-        if (gain < -0.0005) return "is-down";
-        return "is-flat";
-      }
-
-      function renderNailFocusList() {
-        const listEl = document.getElementById("nailFocusList");
-        if (!listEl) return;
-        syncFocusTypeTabs();
-        if (focusTypeFilter === "D") {
-          renderInitPatternPanel();
-          return;
-        }
-        const rows = focusVisibleRows();
-        if (!rows.length) {
-          const emptyText =
-            focusTypeFilter === "A"
-              ? "当前筛选下暂无 A 潜力币种"
-              : focusTypeFilter === "B"
-              ? "当前筛选下暂无 B 自动盯币种"
-              : focusTypeFilter === "C"
-              ? "当前筛选下暂无 C 续涨币种"
-              : "重点观察区暂无币种";
-          listEl.innerHTML = `<div class="nail-notice-empty">${emptyText}</div>`;
-          syncNailSegBadges();
-          return;
-        }
-        const parts = [
-          '<table class="nail-notice-table nail-focus-table"><thead><tr><th>币</th><th>K线</th><th>24h</th><th class="nail-focus-ops-th">放大</th></tr></thead>',
-        ];
-        // 分两段：今日新进（按进区时间倒序）+ 在池老成员（按进区以来涨幅降序）。
-        // 老成员以前按 enteredAt 沉底，越久越看不见；改成按涨幅排，走出来的币会顶上来。
-        const focusNowMs = Date.now();
-        const freshRows = [];
-        const oldRows = [];
-        rows.forEach((item) => {
-          const at = Number(item.row && item.row.enteredAt) || 0;
-          if (at >= focusNowMs - FOCUS_FRESH_MS) freshRows.push(item);
-          else oldRows.push(item);
-        });
-        const focusGainOf = (item) => {
-          const g = focusEnterGain(item.row, item.symbol);
-          return Number.isFinite(g) ? g : -Infinity;
-        };
-        oldRows.sort((a, b) => focusGainOf(b) - focusGainOf(a));
-        const focusSegments = [];
-        if (freshRows.length) {
-          focusSegments.push({
-            kind: "fresh",
-            title: "今日新进",
-            rows: freshRows,
-          });
-        }
-        if (oldRows.length) {
-          focusSegments.push({
-            kind: "old",
-            title: "在池老成员",
-            rows: oldRows,
-          });
-        }
-        focusSegments.forEach((seg) => {
-          const isOld = seg.kind === "old";
-          const countHtml = `<span class="nail-focus-group-count">${seg.rows.length}</span>`;
-          if (isOld && focusOldCollapsed) {
-            parts.push(
-              `<tbody class="nail-focus-group"><tr><td colspan="4" class="nail-focus-group-head is-old"><button type="button" class="nail-focus-group-toggle" data-focus-old-toggle="1"><span class="nail-focus-group-caret">▸</span>${seg.title}${countHtml}<span class="nail-focus-group-hint">按进区涨幅</span></button></td></tr></tbody>`
-            );
-            return;
-          }
-          const headInner = isOld
-            ? `<button type="button" class="nail-focus-group-toggle" data-focus-old-toggle="1"><span class="nail-focus-group-caret">▾</span>${seg.title}${countHtml}<span class="nail-focus-group-hint">按进区涨幅</span></button>`
-            : `<span class="nail-focus-group-title">${seg.title}</span>${countHtml}`;
-          parts.push(
-            `<tbody class="nail-focus-group"><tr><td colspan="4" class="nail-focus-group-head ${
-              isOld ? "is-old" : "is-fresh"
-            }">${headInner}</td></tr></tbody>`
-          );
-          seg.rows.forEach(({ symbol, row }) => {
-          const label = symbol.replace(/USDT$/i, "");
-          const ticker = marketMap[symbol] || {};
-          const changeRaw = Number(ticker.change24h);
-          const change = Number.isFinite(changeRaw)
-            ? changeRaw
-            : row.change24h;
-          const chCls =
-            Number.isFinite(change) && change !== 0
-              ? change > 0
-                ? "is-up"
-                : "is-down"
-              : "";
-          const badge = focusBadgesHtml(row.sources);
-          const gainRows = autoPinGainRowsHtml(symbol);
-          let cDetailHtml = "";
-          if (
-            Array.isArray(row.sources) &&
-            row.sources.includes("C") &&
-            row.cPattern
-          ) {
-            const pb = Number(row.cPattern.pullbackPct);
-            const rb = Number(row.cPattern.reboundPct);
-            const cParts = [];
-            if (Number.isFinite(pb)) cParts.push(`回踩 ${(pb * 100).toFixed(2)}%`);
-            if (Number.isFinite(rb)) cParts.push(`反弹 ${formatPercent(rb)}`);
-            if (cParts.length) {
-              cDetailHtml = `<span class="nail-focus-c-detail">${escapeHtml(cParts.join(" · "))}</span>`;
-            }
-          }
-          const timeText = focusTimeText(row.enteredAt);
-          const durText = focusDurationText(row.enteredAt);
-          const enterPriceRaw = Number(row.enterPrice);
-          const enterPriceText =
-            Number.isFinite(enterPriceRaw) && enterPriceRaw > 0
-              ? formatPinPrice(enterPriceRaw)
-              : "";
-          // 进区以来涨幅：老成员最该看的数字，A/B 行统一显示。
-          const enterGain = focusEnterGain(row, symbol);
-          const enterGainHtml = Number.isFinite(enterGain)
-            ? `<span class="nail-focus-gain-tag ${focusGainClass(
-                enterGain
-              )}">${escapeHtml(formatPercent(enterGain * 100))}</span>`
-            : "";
-          const focusMetaHtml =
-            timeText || enterPriceText || durText
-              ? `<span class="nail-focus-meta">` +
-                `<span class="nail-focus-meta-line">` +
-                (timeText
-                  ? `<span class="nail-focus-time">${escapeHtml(timeText)}</span>`
-                  : "") +
-                (durText
-                  ? `<span class="nail-focus-dur">在池 ${escapeHtml(durText)}</span>`
-                  : "") +
-                `</span>` +
-                (enterPriceText || enterGainHtml
-                  ? `<span class="nail-focus-meta-line">` +
-                    (enterPriceText
-                      ? `<span class="nail-focus-enter-price">进 ${escapeHtml(enterPriceText)}</span>`
-                      : "") +
-                    enterGainHtml +
-                    `</span>`
-                  : "") +
-                `</span>`
-              : "";
-          // A 潜力行：复刻置顶潜力区的签幅淡背景水印。签幅取平简池 entry 同一计算链：
-          // 现价/基准价 −1 → 末采样点 → 入池基准签幅；再回退便签基准 / 进区价 vs 现价。
-          // 无有效签幅则不渲染水印；B 自动盯行不加背景。
-          const isA = Array.isArray(row.sources) && row.sources.includes("A");
-          const focusEntry =
-            (flatObserveState &&
-              flatObserveState.entries &&
-              flatObserveState.entries[symbol]) ||
-            null;
-          let focusGain = flatObserveLiveGain(focusEntry, symbol);
-          if (!Number.isFinite(focusGain)) {
-            const focusSamples =
-              focusEntry && Array.isArray(focusEntry.samples)
-                ? focusEntry.samples
-                : [];
-            const focusLast = focusSamples.length
-              ? focusSamples[focusSamples.length - 1]
-              : null;
-            const lastGain = Number(focusLast && focusLast.gain);
-            focusGain = Number.isFinite(lastGain)
-              ? lastGain
-              : Number(focusEntry && focusEntry.enterGain);
-          }
-          if (!Number.isFinite(focusGain)) {
-            const notePct = nailNoteGainDisplayPercent(symbol);
-            focusGain = Number.isFinite(notePct) ? notePct / 100 : null;
-          }
-          if (!Number.isFinite(focusGain)) {
-            const spot = Number(ticker.price);
-            if (
-              Number.isFinite(spot) &&
-              spot > 0 &&
-              Number.isFinite(enterPriceRaw) &&
-              enterPriceRaw > 0
-            ) {
-              focusGain = spot / enterPriceRaw - 1;
-            }
-          }
-          const focusGainWm =
-            isA && Number.isFinite(focusGain)
-              ? `<span class="nail-flat-gain-watermark nail-focus-gain-wm" data-focus-gain-wm="${escapeHtml(symbol)}" aria-hidden="true">${escapeHtml(formatFlatObserveGainWholePct(focusGain))}</span>`
-              : "";
-          const segClass = seg.kind === "old" ? "is-focus-old" : "is-focus-fresh";
-          const weakClass =
-            Number.isFinite(enterGain) && enterGain < -0.0005
-              ? " is-focus-weak"
-              : "";
-          parts.push(
-            `<tbody class="nail-notice-tbody">`,
-            `<tr class="nail-notice-card nail-notice-row ${segClass}${weakClass}" data-autopin-card="${escapeHtml(symbol)}" data-focus-card="${escapeHtml(symbol)}">`,
-            `<td class="nail-notice-row-name">`,
-            `<button type="button" class="nail-notice-name nail-focus-name" data-focus-jump="${escapeHtml(symbol)}" data-focus-sources="${escapeHtml((Array.isArray(row.sources) ? row.sources : []).join(","))}">${escapeHtml(label)}</button>`,
-            focusMetaHtml,
-            focusGainWm,
-            `</td>`,
-            `<td class="nail-notice-row-kline-cell">`,
-            `<canvas class="nail-auto-pin-kline is-loading" data-kline="${escapeHtml(symbol)}" data-autopin-chart="${escapeHtml(symbol)}" data-price-label="1"></canvas>`,
-            `</td>`,
-            `<td class="nail-notice-row-chg ${chCls}">${escapeHtml(Number.isFinite(change) ? formatPercent(change) : "--")}</td>`,
-            `<td class="nail-auto-pin-ops"><button type="button" class="nail-zoom" data-kline-zoom="${escapeHtml(symbol)}" title="放大 K 线" aria-label="放大 K 线">${KLINE_ZOOM_ICON_SVG}</button></td>`,
-            `</tr>`,
-            `<tr class="nail-auto-pin-sub nail-focus-sub ${segClass}${weakClass}"><td></td><td colspan="3"><div class="nail-info-grid auto-pin-info nail-focus-info"><div class="nail-info-left">${badge}${cDetailHtml}${gainRows}</div></div></td></tr>`,
-            `</tbody>`,
-          );
-          });
-        });
-        parts.push("</table>");
-        listEl.innerHTML = parts.join("");
-        const focusOldToggle = listEl.querySelector("[data-focus-old-toggle]");
-        if (focusOldToggle) {
-          focusOldToggle.addEventListener("click", (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            focusOldCollapsed = !focusOldCollapsed;
-            renderNailFocusList();
-            if (typeof paintNailAutoPinCharts === "function") {
-              void paintNailAutoPinCharts();
-            }
-          });
-        }
-        listEl.querySelectorAll("[data-focus-jump]").forEach((btn) => {
-          const sym = btn.getAttribute("data-focus-jump");
-          const sources = (btn.getAttribute("data-focus-sources") || "")
-            .split(",")
-            .filter(Boolean);
-          btn.addEventListener("click", (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            // 只有 B（自动盯来源）点币名跳自动盯分栏；A/C 保持原跳转行为。
-            if (sources.includes("B")) jumpFocusToAutoPin(sym);
-            else jumpNailNoticeToSymbol(sym);
-          });
-          btn.addEventListener("dblclick", (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            flashFocusName(btn);
-            void (async () => {
-              await refreshNailAutoPinChart(sym);
-              flashFocusNameByKey(sym);
-            })();
-          });
-        });
-        syncNailSegBadges();
-      }
 
       function renderNailAutoPinList() {
         const list = document.getElementById("nailAutoPinList");
@@ -28318,9 +27757,6 @@
           soft("nailLayout", "分栏布局", async () => {
             await loadNailLayoutCloud();
           }),
-          soft("focusZone", "重点观察区", async () => {
-            await loadFocusZoneShared(false);
-          }),
           soft("autopinSnapshot", "自动盯快照", async () => {
             await loadAutopinSnapshotShared();
           }),
@@ -28616,8 +28052,6 @@
         );
         // 常看名单（独立于钉子存亡）
         getAlwaysWatchSymbols().forEach(add);
-        // 重点区成员
-        Object.keys(focusZoneMembers || {}).forEach(add);
         return [...set];
       }
 
@@ -29434,7 +28868,6 @@
                   () => { if (typeof renderNailAutoPinList === "function") renderNailAutoPinList(); },
                   () => { if (typeof renderNailRadarTable === "function") renderNailRadarTable(); },
                   () => { if (typeof renderNailNoticeList === "function") renderNailNoticeList(); },
-                  () => { if (typeof renderNailFocusList === "function") renderNailFocusList(); },
                   () => { if (typeof renderNailDrawer === "function") renderNailDrawer(); },
                 ].forEach((fn) => { try { fn(); } catch (_) { /* 单栏失败不阻断 */ } });
                 // 上面重建了自动盯/通知/重点的画布（innerHTML 换了 DOM），
@@ -39321,12 +38754,6 @@
           safe(() => void setNailAutoPinPopoverOpen(true));
         } else if (seg === "radar") {
           safe(() => void setNailRadarPopoverOpen(true));
-        } else if (seg === "focus") {
-          safe(() => {
-            renderNailFocusList();
-            void paintNailAutoPinCharts();
-            void loadFocusZoneShared(true);
-          });
         } else if (seg === "notice") {
           safe(() => {
             renderNailAutoPinList();
@@ -41039,10 +40466,6 @@
           document.getElementById("nailSegAutoPinBadge"),
           nailAutoPinUnreadCount(),
         );
-        nailSegBadge(
-          document.getElementById("nailSegFocusBadge"),
-          focusVisibleRows().length,
-        );
         syncNailDigest();
       }
 
@@ -41108,12 +40531,6 @@
           renderNailAutoPinList();
           renderNailNoticeList();
           void paintNailAutoPinCharts();
-        } else if (next === "focus") {
-          // 先用已有成员渲染并作画，快照在后台刷新，回来再重渲；避免进栏被一次
-          // GitHub 读取卡在列表/K 线之前。
-          renderNailFocusList();
-          void paintNailAutoPinCharts();
-          void loadFocusZoneShared(true);
         } else if (next === "autopin") {
           await setNailAutoPinPopoverOpen(true);
         } else if (next === "radar") {
@@ -45488,10 +44905,6 @@
           await refreshNailGreenNotices();
           await refreshOverlookState({ force: true });
           await refreshFlatObserveState({ render: nailFlatObserveMode });
-          // 手动刷新顺带重拉重点区快照（成员/进区价/盯幅签幅基准），内部已重渲+补画。
-          if (typeof loadFocusZoneShared === "function") {
-            await loadFocusZoneShared(true);
-          }
           if (nailNoticeMode === "open") renderNailNoticeList();
           showToast("钉子已刷新");
         } catch (error) {
@@ -49533,26 +48946,6 @@
       if (nailRefreshBtn) {
         nailRefreshBtn.addEventListener("click", () => {
           void refreshNailDrawer();
-        });
-      }
-      const nailFocusRefreshBtn = document.getElementById("nailFocusRefreshBtn");
-      if (nailFocusRefreshBtn) {
-        nailFocusRefreshBtn.addEventListener("click", async () => {
-          if (nailFocusRefreshBtn.classList.contains("is-loading")) return;
-          const spin = nailFocusRefreshBtn.querySelector(".nail-hold-refresh-spin");
-          nailFocusRefreshBtn.classList.add("is-loading");
-          nailFocusRefreshBtn.disabled = true;
-          if (spin) spin.hidden = false;
-          try {
-            await loadFocusZoneShared(true);
-            showToast("重点区已刷新");
-          } catch (error) {
-            showToast((error && error.message) || "重点区刷新失败");
-          } finally {
-            nailFocusRefreshBtn.classList.remove("is-loading");
-            nailFocusRefreshBtn.disabled = false;
-            if (spin) spin.hidden = true;
-          }
         });
       }
       const nailHeldToggleBtn = document.getElementById("nailHeldToggleBtn");
