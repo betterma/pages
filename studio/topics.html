@@ -55,6 +55,7 @@
   .badge.motif{color:var(--accent);border-color:#c9e3df;background:#f1f8f7}
   .badge.done{color:#6b675c;border-color:#ddd8cb;background:#f2efe7}
   .badge.proj{font-family:ui-monospace,monospace;color:#5a554a}
+  .badge.type{color:#3f4c8a;border-color:#d5daf0;background:#f2f4fd}
   .card.done{opacity:.68}
   .card.done .hook{color:#6f6a5e}
   .detail{display:none;margin-top:.65rem;padding-top:.65rem;border-top:1px dashed var(--line);
@@ -77,7 +78,7 @@
   <div class="top">
     <div>
       <h1>选题库<span>TOPICS</span></h1>
-      <div class="sub">从隋朝往后，按朝代排的人物故事片备选。点开一条看落点，勾好筛选条件直接复制成排期。</div>
+      <div class="sub">三类选题共用一库：历史人物长片按朝代排，知识短科普与家庭情感短说走 15–20 秒。点开一条看落点，勾好条件直接复制成排期。</div>
     </div>
     <div class="nav">
       <a href="./">← 控制台</a>
@@ -93,6 +94,7 @@
       <button class="act ghost" id="copy">复制当前排期</button>
       <button class="act ghost" id="reset">重置</button>
     </div>
+    <div class="filterrow" id="typefilters"></div>
     <div class="filterrow" id="dynfilters"></div>
     <div class="filterrow" id="motiffilters"></div>
   </div>
@@ -101,12 +103,12 @@
 
   <div class="foot">
     <span>studio/topics.json · rev <span id="rev">—</span> · 更新 <span id="upd">—</span></span>
-    <span>钩子压前两句、第 2 句放关注引导；一条片子一个人，别塞两个主角</span>
+    <span>长片：钩子压前两句、第 2 句放关注引导；短片 15–20 秒：断言开场、关注引导收尾</span>
   </div>
 </div>
 
 <script>
-const state = { dyn: 'all', motif: 'all', status: 'todo', q: '' };
+const state = { type: 'all', dyn: 'all', motif: 'all', status: 'todo', q: '' };
 let DATA = null;
 
 const $ = s => document.querySelector(s);
@@ -118,8 +120,29 @@ fetch('./topics.json', { cache: 'no-cache' })
     $('#list').innerHTML = '<div class="empty">读不到 topics.json（' + e + '）。本地直接双击打开时浏览器会拦 fetch，请通过 https 访问。</div>';
   });
 
+function typeInfo(id) {
+  return (DATA.types || []).find(t => t.id === id) || { id: id, name: id, dur: '', words: '', note: '' };
+}
+
 function allPeople() {
-  return DATA.dynasties.flatMap(d => d.people.map(p => ({ ...p, dynName: d.name, dynId: d.id, span: d.span })));
+  const hist = DATA.dynasties.flatMap(d => d.people.map(p => ({
+    ...p, type: p.type || 'history', dynName: d.name, dynId: d.id, span: d.span, group: 'dyn:' + d.id
+  })));
+  const shorts = (DATA.shorts || []).map(p => ({
+    ...p, type: p.type || 'knowledge', dynName: typeInfo(p.type).name, dynId: 'short-' + p.type, span: '', group: 'type:' + p.type
+  }));
+  return hist.concat(shorts);
+}
+
+// 分组的展示顺序：先按朝代（长片），再按类型（短片）
+function groups() {
+  const gs = DATA.dynasties.map(d => ({
+    key: 'dyn:' + d.id, title: d.name, span: d.span, tag: d.note
+  }));
+  (DATA.types || []).filter(t => t.id !== 'history').forEach(t => {
+    gs.push({ key: 'type:' + t.id, title: t.name, span: t.dur, tag: t.words + ' 字' });
+  });
+  return gs;
 }
 
 function init() {
@@ -134,51 +157,81 @@ function renderStats() {
   const all = allPeople();
   const done = all.filter(p => p.status === 'done').length;
   const star = all.filter(p => p.star && p.status !== 'done').length;
+  const shortTodo = all.filter(p => p.type !== 'history' && p.status !== 'done').length;
   const dyns = DATA.dynasties.filter(d => d.people.some(p => p.status !== 'done')).length;
   $('#stats').innerHTML = [
     ['选题总数', all.length], ['已出片', done], ['待做', all.length - done],
-    ['强钩子待做', star], ['还有料的朝代', dyns]
+    ['强钩子待做', star], ['短片待做', shortTodo], ['还有料的朝代', dyns]
   ].map(([k, v]) => `<div class="chip">${k}<b>${v}</b></div>`).join('');
+}
+
+function countsFor(typeId) {
+  const all = allPeople();
+  if (typeId === 'all') return all.filter(p => p.status !== 'done').length;
+  return all.filter(p => p.type === typeId && p.status !== 'done').length;
 }
 
 function renderFilters() {
   const all = allPeople();
-  const dynCount = id => all.filter(p => p.dynId === id && p.status !== 'done').length;
-  $('#dynfilters').innerHTML = '<span class="rowlab">朝代</span>' +
-    `<button class="pill ${state.dyn === 'all' ? 'on' : ''}" data-dyn="all">全部</button>` +
-    DATA.dynasties.map(d => `<button class="pill ${state.dyn === d.id ? 'on' : ''}" data-dyn="${d.id}">${d.name}<span class="n">${dynCount(d.id)}</span></button>`).join('');
 
-  const motifs = [...new Set(all.map(p => p.motif))];
-  const motifCount = m => all.filter(p => p.motif === m && p.status !== 'done').length;
+  $('#typefilters').innerHTML = '<span class="rowlab">类型</span>' +
+    `<button class="pill ${state.type === 'all' ? 'on' : ''}" data-type="all">全部<span class="n">${countsFor('all')}</span></button>` +
+    (DATA.types || []).map(t =>
+      `<button class="pill ${state.type === t.id ? 'on' : ''}" data-type="${t.id}" title="${t.dur} · ${t.words} 字">${t.name}<span class="n">${countsFor(t.id)}</span></button>`
+    ).join('');
+
+  // 选定了非历史类型时，朝代这一行只保留「全部」，避免出现空组合
+  const dynCount = id => all.filter(p => p.dynId === id && p.status !== 'done' &&
+    (state.type === 'all' || p.type === state.type)).length;
+  if (state.type === 'all' || state.type === 'history') {
+    $('#dynfilters').innerHTML = '<span class="rowlab">朝代</span>' +
+      `<button class="pill ${state.dyn === 'all' ? 'on' : ''}" data-dyn="all">全部</button>` +
+      DATA.dynasties.map(d => `<button class="pill ${state.dyn === d.id ? 'on' : ''}" data-dyn="${d.id}">${d.name}<span class="n">${dynCount(d.id)}</span></button>`).join('');
+  } else {
+    state.dyn = 'all';
+    $('#dynfilters').innerHTML = '<span class="rowlab">朝代</span>' +
+      '<button class="pill on" data-dyn="all">全部</button>' +
+      '<span class="rowlab" style="margin-left:.5rem">短片不按朝代排</span>';
+  }
+
+  const scope = state.type === 'all' ? all : all.filter(p => p.type === state.type);
+  const motifs = [...new Set(scope.map(p => p.motif))];
+  const motifCount = m => scope.filter(p => p.motif === m && p.status !== 'done').length;
+  if (state.motif !== 'all' && !motifs.includes(state.motif)) state.motif = 'all';
   $('#motiffilters').innerHTML = '<span class="rowlab">母题</span>' +
     `<button class="pill ${state.motif === 'all' ? 'on' : ''}" data-motif="all">全部</button>` +
     motifs.map(m => `<button class="pill ${state.motif === m ? 'on' : ''}" data-motif="${m}">${m}<span class="n">${motifCount(m)}</span></button>`).join('') +
     '<span class="rowlab" style="margin-left:.6rem">状态</span>' +
     ['todo', 'done', 'all'].map(s => `<button class="pill ${state.status === s ? 'on' : ''}" data-status="${s}">${s === 'todo' ? '待做' : s === 'done' ? '已出片' : '全部'}</button>`).join('');
 
+  $('#typefilters').querySelectorAll('[data-type]').forEach(b => b.onclick = () => {
+    state.type = b.dataset.type;
+    if (state.type !== 'all' && state.type !== 'history') state.dyn = 'all';
+    renderFilters(); render();
+  });
   $('#dynfilters').querySelectorAll('[data-dyn]').forEach(b => b.onclick = () => { state.dyn = b.dataset.dyn; renderFilters(); render(); });
   $('#motiffilters').querySelectorAll('[data-motif]').forEach(b => b.onclick = () => { state.motif = b.dataset.motif; renderFilters(); render(); });
   $('#motiffilters').querySelectorAll('[data-status]').forEach(b => b.onclick = () => { state.status = b.dataset.status; renderFilters(); render(); });
 }
 
 function match(p) {
+  if (state.type !== 'all' && p.type !== state.type) return false;
   if (state.dyn !== 'all' && p.dynId !== state.dyn) return false;
   if (state.motif !== 'all' && p.motif !== state.motif) return false;
   if (state.status === 'todo' && p.status === 'done') return false;
   if (state.status === 'done' && p.status !== 'done') return false;
   const q = state.q.trim();
   if (!q) return true;
-  return (p.name + p.sub + p.hook + p.point + p.motif + p.dynName).includes(q);
+  return (p.name + p.sub + p.hook + p.point + p.motif + p.dynName + (typeInfo(p.type).name || '')).includes(q);
 }
 
 function render() {
-  const all = allPeople();
-  const hit = all.filter(match);
+  const hit = allPeople().filter(match);
   if (!hit.length) { $('#list').innerHTML = '<div class="empty">这个组合下没有条目，换个条件试试。</div>'; return; }
-  $('#list').innerHTML = DATA.dynasties.map(d => {
-    const rows = hit.filter(p => p.dynId === d.id);
+  $('#list').innerHTML = groups().map(g => {
+    const rows = hit.filter(p => p.group === g.key);
     if (!rows.length) return '';
-    return `<h2>${d.name} · ${d.span}<span class="tag">${d.note}</span><span class="line"></span></h2>` +
+    return `<h2>${g.title}${g.span ? ' · ' + g.span : ''}${g.tag ? `<span class="tag">${g.tag}</span>` : ''}<span class="line"></span></h2>` +
       rows.map(p => card(p)).join('');
   }).join('');
 
@@ -190,7 +243,10 @@ function render() {
 function esc(s) { return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
 
 function card(p) {
+  const t = typeInfo(p.type);
+  const isShort = p.type !== 'history';
   const badges = [
+    isShort ? `<span class="badge type">${t.name} · ${t.dur}</span>` : '',
     p.star ? '<span class="badge star">★ 强钩子</span>' : '',
     `<span class="badge motif">${p.motif}</span>`,
     p.status === 'done' ? '<span class="badge done">已出片</span>' : '',
@@ -203,16 +259,18 @@ function card(p) {
     <div class="detail">
       <div><span class="k">落点</span>${esc(p.point)}</div>
       ${p.note ? `<div class="note">注意：${esc(p.note)}</div>` : ''}
-      <div class="note" style="color:var(--muted)">朝代：${esc(p.dynName)} · ${esc(p.span)}</div>
+      <div class="note" style="color:var(--muted)">${isShort
+        ? `类型：${esc(t.name)} · ${esc(t.dur)} · ${esc(t.words)} 字　${esc(t.note)}`
+        : `朝代：${esc(p.dynName)} · ${esc(p.span)}`}</div>
     </div>
   </div>`;
 }
 
 $('#q').oninput = e => { state.q = e.target.value; render(); };
-$('#reset').onclick = () => { state.dyn = 'all'; state.motif = 'all'; state.status = 'todo'; state.q = ''; $('#q').value = ''; renderFilters(); render(); };
+$('#reset').onclick = () => { state.type = 'all'; state.dyn = 'all'; state.motif = 'all'; state.status = 'todo'; state.q = ''; $('#q').value = ''; renderFilters(); render(); };
 $('#copy').onclick = async () => {
   const lines = allPeople().filter(match).map((p, i) =>
-    `${String(i + 1).padStart(2, '0')} ${p.name}（${p.dynName}）｜${p.hook}${p.star ? ' ★' : ''}`);
+    `${String(i + 1).padStart(2, '0')} ${p.name}（${p.type === 'history' ? p.dynName : typeInfo(p.type).name}）｜${p.hook}${p.star ? ' ★' : ''}`);
   const text = `选题排期（${new Date().toLocaleDateString('zh-CN')}）\n` + lines.join('\n');
   try {
     await navigator.clipboard.writeText(text);
