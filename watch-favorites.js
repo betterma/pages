@@ -2751,7 +2751,7 @@
 
   // —— 钉子分栏布局（显隐 + 顺序），跨设备共享 ——
   const NAIL_LAYOUT_PATH = "watch-nail-layout.json";
-  const NAIL_SEGMENT_IDS = ["pinned", "focus", "autopin", "notice", "radar"];
+  const NAIL_SEGMENT_IDS = ["pinned", "autopin", "notice", "radar"];
 
   function normalizeNailLayout(raw) {
     const d = { order: [], hidden: [], updatedAt: 0 };

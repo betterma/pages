@@ -13924,7 +13924,6 @@
       const NAIL_SEGMENTS = ["pinned", "autopin", "notice", "radar"];
       const NAIL_SEG_LABELS = {
         pinned: "置顶",
-        focus: "重点",
         autopin: "自动盯",
         notice: "通知",
         radar: "雷达",
@@ -40071,13 +40070,16 @@
       function renderNailLayoutSettings() {
         const host = document.getElementById("nailLayoutSettings");
         if (!host) return;
-        const rows = nailLayoutOrder
+        const liveOrder = nailLayoutOrder.filter((id) =>
+          NAIL_SEGMENTS.includes(id),
+        );
+        const rows = liveOrder
           .map((id, idx) => {
             const label = NAIL_SEG_LABELS[id] || id;
             const hidden = nailLayoutHidden.has(id);
             const upDisabled = idx === 0 ? "disabled" : "";
             const downDisabled =
-              idx === nailLayoutOrder.length - 1 ? "disabled" : "";
+              idx === liveOrder.length - 1 ? "disabled" : "";
             return [
               `<div class="nail-layout-row">`,
               `<span class="nail-layout-label">${label}</span>`,
