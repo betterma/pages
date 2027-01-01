@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>选题库 · 人物故事片排期</title>
+<title>选题库 · 全部类别</title>
 <style>
   :root{
     --paper:#f7f5f0; --card:#fffdf9; --ink:#1e1c18; --muted:#7d766a;
@@ -14,21 +14,34 @@
   body{background:var(--paper);color:var(--ink);font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
     line-height:1.6;padding:2.2rem 1.1rem 5rem;-webkit-font-smoothing:antialiased}
   .shell{max-width:1100px;margin:0 auto}
-  .top{display:flex;flex-wrap:wrap;gap:1rem;align-items:flex-end;justify-content:space-between;margin-bottom:1.4rem}
+  .top{display:flex;flex-wrap:wrap;gap:1rem;align-items:flex-end;justify-content:space-between;margin-bottom:1.1rem}
   h1{font-size:1.72rem;letter-spacing:-.02em;font-weight:700}
   h1 span{font-size:.72rem;font-weight:400;color:var(--accent);border:1px solid var(--accent);
     border-radius:999px;padding:.1rem .55rem;margin-left:.55rem;vertical-align:middle;letter-spacing:.04em}
   .sub{color:var(--muted);font-size:.86rem;margin-top:.3rem}
+  .sub b{color:var(--accent);font-weight:600}
   .nav a{font-size:.78rem;color:var(--muted);text-decoration:none;border:1px solid var(--line);
     background:var(--card);padding:.36rem .7rem;border-radius:8px;margin-left:.4rem;white-space:nowrap}
   .nav a:hover{color:var(--accent);border-color:var(--accent)}
-  .stats{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0 1.2rem}
+
+  /* 顶部分类 tab */
+  .tabs{display:flex;gap:.35rem;background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:.4rem;box-shadow:var(--shadow);margin-bottom:.9rem;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .tabs::-webkit-scrollbar{height:0}
+  .tab{flex:1 0 auto;border:none;background:transparent;color:var(--muted);font-family:inherit;
+    font-size:.9rem;font-weight:600;padding:.58rem 1rem;border-radius:10px;cursor:pointer;
+    white-space:nowrap;transition:.15s}
+  .tab:hover{color:var(--accent);background:#f3f8f7}
+  .tab.on{background:var(--accent);color:#fff;box-shadow:0 2px 10px rgba(15,118,110,.22)}
+  .tab .n{font-size:.72rem;font-weight:400;opacity:.7;margin-left:.35rem;font-variant-numeric:tabular-nums}
+
+  .stats{display:flex;flex-wrap:wrap;gap:.5rem;margin:.9rem 0 1rem}
   .chip{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.45rem .8rem;
     font-size:.78rem;color:var(--muted);box-shadow:var(--shadow)}
   .chip b{color:var(--ink);font-size:.95rem;margin-left:.28rem;font-variant-numeric:tabular-nums}
   .bar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;background:var(--card);border:1px solid var(--line);
     border-radius:12px;padding:.7rem .8rem;margin-bottom:1.3rem;box-shadow:var(--shadow)}
-  .bar input[type=search]{flex:1;min-width:180px;border:1px solid var(--line);background:#fff;border-radius:8px;
+  .bar input[type=search]{flex:1;min-width:170px;border:1px solid var(--line);background:#fff;border-radius:8px;
     padding:.44rem .6rem;font-size:.82rem;font-family:inherit;color:var(--ink)}
   .bar input:focus{outline:none;border-color:var(--accent)}
   .pill{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:999px;
@@ -45,6 +58,9 @@
   .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.85rem .95rem;
     margin-bottom:.55rem;box-shadow:var(--shadow);cursor:pointer;transition:.15s}
   .card:hover{border-color:#cfc7b6;transform:translateY(-1px)}
+  .card.withthumb{display:flex;gap:.9rem;align-items:flex-start}
+  .card .thumb{width:118px;height:157px;object-fit:cover;border-radius:9px;border:1px solid var(--line);background:#eee;flex:0 0 auto}
+  .card .body{flex:1;min-width:0}
   .card .head{display:flex;flex-wrap:wrap;gap:.5rem;align-items:baseline}
   .card .nm{font-size:1rem;font-weight:600}
   .card .nm i{font-style:normal;font-size:.74rem;color:var(--muted);font-weight:400;margin-left:.4rem}
@@ -56,21 +72,35 @@
   .badge.done{color:#6b675c;border-color:#ddd8cb;background:#f2efe7}
   .badge.proj{font-family:ui-monospace,monospace;color:#5a554a}
   .badge.type{color:#3f4c8a;border-color:#d5daf0;background:#f2f4fd}
-  .card.done{opacity:.68}
+  .card.done{opacity:.72}
   .card.done .hook{color:#6f6a5e}
   .detail{display:none;margin-top:.65rem;padding-top:.65rem;border-top:1px dashed var(--line);
     font-size:.83rem;color:#4a453b}
   .detail.open{display:block}
   .detail .k{color:var(--muted);font-size:.72rem;letter-spacing:.06em;margin-right:.4rem}
   .detail .note{font-size:.76rem;color:var(--star);margin-top:.35rem}
+  /* 点标题/描述/落点即复制 */
+  .cp{cursor:copy;border-radius:4px;transition:background .12s, box-shadow .12s}
+  .cp:hover{background:#eef6f4;box-shadow:0 0 0 2px #eef6f4}
+  .acts{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.7rem}
+  .acts a{text-decoration:none}
+  button.act{font-family:inherit;font-size:.78rem;background:var(--accent);color:#fff;border:none;
+    border-radius:8px;padding:.4rem .8rem;cursor:pointer}
+  button.act.ghost{background:#fff;color:var(--muted);border:1px solid var(--line)}
+  button.act.ghost:hover{color:var(--accent);border-color:var(--accent)}
   .empty{color:var(--muted);font-size:.85rem;padding:2rem 0;text-align:center}
   .foot{margin-top:2.6rem;display:flex;flex-wrap:wrap;gap:.7rem;justify-content:space-between;
     font-size:.74rem;color:var(--muted);border-top:1px solid var(--line);padding-top:1rem}
-  button.act{font-family:inherit;font-size:.78rem;background:var(--accent);color:#fff;border:none;
-    border-radius:8px;padding:.42rem .8rem;cursor:pointer}
-  button.act.ghost{background:#fff;color:var(--muted);border:1px solid var(--line)}
-  button.act.ghost:hover{color:var(--accent);border-color:var(--accent)}
-  @media(max-width:560px){h1{font-size:1.42rem}.card .nm{font-size:.95rem}}
+  #toast{position:fixed;left:50%;bottom:2.2rem;transform:translate(-50%,1.2rem);background:#1e1c18;color:#fff;
+    font-size:.82rem;padding:.55rem .95rem;border-radius:999px;opacity:0;pointer-events:none;
+    transition:.2s;max-width:82vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:99}
+  #toast.on{opacity:.94;transform:translate(-50%,0)}
+  @media(max-width:560px){
+    h1{font-size:1.42rem}.card .nm{font-size:.95rem}
+    .tab{font-size:.84rem;padding:.52rem .8rem;flex:0 0 auto}
+    .card.withthumb{flex-direction:column}
+    .card .thumb{width:100%;height:auto;aspect-ratio:3/4}
+  }
 </style>
 </head>
 <body>
@@ -78,24 +108,23 @@
   <div class="top">
     <div>
       <h1>选题库<span>TOPICS</span></h1>
-      <div class="sub">三类选题共用一库：历史人物长片按朝代排，知识短科普与家庭情感短说走 15–20 秒。点开一条看落点，勾好条件直接复制成排期。</div>
+      <div class="sub">上方按类别切换：历史人物长片、知识短科普、家庭情感短说，后续新类别自动出现。<b>点标题 / 描述 / 落点即可复制</b>。</div>
     </div>
     <div class="nav">
       <a href="./">← 控制台</a>
-      <a href="./shorts.html">短片清单</a>
       <a href="./topics.json" target="_blank">TOPICS.JSON</a>
+      <a href="./shorts.json" target="_blank">SHORTS.JSON</a>
     </div>
   </div>
 
+  <div class="tabs" id="tabs"></div>
   <div class="stats" id="stats"></div>
 
   <div class="bar">
     <div class="filterrow">
-      <input id="q" type="search" placeholder="搜人名、钩子、母题…" />
-      <button class="act ghost" id="copy">复制当前排期</button>
-      <button class="act ghost" id="reset">重置</button>
+      <input id="q" type="search" placeholder="搜人名、标题、钩子、母题…" />
+      <button class="act ghost" id="reset">重置筛选</button>
     </div>
-    <div class="filterrow" id="typefilters"></div>
     <div class="filterrow" id="dynfilters"></div>
     <div class="filterrow" id="motiffilters"></div>
   </div>
@@ -107,41 +136,49 @@
     <span>长片：钩子压前两句、第 2 句放关注引导；短片 15–20 秒：断言开场、关注引导收尾</span>
   </div>
 </div>
+<div id="toast"></div>
 
 <script>
-const state = { type: 'all', dyn: 'all', motif: 'all', status: 'todo', q: '' };
-let DATA = null;
-
 const $ = s => document.querySelector(s);
+const qs = new URLSearchParams(location.search);
+const state = { type: qs.get('type') || 'all', dyn: 'all', motif: 'all', status: 'all', q: '' };
+let DATA = null, SHORTS = { items: [] };
 
-fetch('./topics.json', { cache: 'no-cache' })
-  .then(r => r.ok ? r.json() : Promise.reject(r.status))
-  .then(d => { DATA = d; init(); })
-  .catch(e => {
-    $('#list').innerHTML = '<div class="empty">读不到 topics.json（' + e + '）。本地直接双击打开时浏览器会拦 fetch，请通过 https 访问。</div>';
-  });
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+Promise.all([
+  fetch('./topics.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : Promise.reject('topics.json ' + r.status)),
+  fetch('./shorts.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : { items: [] }).catch(() => ({ items: [] }))
+]).then(([t, s]) => { DATA = t; SHORTS = s || { items: [] }; init(); })
+  .catch(e => { $('#list').innerHTML = '<div class="empty">读不到选题数据（' + esc(e) + '）。本地双击打开会被浏览器拦 fetch，请通过 https 访问。</div>'; });
 
 function typeInfo(id) {
   return (DATA.types || []).find(t => t.id === id) || { id: id, name: id, dur: '', words: '', note: '' };
+}
+
+function shortMeta(id) {
+  return (SHORTS.items || []).find(i => i.id === id) || {};
 }
 
 function allPeople() {
   const hist = DATA.dynasties.flatMap(d => d.people.map(p => ({
     ...p, type: p.type || 'history', dynName: d.name, dynId: d.id, span: d.span, group: 'dyn:' + d.id
   })));
-  const shorts = (DATA.shorts || []).map(p => ({
-    ...p, type: p.type || 'knowledge', dynName: typeInfo(p.type).name, dynId: 'short-' + p.type, span: '', group: 'type:' + p.type
-  }));
+  const shorts = (DATA.shorts || []).map(p => {
+    const m = shortMeta(p.id);
+    return Object.assign({}, p, {
+      type: p.type || 'knowledge', dynName: typeInfo(p.type).name, dynId: 'short-' + p.type,
+      span: '', group: 'type:' + p.type,
+      video: m.video, cover: m.cover, release: m.release, date: m.date, dur: m.dur || typeInfo(p.type).dur
+    });
+  });
   return hist.concat(shorts);
 }
 
-// 分组的展示顺序：先按朝代（长片），再按类型（短片）
 function groups() {
-  const gs = DATA.dynasties.map(d => ({
-    key: 'dyn:' + d.id, title: d.name, span: d.span, tag: d.note
-  }));
+  const gs = DATA.dynasties.map(d => ({ key: 'dyn:' + d.id, title: d.name, span: d.span, tag: d.note }));
   (DATA.types || []).filter(t => t.id !== 'history').forEach(t => {
-    gs.push({ key: 'type:' + t.id, title: t.name, span: t.dur, tag: t.words + ' 字' });
+    gs.push({ key: 'type:' + t.id, title: t.name, span: t.dur, tag: (t.words ? t.words + ' 字' : '') });
   });
   return gs;
 }
@@ -149,9 +186,27 @@ function groups() {
 function init() {
   $('#rev').textContent = DATA.rev;
   $('#upd').textContent = DATA.updated;
-  renderStats();
-  renderFilters();
-  render();
+  renderTabs(); renderStats(); renderFilters(); render();
+  if (state.type !== 'all') document.title = '选题库 · ' + typeInfo(state.type).name;
+}
+
+function renderTabs() {
+  const all = allPeople();
+  const cnt = id => id === 'all' ? all.length : all.filter(p => p.type === id).length;
+  const tabs = [{ id: 'all', name: '全部' }].concat((DATA.types || []).map(t => ({ id: t.id, name: t.name })));
+  $('#tabs').innerHTML = tabs.map(t =>
+    `<button class="tab${state.type === t.id ? ' on' : ''}" data-type="${esc(t.id)}">${esc(t.name)}<span class="n">${cnt(t.id)}</span></button>`
+  ).join('');
+  $('#tabs').querySelectorAll('[data-type]').forEach(b => b.onclick = () => {
+    state.type = b.dataset.type;
+    if (state.type !== 'all' && state.type !== 'history') state.dyn = 'all';
+    state.motif = 'all';
+    const u = new URL(location.href);
+    if (state.type === 'all') u.searchParams.delete('type'); else u.searchParams.set('type', state.type);
+    history.replaceState(null, '', u);
+    document.title = state.type === 'all' ? '选题库 · 全部类别' : '选题库 · ' + typeInfo(state.type).name;
+    renderTabs(); renderStats(); renderFilters(); render();
+  });
 }
 
 function renderStats() {
@@ -166,50 +221,28 @@ function renderStats() {
   ].map(([k, v]) => `<div class="chip">${k}<b>${v}</b></div>`).join('');
 }
 
-function countsFor(typeId) {
-  const all = allPeople();
-  if (typeId === 'all') return all.filter(p => p.status !== 'done').length;
-  return all.filter(p => p.type === typeId && p.status !== 'done').length;
-}
-
 function renderFilters() {
   const all = allPeople();
-
-  $('#typefilters').innerHTML = '<span class="rowlab">类型</span>' +
-    `<button class="pill ${state.type === 'all' ? 'on' : ''}" data-type="all">全部<span class="n">${countsFor('all')}</span></button>` +
-    (DATA.types || []).map(t =>
-      `<button class="pill ${state.type === t.id ? 'on' : ''}" data-type="${t.id}" title="${t.dur} · ${t.words} 字">${t.name}<span class="n">${countsFor(t.id)}</span></button>`
-    ).join('');
-
-  // 选定了非历史类型时，朝代这一行只保留「全部」，避免出现空组合
-  const dynCount = id => all.filter(p => p.dynId === id && p.status !== 'done' &&
-    (state.type === 'all' || p.type === state.type)).length;
   if (state.type === 'all' || state.type === 'history') {
+    const dynCount = id => all.filter(p => p.dynId === id && (state.type === 'all' || p.type === state.type)).length;
     $('#dynfilters').innerHTML = '<span class="rowlab">朝代</span>' +
       `<button class="pill ${state.dyn === 'all' ? 'on' : ''}" data-dyn="all">全部</button>` +
-      DATA.dynasties.map(d => `<button class="pill ${state.dyn === d.id ? 'on' : ''}" data-dyn="${d.id}">${d.name}<span class="n">${dynCount(d.id)}</span></button>`).join('');
+      DATA.dynasties.map(d => `<button class="pill ${state.dyn === d.id ? 'on' : ''}" data-dyn="${esc(d.id)}">${esc(d.name)}<span class="n">${dynCount(d.id)}</span></button>`).join('');
   } else {
     state.dyn = 'all';
-    $('#dynfilters').innerHTML = '<span class="rowlab">朝代</span>' +
-      '<button class="pill on" data-dyn="all">全部</button>' +
-      '<span class="rowlab" style="margin-left:.5rem">短片不按朝代排</span>';
+    $('#dynfilters').innerHTML = '<span class="rowlab">朝代</span><span class="rowlab" style="margin-left:.2rem">短片不按朝代排</span>';
   }
 
   const scope = state.type === 'all' ? all : all.filter(p => p.type === state.type);
-  const motifs = [...new Set(scope.map(p => p.motif))];
-  const motifCount = m => scope.filter(p => p.motif === m && p.status !== 'done').length;
+  const motifs = [...new Set(scope.map(p => p.motif).filter(Boolean))];
   if (state.motif !== 'all' && !motifs.includes(state.motif)) state.motif = 'all';
   $('#motiffilters').innerHTML = '<span class="rowlab">母题</span>' +
     `<button class="pill ${state.motif === 'all' ? 'on' : ''}" data-motif="all">全部</button>` +
-    motifs.map(m => `<button class="pill ${state.motif === m ? 'on' : ''}" data-motif="${m}">${m}<span class="n">${motifCount(m)}</span></button>`).join('') +
+    motifs.map(m => `<button class="pill ${state.motif === m ? 'on' : ''}" data-motif="${esc(m)}">${esc(m)}</button>`).join('') +
     '<span class="rowlab" style="margin-left:.6rem">状态</span>' +
-    ['todo', 'done', 'all'].map(s => `<button class="pill ${state.status === s ? 'on' : ''}" data-status="${s}">${s === 'todo' ? '待做' : s === 'done' ? '已出片' : '全部'}</button>`).join('');
+    [['todo', '待做'], ['done', '已出片'], ['all', '全部']].map(([s, label]) =>
+      `<button class="pill ${state.status === s ? 'on' : ''}" data-status="${s}">${label}</button>`).join('');
 
-  $('#typefilters').querySelectorAll('[data-type]').forEach(b => b.onclick = () => {
-    state.type = b.dataset.type;
-    if (state.type !== 'all' && state.type !== 'history') state.dyn = 'all';
-    renderFilters(); render();
-  });
   $('#dynfilters').querySelectorAll('[data-dyn]').forEach(b => b.onclick = () => { state.dyn = b.dataset.dyn; renderFilters(); render(); });
   $('#motiffilters').querySelectorAll('[data-motif]').forEach(b => b.onclick = () => { state.motif = b.dataset.motif; renderFilters(); render(); });
   $('#motiffilters').querySelectorAll('[data-status]').forEach(b => b.onclick = () => { state.status = b.dataset.status; renderFilters(); render(); });
@@ -223,63 +256,99 @@ function match(p) {
   if (state.status === 'done' && p.status !== 'done') return false;
   const q = state.q.trim();
   if (!q) return true;
-  return (p.name + p.sub + p.hook + p.point + p.motif + p.dynName + (typeInfo(p.type).name || '')).includes(q);
+  return ((p.name || '') + (p.sub || '') + (p.hook || '') + (p.point || '') + (p.motif || '') + (p.dynName || '') + (p.id || '')).includes(q);
 }
 
 function render() {
   const hit = allPeople().filter(match);
   if (!hit.length) { $('#list').innerHTML = '<div class="empty">这个组合下没有条目，换个条件试试。</div>'; return; }
-  $('#list').innerHTML = groups().map(g => {
-    const rows = hit.filter(p => p.group === g.key);
-    if (!rows.length) return '';
-    return `<h2>${g.title}${g.span ? ' · ' + g.span : ''}${g.tag ? `<span class="tag">${g.tag}</span>` : ''}<span class="line"></span></h2>` +
-      rows.map(p => card(p)).join('');
-  }).join('');
-
-  $('#list').querySelectorAll('.card').forEach(c => c.onclick = () => {
-    c.querySelector('.detail').classList.toggle('open');
-  });
+  if (state.type !== 'all') {
+    $('#list').innerHTML = hit.map(p => card(p)).join('');
+  } else {
+    $('#list').innerHTML = groups().map(g => {
+      const rows = hit.filter(p => p.group === g.key);
+      if (!rows.length) return '';
+      return `<h2>${esc(g.title)}${g.span ? ' · ' + esc(g.span) : ''}${g.tag ? `<span class="tag">${esc(g.tag)}</span>` : ''}<span class="line"></span></h2>` +
+        rows.map(p => card(p)).join('');
+    }).join('');
+  }
 }
-
-function esc(s) { return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
 
 function card(p) {
   const t = typeInfo(p.type);
   const isShort = p.type !== 'history';
+  const done = p.status === 'done';
+  const desc = p.hook || p.point || '';
   const badges = [
-    isShort ? `<span class="badge type">${t.name} · ${t.dur}</span>` : '',
+    isShort ? `<span class="badge type">${esc(t.name)}${p.dur ? ' · ' + esc(p.dur) : ''}</span>` : '',
     p.star ? '<span class="badge star">★ 强钩子</span>' : '',
-    `<span class="badge motif">${p.motif}</span>`,
-    p.status === 'done' ? '<span class="badge done">已出片</span>' : '',
-    p.proj ? `<span class="badge proj">${p.proj}</span>` : ''
+    p.motif ? `<span class="badge motif">${esc(p.motif)}</span>` : '',
+    done ? '<span class="badge done">已出片</span>' : '',
+    p.date ? `<span class="badge">${esc(p.date)}</span>` : '',
+    p.proj ? `<span class="badge proj">${esc(p.proj)}</span>` : ''
   ].join('');
-  return `<div class="card ${p.status === 'done' ? 'done' : ''}">
-    <div class="head"><div class="nm">${esc(p.name)}<i>${esc(p.sub)}</i></div></div>
-    <div class="hook">${esc(p.hook)}</div>
-    <div class="meta">${badges}</div>
-    <div class="detail">
-      <div><span class="k">落点</span>${esc(p.point)}</div>
-      ${p.note ? `<div class="note">注意：${esc(p.note)}</div>` : ''}
-      <div class="note" style="color:var(--muted)">${isShort
-        ? `类型：${esc(t.name)} · ${esc(t.dur)} · ${esc(t.words)} 字　${esc(t.note)}`
-        : `朝代：${esc(p.dynName)} · ${esc(p.span)}`}</div>
+  const acts = (done && p.video) ? `<div class="acts">
+      <a href="${esc(p.video)}" target="_blank" rel="noopener"><button class="act" title="下载成片，手机端可直接存进相册">⬇ 成片</button></a>
+      ${p.cover ? `<a href="${esc(p.cover)}" target="_blank" rel="noopener"><button class="act ghost">⬇ 封面 3:4</button></a>` : ''}
+      ${p.release ? `<a href="${esc(p.release)}" target="_blank" rel="noopener"><button class="act ghost">Release ↗</button></a>` : ''}
+    </div>` : '';
+  const thumb = (done && p.cover) ? `<img class="thumb" src="${esc(p.cover)}" alt="${esc(p.name)}封面" loading="lazy" />` : '';
+  return `<div class="card${done ? ' done' : ''}${thumb ? ' withthumb' : ''}">
+    ${thumb}
+    <div class="body">
+      <div class="head"><div class="nm"><span class="cp" data-copy="${esc(p.name)}" data-kind="标题" title="点击复制标题">${esc(p.name)}</span><i>${esc(p.sub || '')}</i></div></div>
+      ${desc ? `<div class="hook cp" data-copy="${esc(desc)}" data-kind="描述" title="点击复制描述">${esc(desc)}</div>` : ''}
+      <div class="meta">${badges}</div>
+      ${acts}
+      <div class="detail">
+        <div><span class="k">落点</span><span class="cp" data-copy="${esc(p.point)}" data-kind="落点" title="点击复制落点">${esc(p.point)}</span></div>
+        ${p.note ? `<div class="note">注意：${esc(p.note)}</div>` : ''}
+        <div class="note" style="color:var(--muted)">${isShort
+          ? `类型：${esc(t.name)} · ${esc(t.dur)} · ${esc(t.words)} 字　${esc(t.note)}`
+          : `朝代：${esc(p.dynName)} · ${esc(p.span)}`}</div>
+      </div>
     </div>
   </div>`;
 }
 
-$('#q').oninput = e => { state.q = e.target.value; render(); };
-$('#reset').onclick = () => { state.type = 'all'; state.dyn = 'all'; state.motif = 'all'; state.status = 'todo'; state.q = ''; $('#q').value = ''; renderFilters(); render(); };
-$('#copy').onclick = async () => {
-  const lines = allPeople().filter(match).map((p, i) =>
-    `${String(i + 1).padStart(2, '0')} ${p.name}（${p.type === 'history' ? p.dynName : typeInfo(p.type).name}）｜${p.hook}${p.star ? ' ★' : ''}`);
-  const text = `选题排期（${new Date().toLocaleDateString('zh-CN')}）\n` + lines.join('\n');
+let toastTimer = null;
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('on'), 1700);
+}
+
+async function copyText(txt, kind) {
+  const val = (txt || '').trim();
+  if (!val) { toast('这条没有可复制的内容'); return; }
   try {
-    await navigator.clipboard.writeText(text);
-    $('#copy').textContent = '已复制 ' + lines.length + ' 条';
+    await navigator.clipboard.writeText(val);
+    toast('已复制' + kind + '：' + val);
   } catch (e) {
-    $('#copy').textContent = '复制失败，长按选择';
+    toast('复制失败，请长按选择文字');
   }
-  setTimeout(() => { $('#copy').textContent = '复制当前排期'; }, 2200);
+}
+
+$('#list').addEventListener('click', ev => {
+  const cp = ev.target.closest('.cp');
+  if (cp) {
+    ev.stopPropagation();
+    copyText(cp.dataset.copy, cp.dataset.kind || '');
+    return;
+  }
+  const c = ev.target.closest('.card');
+  if (c) c.querySelector('.detail').classList.toggle('open');
+});
+
+$('#q').oninput = e => { state.q = e.target.value; render(); };
+$('#reset').onclick = () => {
+  state.type = 'all'; state.dyn = 'all'; state.motif = 'all'; state.status = 'all'; state.q = '';
+  $('#q').value = '';
+  const u = new URL(location.href); u.searchParams.delete('type'); history.replaceState(null, '', u);
+  document.title = '选题库 · 全部类别';
+  renderTabs(); renderStats(); renderFilters(); render();
 };
 </script>
 </body>
