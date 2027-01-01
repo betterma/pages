@@ -153,17 +153,20 @@ function render() {
     if (!list.length) return;
     html += `<h2>${esc(t.name)}<span class="line"></span><span class="tag">${esc(t.dur)} · ${list.length} 条</span></h2>`;
     const doneFirst = list.slice().sort((a, b) => (a.status === 'done' ? -1 : 1) - (b.status === 'done' ? -1 : 1));
-    doneFirst.forEach(i => { html += i.status === 'done' ? cardDone(i) : cardTodo(i); });
+    doneFirst.forEach(i => {
+      const n = String(DATA.items.indexOf(i) + 1).padStart(2, '0');
+      html += i.status === 'done' ? cardDone(i, n) : cardTodo(i, n);
+    });
   });
   $('#list').innerHTML = html;
   syncPills();
 }
 
-function cardDone(i) {
+function cardDone(i, n) {
   return `<div class="card done">
     <img src="${esc(i.cover)}" alt="${esc(i.title)}封面" loading="lazy" />
     <div style="flex:1;min-width:0">
-      <div class="nm">${esc(i.title)}<i>${esc(typeName(i.type))}</i></div>
+      <div class="nm"><span class="num">${n}</span>${esc(i.title)}<i>${esc(typeName(i.type))}</i></div>
       <div class="hook">${esc(i.why || i.point)}</div>
       <div class="meta">
         <span class="badge ok">已出片</span>
@@ -180,9 +183,9 @@ function cardDone(i) {
   </div>`;
 }
 
-function cardTodo(i, idx) {
+function cardTodo(i, n) {
   return `<div class="card">
-    <div class="nm"><span class="num">${String(DATA.items.indexOf(i) + 1).padStart(2, '0')}</span>${esc(i.title)}</div>
+    <div class="nm"><span class="num">${n}</span>${esc(i.title)}</div>
     <div class="hook">${esc(i.point)}</div>
     <div class="meta">
       <span class="badge">待拍</span>
