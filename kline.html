@@ -13674,8 +13674,6 @@
         BALANCE_NOTICES_PATH:
           KLINE_PATHS.BALANCE_NOTICES_PATH || "watch-balance-notices.json",
         OVERLOOK_PATH: KLINE_PATHS.OVERLOOK_PATH || "watch-overlook.json",
-        FOCUS_ZONE_PATH:
-          KLINE_PATHS.FOCUS_ZONE_PATH || "watch-focus-zone.json",
         AUTOPIN_SNAPSHOT_PATH:
           KLINE_PATHS.AUTOPIN_SNAPSHOT_PATH ||
           "watch-autopin-snapshot.json",
@@ -13835,12 +13833,6 @@
       } catch (_) {
         autoPinAbovePinFilterOn = false;
       }
-      // 重点观察区快照（后端 watch-focus-zone.json）：members 按 enteredAt 倒序展示。
-      // 重点区类型筛选：""=全部，"A"=仅潜力，"B"=仅自动盯，"C"=仅续涨；再点一次取消。
-      // 重点区分段：24h 内进的归「今日新进」，更早的归「在池老成员」。
-      // 老成员不再按时间沉底，改用「进区以来涨幅」排序，让已经走出来的币排在前面。
-      const FOCUS_FRESH_MS = 24 * 3600 * 1000;
-      let focusOldCollapsed = false;
       const NAIL_PINNED_ONLY_KEY = "kline-nail-pinned-only-v1";
       let nailPinnedOnlyOn = true;
       try {
@@ -35229,9 +35221,7 @@
         const menu = document.getElementById("nailRowFloatMenu");
         if (!mask || !menu || !key) return;
         if (
-          (nailSegment !== "pinned" &&
-            nailSegment !== "autopin" &&
-            nailSegment !== "focus") ||
+          (nailSegment !== "pinned" && nailSegment !== "autopin") ||
           !isNailDrawerOpen() ||
           pinSelectMode
         ) {
@@ -39582,7 +39572,6 @@
         const sub = document.getElementById("nailSubSegments");
         if (!sub) return;
         syncNailSubSegmentTabsOnce();
-        const focusTabs = document.getElementById("nailFocusTypeTabs");
         const noticeTabs = document.getElementById("nailNoticeDeltaFilter");
         // 置顶段 tab：全量重建时新节点在 #nailList 内；局部刷新时它仍挂在双段条里。
         const freshTabs = document.querySelector("#nailList .nail-section-tabs");
@@ -39592,12 +39581,10 @@
           staleInSub.forEach((n) => n.remove());
         }
         const pinnedTabs = freshTabs || sub.querySelector(".nail-section-tabs");
-        const focusHost = document.getElementById("nailSegFocusPanel");
         const noticeHost = document.getElementById("nailSegNoticePanel");
-        const groups = [focusTabs, pinnedTabs, noticeTabs];
+        const groups = [pinnedTabs, noticeTabs];
         let active = null;
-        if (nailSegment === "focus") active = focusTabs;
-        else if (nailSegment === "pinned") active = pinnedTabs;
+        if (nailSegment === "pinned") active = pinnedTabs;
         else if (nailSegment === "notice") active = noticeTabs;
         groups.forEach((el) => {
           if (!el) return;
@@ -39607,8 +39594,7 @@
           } else {
             el.hidden = true;
             // 常驻二级容器迁回原分栏，避免残留在双段条内。
-            if (el === focusTabs && focusHost) focusHost.appendChild(el);
-            else if (el === noticeTabs && noticeHost) noticeHost.appendChild(el);
+            if (el === noticeTabs && noticeHost) noticeHost.appendChild(el);
           }
         });
         sub.hidden = !active;
@@ -50412,8 +50398,8 @@
           showToast("请先点选置顶区的币");
           return;
         }
-        if (!["pinned", "autopin", "focus"].includes(nailSegment)) {
-          showToast("快捷买卖仅在置顶 / 自动盯 / 重点分栏可用");
+        if (!["pinned", "autopin"].includes(nailSegment)) {
+          showToast("快捷买卖仅在置顶 / 自动盯可用");
           return;
         }
         if (mode === "sell" && !nailSymbolCanSell(symbol)) {
