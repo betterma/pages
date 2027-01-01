@@ -621,7 +621,10 @@ async function togglePublish(id) {
     toast(next.published ? `<b>已发布</b> · ${esc(id)}` : `<b>已改回未发布</b> · ${esc(id)}`, 'ok', 2600);
   } catch (e) {
     busy(false);
-    toast('<b>只改了本地，没写进仓库</b><br>' + e.message + '<br>先在上面解锁保险库，再点一次', 'bad', 6500);
+    // 没写进仓库就回滚，避免页面显示已发布、刷新后又变回去
+    PUB.items[id] = cur;
+    renderFilters(); renderProjects();
+    toast('<b>没写进仓库，已回滚</b><br>' + e.message + '<br>先在上面解锁保险库，再点一次', 'bad', 6500);
   }
 }
 
