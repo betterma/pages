@@ -161,28 +161,6 @@
   .wxtag{font-family:"IBM Plex Mono",monospace;font-size:.6rem;padding:.08rem .4rem;border-radius:5px;
     color:var(--accent);border:1px solid rgba(15,118,110,.28);background:var(--accent-weak);margin-left:.35rem}
   .wxtag.wait{color:var(--muted);border-color:var(--line);background:#f6f6f4}
-  /* 发布状态：筛选条 + 卡片上的圆点开关 */
-  .tabsbar{display:flex;gap:.35rem;background:var(--card);border:1px solid var(--line);border-radius:12px;
-    padding:.35rem;margin-bottom:.5rem;overflow-x:auto;box-shadow:var(--shadow,0 1px 2px rgba(20,24,28,.04))}
-  .tabsbar::-webkit-scrollbar{height:0}
-  .tabsbar button{flex:1 0 auto;border:none;background:transparent;color:var(--muted);font-family:inherit;
-    font-size:.86rem;font-weight:600;padding:.5rem .9rem;border-radius:9px;cursor:pointer;white-space:nowrap;transition:.15s}
-  .tabsbar button:hover{color:var(--accent);background:var(--accent-weak)}
-  .tabsbar button.on{background:var(--accent);color:#fff}
-  .tabsbar button .n{font-size:.7rem;font-weight:400;opacity:.7;margin-left:.3rem}
-  .pubbar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.1rem 0 .9rem}
-  .pubfilter{display:flex;gap:.35rem;flex-wrap:wrap}
-  .pubfilter button{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:999px;
-    padding:.26rem .72rem;font-size:.76rem;font-family:inherit;cursor:pointer;transition:.15s}
-  .pubfilter button:hover{border-color:var(--accent);color:var(--accent)}
-  .pubfilter button.on{background:var(--accent);border-color:var(--accent);color:#fff}
-  .pubfilter button .n{opacity:.65;margin-left:.25rem;font-size:.7rem}
-  .pubsw{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:999px;
-    font-size:.68rem;font-family:inherit;padding:.14rem .55rem;cursor:pointer;white-space:nowrap;
-    vertical-align:middle;margin-left:.45rem;transition:.15s}
-  .pubsw:hover{border-color:var(--accent);color:var(--accent)}
-  .pubsw.on{background:#e9f6ee;border-color:#bfe3cb;color:#2f7d4f}
-  .pubsw.busy{opacity:.55;cursor:wait}
   @media(max-width:640px){
     .proj{grid-template-columns:1fr}.proj img{width:100%;height:auto;max-height:220px}
     .sheet{height:92vh}
@@ -201,7 +179,7 @@
     <div class="nav">
       <a href="../index.html">← 交易台</a>
       <a href="./topics.html">选题库</a>
-      <a href="./stars.html">素材库</a>
+      <a href="./stars.html">明星稿</a>
       <a href="./runs/index.json" target="_blank">RUNS.JSON</a>
       <a href="./config.json" target="_blank">CONFIG.JSON</a>
     </div>
@@ -221,12 +199,6 @@
 
   <h2><span class="sub">PROJECTS</span><span>项目</span><span class="line"></span>
     <span class="mono" style="font-size:.68rem;color:var(--muted)">最新 3 篇展开 · 其余自动归档</span></h2>
-  <div class="tabsbar" id="projtabs"></div>
-  <div class="pubbar">
-    <span class="mono" style="font-size:.68rem;color:var(--muted);letter-spacing:.08em">发布状态</span>
-    <div class="pubfilter" id="pubfilter"></div>
-    <span class="mono" style="font-size:.68rem;color:var(--muted)">点项目名旁的圆点切换，自动写进 studio/publish.json</span>
-  </div>
   <div id="projects"><div class="skeleton" style="width:60%"></div><div class="skeleton" style="width:40%"></div></div>
   <div id="archiveSlot"></div>
 
@@ -264,7 +236,7 @@
 
 <script src="../github-token-vault.js"></script>
 <script>
-const REPO = { owner: 'betterma', name: 'pages', branch: 'main', path: 'studio/config.json', pubPath: 'studio/publish.json' };
+const REPO = { owner: 'betterma', name: 'pages', branch: 'main', path: 'studio/config.json' };
 const $ = (id) => document.getElementById(id);
 const msg = (t, cls='') => { const el = $('msg'); el.textContent = t; el.className = 'mono msg ' + cls; };
 const V = window.GithubTokenVault || null;
@@ -272,21 +244,6 @@ const ARCHIVE_KEEP = 3;   // 展开显示的最新篇数，其余进归档
 
 let SCHEMA = null, CONFIG = null;
 let PROJECTS = [], ARTICLES = {};   // ARTICLES[id] = {chars, ads, title} | null
-/* 发布状态（studio/publish.json，人和页面都能改）：items[id] = { published, date, type } */
-let PUB = { rev: 0, updated: '', items: {} };
-let TYPES = [];                      // 类别：优先读选题库 types，读不到用内置三类
-let PTAB = 'all', PPUB = 'all';
-try { PTAB = localStorage.getItem('studioProjTab') || 'all'; PPUB = localStorage.getItem('studioPubFilter') || 'all'; } catch (e) {}
-
-const TYPE_FALLBACK = [
-  { id: 'history', name: '历史人物长片' },
-  { id: 'knowledge', name: '知识短科普' },
-  { id: 'family', name: '家庭情感短说' }
-];
-const pubOf = (id) => (PUB.items && PUB.items[id]) || {};
-const isPub = (id) => !!(pubOf(id).published);
-const typeOf = (p) => pubOf(p.id).type || (String(p.id || '').charAt(0).toUpperCase() === 'S' ? 'family' : 'history');
-const typeName = (id) => (TYPES.find(t => t.id === id) || {}).name || id;
 
 /* ---------- 进度条 / toast ---------- */
 let barTimer = null;
@@ -363,49 +320,10 @@ async function boot() {
   try {
     const runs = await getJSON('./runs/index.json');
     PROJECTS = runs.projects || [];
-    const tj = await getOptJSON('./topics.json');
-    TYPES = (tj && tj.types && tj.types.length) ? tj.types.map(t => ({ id: t.id, name: t.name })) : TYPE_FALLBACK.slice();
-    PUB = (await getOptJSON('./publish.json')) || { rev: 0, updated: '', items: {} };
-    if (!PUB.items) PUB.items = {};
-    // 类别按发布表里出现过的值补全，方便以后自己加类型
-    Object.values(PUB.items).forEach(v => {
-      if (v && v.type && !TYPES.some(t => t.id === v.type)) TYPES.push({ id: v.type, name: v.type });
-    });
-    renderFilters();
     renderProjects();
     loadArticles();
   } catch (e) {
     $('projects').innerHTML = '<div class="mono" style="color:var(--muted);font-size:.78rem">还没有 runs/index.json</div>';
-  }
-}
-
-/* ---------- 类别 tab + 发布状态筛选 ---------- */
-function renderFilters() {
-  const cnt = (id) => id === 'all' ? PROJECTS.length : PROJECTS.filter(p => typeOf(p) === id).length;
-  const tabs = [{ id: 'all', name: '全部' }].concat(TYPES);
-  const tb = $('projtabs');
-  if (tb) {
-    tb.innerHTML = tabs.map(t =>
-      `<button data-ptype="${esc(t.id)}" class="${PTAB === t.id ? 'on' : ''}">${esc(t.name)}<span class="n">${cnt(t.id)}</span></button>`
-    ).join('');
-    tb.querySelectorAll('[data-ptype]').forEach(b => b.onclick = () => {
-      PTAB = b.dataset.ptype;
-      try { localStorage.setItem('studioProjTab', PTAB); } catch (e) {}
-      renderFilters(); renderProjects();
-    });
-  }
-  const scope = PTAB === 'all' ? PROJECTS : PROJECTS.filter(p => typeOf(p) === PTAB);
-  const nPub = scope.filter(p => isPub(p.id)).length;
-  const pf = $('pubfilter');
-  if (pf) {
-    const opts = [['all', '全部', scope.length], ['published', '已发布', nPub], ['unpublished', '未发布', scope.length - nPub]];
-    pf.innerHTML = opts.map(([v, label, n]) =>
-      `<button data-ppub="${v}" class="${PPUB === v ? 'on' : ''}">${label}<span class="n">${n}</span></button>`).join('');
-    pf.querySelectorAll('[data-ppub]').forEach(b => b.onclick = () => {
-      PPUB = b.dataset.ppub;
-      try { localStorage.setItem('studioPubFilter', PPUB); } catch (e) {}
-      renderFilters(); renderProjects();
-    });
   }
 }
 
@@ -514,15 +432,11 @@ function buildCard(p) {
   const pubText = [P.标题 || '', (P.简介 || ''), (P.话题 || []).map(t => '#' + t).join(' ')].filter(Boolean).join('\n\n');
   const art = ARTICLES[p.id];
   const wxTag = art ? `<span class="wxtag">公众号稿 ✓</span>` : `<span class="wxtag wait">公众号稿待生成</span>`;
-  const published = isPub(p.id);
-  const pubDate = pubOf(p.id).date || '';
-  const pubSw = `<button class="pubsw ${published ? 'on' : ''}" data-pub="${esc(p.id)}" title="点一下切换是否已发布（写入 studio/publish.json）">${published ? '● 已发布' + (pubDate ? ' · ' + esc(pubDate) : '') : '○ 未发布'}</button>`;
-  const typeTag = `<span class="wxtag" style="color:#3f4c8a;border-color:#d5daf0;background:#f2f4fd">${esc(typeName(typeOf(p)))}</span>`;
 
   card.innerHTML = `
     ${cover}
     <div>
-      <div class="name">${p.人物 || p.id} <span class="mono" style="font-size:.66rem;color:var(--muted)">${p.created||''}</span>${wxTag}${typeTag}${pubSw}</div>
+      <div class="name">${p.人物 || p.id} <span class="mono" style="font-size:.66rem;color:var(--muted)">${p.created||''}</span>${wxTag}</div>
       <div class="work">${p.作品 || ''}</div>
       <div class="steps">${steps.map(([k, v]) => `<span class="step ${v === 'done' ? 'done' : (v === 'cur' ? 'cur' : '')}">${k}</span>`).join('')}
         <span class="step mono">${done}/${steps.length}</span></div>
@@ -555,20 +469,10 @@ function renderProjects() {
     slot.innerHTML = '';
     return;
   }
-  const visible = PROJECTS.filter(p =>
-    (PTAB === 'all' || typeOf(p) === PTAB) &&
-    (PPUB === 'all' || (PPUB === 'published' ? isPub(p.id) : !isPub(p.id))));
-  if (!visible.length) {
-    wrap.innerHTML = '<div class="mono" style="color:var(--muted);font-size:.78rem">这个组合下没有项目</div>';
-    slot.innerHTML = '';
-    bindCardActions();
-    return;
-  }
-  const sorted = [...visible].sort((a, b) =>
+  const sorted = [...PROJECTS].sort((a, b) =>
     String(b.created || '').localeCompare(String(a.created || '')) || String(b.id).localeCompare(String(a.id)));
-  const flat = (PTAB !== 'all' || PPUB !== 'all');
-  const newest = flat ? sorted : sorted.slice(0, ARCHIVE_KEEP);
-  const old = flat ? [] : sorted.slice(ARCHIVE_KEEP);
+  const newest = sorted.slice(0, ARCHIVE_KEEP);
+  const old = sorted.slice(ARCHIVE_KEEP);
 
   wrap.innerHTML = '';
   newest.forEach(p => wrap.appendChild(buildCard(p)));
@@ -579,10 +483,7 @@ function renderProjects() {
     const inner = slot.querySelector('.inner');
     old.forEach(p => inner.appendChild(buildCard(p)));
   }
-  bindCardActions();
-}
 
-function bindCardActions() {
   document.querySelectorAll('[data-copy]').forEach(b => {
     b.onclick = async () => {
       const t = b.getAttribute('data-copy');
@@ -590,43 +491,10 @@ function bindCardActions() {
       catch { prompt('复制下面这段：', t); }
     };
   });
-  document.querySelectorAll('[data-pub]').forEach(b => b.onclick = (e) => {
-    e.preventDefault();
-    togglePublish(b.getAttribute('data-pub'));
-  });
   document.querySelectorAll('[data-read]').forEach(b => b.onclick = () => openReader(b.getAttribute('data-read')));
   document.querySelectorAll('[data-wx]').forEach(b => b.onclick = () => openReader(b.getAttribute('data-wx'), 'wx'));
   document.querySelectorAll('[data-wxmissing]').forEach(b => b.onclick = () =>
     toast('这篇还没有公众号稿<br>回对话说一句「把 0X 的公众号稿也生成」', 'warn'));
-}
-
-/* ---------- 切换发布状态并写回 studio/publish.json ---------- */
-async function togglePublish(id) {
-  const cur = Object.assign({}, pubOf(id));
-  const next = Object.assign(cur, { published: !cur.published });
-  const pad = n => String(n).padStart(2, '0');
-  const now = new Date();
-  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  if (next.published) next.date = today;
-  if (!next.type) next.type = (String(id).charAt(0).toUpperCase() === 'S' ? 'family' : 'history');
-
-  PUB.items[id] = next;
-  renderFilters(); renderProjects();
-  busy(true);
-  try {
-    const token = await ensureToken();
-    PUB.rev = (PUB.rev || 0) + 1;
-    PUB.updated = today;
-    await putFile(token, REPO.pubPath, PUB, `studio: ${id} ${next.published ? '标记已发布' : '标记未发布'}`);
-    busy(false);
-    toast(next.published ? `<b>已发布</b> · ${esc(id)}` : `<b>已改回未发布</b> · ${esc(id)}`, 'ok', 2600);
-  } catch (e) {
-    busy(false);
-    // 没写进仓库就回滚，避免页面显示已发布、刷新后又变回去
-    PUB.items[id] = cur;
-    renderFilters(); renderProjects();
-    toast('<b>没写进仓库，已回滚</b><br>' + e.message + '<br>先在上面解锁保险库，再点一次', 'bad', 6500);
-  }
 }
 
 /* ---------- 阅读器：公众号图文 / 口播稿 ---------- */
@@ -679,33 +547,6 @@ $('copy').onclick = async () => {
 
 /* ---------- 保存（带 retry：仓库被盯盘脚本高频写） ---------- */
 const api = `https://api.github.com/repos/${REPO.owner}/${REPO.name}/contents/${REPO.path}`;
-
-/* 通用写文件：path 不存在就直接新建（publish.json 首次写走这条） */
-async function putFile(token, path, obj, message) {
-  const url = `https://api.github.com/repos/${REPO.owner}/${REPO.name}/contents/${path}`;
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    const H = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' };
-    const cur = await fetch(url + '?ref=' + REPO.branch + '&t=' + Date.now(), { headers: H, cache: 'no-store' });
-    if (cur.status === 401 || cur.status === 403) throw new Error('这个 Token 没有写权限（或已过期）');
-    if (!cur.ok && cur.status !== 404) throw new Error('读当前文件失败 HTTP ' + cur.status);
-    const info = cur.status === 404 ? null : await cur.json();
-    const body = {
-      message,
-      content: btoa(unescape(encodeURIComponent(JSON.stringify(obj, null, 2) + '\n'))),
-      branch: REPO.branch,
-    };
-    if (info && info.sha) body.sha = info.sha;
-    const put = await fetch(url, {
-      method: 'PUT',
-      headers: Object.assign({}, H, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body),
-    });
-    if (put.ok) return put.json();
-    const txt = await put.text();
-    if ((put.status === 409 || put.status === 422) && attempt < 3) { await new Promise(r => setTimeout(r, 700)); continue; }
-    throw new Error('写入失败 HTTP ' + put.status + ' ' + txt.slice(0, 120));
-  }
-}
 
 async function putConfig(token) {
   for (let attempt = 1; attempt <= 3; attempt++) {
