@@ -280,11 +280,19 @@ function refreshMeta() {
 }
 $('md').addEventListener('input', refreshMeta);
 
+/* 标题取「第一行有效文字」，不是第一个 # 小标题——
+   公众号/头条稿的第一行往往是真标题，第一个 # 常是「前言」这类小标题 */
+const GENERIC = /^(前言|导语|摘要|引言|正文|编者按|写在前面)$/;
 function deriveTitle(md) {
-  const m = md.match(/^\s{0,3}#{1,6}\s+(.+?)\s*$/m);
-  if (m) return m[1].replace(/[*_`]/g, '').trim().slice(0, 60);
-  const first = md.split('\n').map(l => l.trim()).find(l => l && !/^!\[/.test(l) && !/^[|>-]/.test(l));
-  return (first || '未命名素材').replace(/[*_`#]/g, '').trim().slice(0, 60);
+  for (const raw of md.replace(/\r\n/g, '\n').split('\n')) {
+    let l = raw.trim();
+    if (!l || /^!\[/.test(l) || /^[|>-]/.test(l)) continue;
+    l = l.replace(/^#{1,6}\s*/, '').replace(/[*_`#>]/g, '').trim();
+    if (!l) continue;
+    if (GENERIC.test(l)) continue;
+    return l.slice(0, 60);
+  }
+  return '未命名素材';
 }
 function slug(s) {
   return String(s).replace(/[\\/:*?"<>|\s]+/g, '').replace(/[#@!$%^&()+=[\]{};',.]/g, '').slice(0, 14) || 'material';
@@ -429,13 +437,24 @@ function mdToHTML(src) {
   if (inList) out += '</ul>';
   return out;
 }
+/* 源站（头条等）有防盗链，外站 referer 一律 403，图打不开就换成可点的占位 */
+function bindImageFallback(root) {
+  root.querySelectorAll('img').forEach((im, i) => {
+    im.onerror = () => {
+      const ph = document.createElement('div');
+      ph.style.cssText = 'font-size:.8rem;color:var(--muted);border:1px dashed var(--line);border-radius:8px;padding:.5rem .7rem;margin:.5rem 0;background:#fff';
+      ph.innerHTML = `图 ${i + 1} 打不开（源站防盗链）· <a href="${im.src}" target="_blank" rel="noreferrer">原图链接</a>`;
+      im.replaceWith(ph);
+    };
+  });
+}
 let rdMD = '';
 async function openReader(id) {
   const it = (INDEX.items || []).find(x => x.id === id); if (!it) return;
   $('rdTitle').textContent = it.person ? `${it.title} · ${it.person}` : it.title;
   $('rdBody').innerHTML = '<p>读取中…</p>';
   $('ovl').classList.add('show');
-  try { rdMD = await fetchMD(it); $('rdBody').innerHTML = mdToHTML(rdMD); }
+  try { rdMD = await fetchMD(it); $('rdBody').innerHTML = mdToHTML(rdMD); bindImageFallback($('rdBody')); }
   catch (e) { $('rdBody').innerHTML = `<p>读不到正文：${esc(e.message)}</p>`; }
 }
 $('rdClose').onclick = () => { $('ovl').classList.remove('show'); $('rdBody').innerHTML = ''; };
