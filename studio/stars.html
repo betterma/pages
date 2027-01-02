@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>明星素材库 · 粘贴入库</title>
+<style>
+  :root{
+    --paper:#f7f5f0; --card:#fffdf9; --ink:#1e1c18; --muted:#7d766a;
+    --line:#e4dfd4; --accent:#0f766e; --star:#b45309; --bad:#b42318;
+    --shadow:0 1px 2px rgba(30,28,24,.05),0 6px 18px rgba(30,28,24,.04);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--paper);color:var(--ink);font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    line-height:1.6;padding:2.2rem 1.1rem 5rem;-webkit-font-smoothing:antialiased}
+  .shell{max-width:1100px;margin:0 auto}
+  .top{display:flex;flex-wrap:wrap;gap:1rem;align-items:flex-end;justify-content:space-between;margin-bottom:1.1rem}
+  h1{font-size:1.72rem;letter-spacing:-.02em;font-weight:700}
+  h1 span{font-size:.72rem;font-weight:400;color:var(--accent);border:1px solid var(--accent);
+    border-radius:999px;padding:.1rem .55rem;margin-left:.55rem;vertical-align:middle;letter-spacing:.04em}
+  .sub{color:var(--muted);font-size:.86rem;margin-top:.3rem}
+  .sub b{color:var(--accent);font-weight:600}
+  .nav a{font-size:.78rem;color:var(--muted);text-decoration:none;border:1px solid var(--line);
+    background:var(--card);padding:.36rem .7rem;border-radius:8px;margin-left:.4rem;white-space:nowrap;display:inline-block}
+  .nav a:hover{color:var(--accent);border-color:var(--accent)}
+
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1rem;box-shadow:var(--shadow);margin-bottom:1.1rem}
+  .gaterow{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+  .chip{display:inline-flex;align-items:center;gap:.4rem;border:1px solid var(--line);background:#fff;
+    border-radius:999px;padding:.3rem .7rem;font-size:.76rem;color:var(--muted)}
+  .chip i{width:7px;height:7px;border-radius:50%;background:#c9c2b4;display:inline-block}
+  .chip.ok{border-color:#bfe0da;background:#f1f8f7;color:var(--accent)} .chip.ok i{background:var(--accent)}
+  .chip.warn{border-color:#f0d3ac;background:#fdf4e6;color:#8a4b06} .chip.warn i{background:var(--star)}
+  .chip.bad{border-color:#f3c9c4;background:#fdf1ef;color:var(--bad)} .chip.bad i{background:var(--bad)}
+  input[type=password],input[type=text],textarea{font-family:inherit;font-size:.84rem;color:var(--ink);
+    border:1px solid var(--line);background:#fff;border-radius:9px;padding:.42rem .6rem;width:100%}
+  input:focus,textarea:focus{outline:none;border-color:var(--accent)}
+  .btn{font-family:inherit;font-size:.8rem;border:none;border-radius:9px;padding:.46rem .95rem;cursor:pointer;
+    background:var(--accent);color:#fff;transition:.15s;white-space:nowrap}
+  .btn:hover{filter:brightness(1.06)} .btn:disabled{opacity:.55;cursor:default}
+  .btn.ghost{background:#fff;color:var(--muted);border:1px solid var(--line)}
+  .btn.ghost:hover{color:var(--accent);border-color:var(--accent)}
+  .btn.danger{background:#fff;color:var(--bad);border:1px solid #f3c9c4}
+
+  .fields{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin-bottom:.7rem}
+  .lab{font-size:.72rem;color:var(--muted);letter-spacing:.06em;margin-bottom:.22rem;display:block}
+  textarea#md{min-height:330px;resize:vertical;line-height:1.7;font-size:.85rem;
+    font-family:ui-monospace,"Cascadia Code",Consolas,"PingFang SC",monospace;white-space:pre-wrap}
+  .meta{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;margin:.6rem 0 .1rem;font-size:.75rem;color:var(--muted)}
+  .meta b{color:var(--ink);font-variant-numeric:tabular-nums}
+  .acts{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-top:.6rem}
+  .hint{font-size:.74rem;color:var(--muted);margin-top:.55rem;line-height:1.65}
+  .hint code{background:#f1efe8;border-radius:4px;padding:.05rem .3rem;font-size:.72rem}
+
+  h2{font-size:.82rem;letter-spacing:.16em;color:var(--muted);font-weight:600;margin:1.9rem 0 .7rem;
+    display:flex;align-items:center;gap:.7rem;text-transform:uppercase}
+  h2 .line{flex:1;height:1px;background:var(--line)}
+  h2 .tag{font-size:.72rem;letter-spacing:0;color:var(--star);text-transform:none}
+  .bar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-bottom:.8rem}
+  .bar input[type=search]{flex:1;min-width:180px;border:1px solid var(--line);background:#fff;border-radius:8px;
+    padding:.44rem .6rem;font-size:.82rem;font-family:inherit}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.85rem .95rem;
+    margin-bottom:.55rem;box-shadow:var(--shadow);transition:.15s}
+  .card:hover{border-color:#cfc7b6}
+  .card .head{display:flex;flex-wrap:wrap;gap:.5rem;align-items:baseline}
+  .card .nm{font-size:1rem;font-weight:600;cursor:copy;border-radius:4px}
+  .card .nm:hover{background:#eef6f4;box-shadow:0 0 0 2px #eef6f4}
+  .card .nm i{font-style:normal;font-size:.74rem;color:var(--muted);font-weight:400;margin-left:.4rem}
+  .card .meta2{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.45rem;align-items:center}
+  .badge{font-size:.68rem;border-radius:5px;padding:.1rem .42rem;border:1px solid var(--line);color:var(--muted);background:#fff}
+  .badge.p{color:var(--accent);border-color:#c9e3df;background:#f1f8f7}
+  .card .acts{margin-top:.55rem}
+  .empty{color:var(--muted);font-size:.85rem;padding:1.6rem 0;text-align:center}
+
+  /* 预览浮层 */
+  #ovl{position:fixed;inset:0;background:rgba(24,22,19,.55);display:none;z-index:60;padding:2.2rem 1rem;overflow:auto}
+  #ovl.show{display:block}
+  .rd{max-width:860px;margin:0 auto;background:var(--paper);border-radius:14px;overflow:hidden;
+    box-shadow:0 20px 60px rgba(0,0,0,.28)}
+  .rd .hd{display:flex;align-items:center;gap:.6rem;padding:.8rem 1rem;border-bottom:1px solid var(--line);background:var(--card)}
+  .rd .hd .t{flex:1;font-size:.9rem;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rd .bd{padding:1.3rem 1.5rem 2.4rem;font-size:.92rem;line-height:1.85}
+  .rd .bd h1{font-size:1.35rem;margin:.4rem 0 .8rem}
+  .rd .bd h2{font-size:1.1rem;margin:1.3rem 0 .6rem;letter-spacing:0;text-transform:none;color:var(--ink)}
+  .rd .bd h3{font-size:1rem;margin:1rem 0 .5rem}
+  .rd .bd p{margin:.6rem 0}
+  .rd .bd img{max-width:100%;border-radius:8px;margin:.5rem 0;display:block;background:#eee}
+  .rd .bd blockquote{border-left:3px solid var(--line);padding-left:.8rem;color:#4a453b;margin:.7rem 0}
+  .rd .bd ul,.rd .bd ol{padding-left:1.3rem;margin:.5rem 0}
+  .rd .bd code{background:#f1efe8;border-radius:4px;padding:.05rem .3rem;font-size:.84em}
+  .rd .bd hr{border:none;border-top:1px solid var(--line);margin:1.1rem 0}
+
+  #toast{position:fixed;left:50%;bottom:2.2rem;transform:translate(-50%,1.2rem);background:#1e1c18;color:#fff;
+    font-size:.82rem;padding:.55rem .95rem;border-radius:12px;opacity:0;pointer-events:none;
+    transition:.2s;max-width:86vw;z-index:99;line-height:1.55}
+  #toast.on{opacity:.96;transform:translate(-50%,0)}
+  .foot{margin-top:2.4rem;display:flex;flex-wrap:wrap;gap:.7rem;justify-content:space-between;
+    font-size:.74rem;color:var(--muted);border-top:1px solid var(--line);padding-top:1rem}
+  @media(max-width:620px){
+    h1{font-size:1.42rem}
+    .fields{grid-template-columns:1fr}
+    body{padding:1.5rem .8rem 4rem}
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="top">
+    <div>
+      <h1>明星素材库<span>STARS</span></h1>
+      <div class="sub">从别处复制的图文 markdown，粘进来按一次保存就进仓库。<b>只存原样，不改写、不加工</b>。</div>
+    </div>
+    <div class="nav">
+      <a href="./">← 控制台</a>
+      <a href="./topics.html">选题库</a>
+      <a href="./stars.json" target="_blank">STARS.JSON</a>
+    </div>
+  </div>
+
+  <!-- 解锁 -->
+  <div class="panel">
+    <div class="gaterow">
+      <span class="chip" id="gateChip"><i></i>检查保险库…</span>
+      <input type="password" id="pass" placeholder="保险库密码（解锁后才能写入仓库）" style="max-width:280px" />
+      <label style="font-size:.75rem;color:var(--muted);display:flex;align-items:center;gap:.3rem">
+        <input type="checkbox" id="remember" checked /> 记住密码
+      </label>
+      <button class="btn" id="unlock">解锁</button>
+      <button class="btn ghost" id="lock">锁上</button>
+    </div>
+  </div>
+
+  <!-- 粘贴区 -->
+  <div class="panel">
+    <div class="fields">
+      <div>
+        <label class="lab" for="title">标题（留空则取正文第一个标题）</label>
+        <input type="text" id="title" placeholder="例：某某官宣新剧杀青" />
+      </div>
+      <div>
+        <label class="lab" for="person">明星 / 人物（可选，方便以后检索）</label>
+        <input type="text" id="person" placeholder="例：张若昀" />
+      </div>
+    </div>
+    <label class="lab" for="md">把 markdown 正文粘在这里（含图片也行，原样保存）</label>
+    <textarea id="md" placeholder="在这里 Ctrl+V 粘贴……"></textarea>
+    <div class="meta">
+      <span>字数 <b id="nChars">0</b></span>
+      <span>图片 <b id="nImgs">0</b></span>
+      <span>行数 <b id="nLines">0</b></span>
+      <span id="volWarn" style="color:var(--star)"></span>
+    </div>
+    <div class="acts">
+      <button class="btn" id="save">保存到仓库</button>
+      <button class="btn ghost" id="copyDraft">复制正文</button>
+      <button class="btn ghost" id="clear">清空</button>
+    </div>
+    <div class="hint">
+      图片按 <code>![](链接)</code> 原样存，不下载、不压缩。如果粘进来的是 <code>data:image...</code> 这类内嵌图，体积会很大（&gt;500KB 会提示），建议改用图片链接。
+    </div>
+  </div>
+
+  <h2>已存素材 <span class="line"></span><span class="tag" id="cnt"></span></h2>
+  <div class="bar">
+    <input type="search" id="q" placeholder="搜标题、明星…" />
+  </div>
+  <div id="list"><div class="empty">读取中…</div></div>
+
+  <div class="foot">
+    <span>studio/stars.json · rev <span id="rev">—</span> · 更新 <span id="upd">—</span></span>
+    <span>素材只做存档，成稿另走写作子流程；原创表达自己写，图片用有授权的</span>
+  </div>
+</div>
+
+<div id="ovl">
+  <div class="rd">
+    <div class="hd">
+      <div class="t" id="rdTitle">—</div>
+      <button class="btn ghost" id="rdCopy">复制全文</button>
+      <button class="btn ghost" id="rdClose">关闭</button>
+    </div>
+    <div class="bd" id="rdBody"></div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script src="../github-token-vault.js"></script>
+<script>
+const REPO = { owner: 'betterma', name: 'pages', branch: 'main', indexPath: 'studio/stars.json', dir: 'studio/stars' };
+const $ = id => document.getElementById(id);
+const V = window.GithubTokenVault || null;
+let INDEX = { rev: 0, updated: '', items: [] };
+let Q = '';
+
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const b64 = s => btoa(unescape(encodeURIComponent(s)));
+const pad = n => String(n).padStart(2, '0');
+
+function toast(html, ms = 3800) {
+  const t = $('toast');
+  t.innerHTML = html;
+  t.classList.add('on');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove('on'), ms);
+}
+
+/* ---------- 保险库 ---------- */
+function gate(cls, text) {
+  const c = $('gateChip');
+  c.className = 'chip ' + cls;
+  c.innerHTML = '<i></i>' + text;
+}
+function refreshGate() {
+  if (!V) { gate('bad', '保险库脚本没加载'); return; }
+  if (V.isUnlocked()) { gate('ok', '已解锁'); $('pass').value = ''; return; }
+  gate('warn', V.hasBlob() ? '未解锁 · 输密码' : '尚未封存 Token');
+}
+async function ensureToken() {
+  if (!V) throw new Error('github-token-vault.js 没加载');
+  if (V.isUnlocked()) return V.getToken();
+  if (await V.tryAutoUnlock()) { refreshGate(); return V.getToken(); }
+  const pass = $('pass').value;
+  if (!pass) { $('pass').focus(); throw new Error('先输入保险库密码'); }
+  gate('warn', '解锁中…');
+  try { await V.unlock(pass, { remember: $('remember').checked }); }
+  catch (e) { gate('bad', '密码不对'); throw new Error('密码不对，或密文损坏'); }
+  refreshGate();
+  return V.getToken();
+}
+$('unlock').onclick = async () => {
+  const b = $('unlock'); b.disabled = true;
+  try { await ensureToken(); toast('<b>已解锁</b> · 这次会话内可以直接保存'); }
+  catch (e) { toast(esc(e.message)); }
+  finally { b.disabled = false; }
+};
+$('lock').onclick = () => { if (V) V.lock({}); refreshGate(); toast('已锁上'); };
+
+/* ---------- GitHub 读写 ---------- */
+async function putText(token, path, text, message) {
+  const url = `https://api.github.com/repos/${REPO.owner}/${REPO.name}/contents/${path}`;
+  for (let i = 1; i <= 3; i++) {
+    const H = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' };
+    const cur = await fetch(url + '?ref=' + REPO.branch + '&t=' + Date.now(), { headers: H, cache: 'no-store' });
+    if (cur.status === 401 || cur.status === 403) throw new Error('这个 Token 没有写权限（或已过期）');
+    if (!cur.ok && cur.status !== 404) throw new Error('读当前文件失败 HTTP ' + cur.status);
+    const info = cur.status === 404 ? null : await cur.json();
+    const body = { message, content: b64(text), branch: REPO.branch };
+    if (info && info.sha) body.sha = info.sha;
+    const put = await fetch(url, { method: 'PUT', headers: Object.assign({}, H, { 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
+    if (put.ok) return put.json();
+    const txt = await put.text();
+    if ((put.status === 409 || put.status === 422) && i < 3) { await new Promise(r => setTimeout(r, 700)); continue; }
+    throw new Error('写入失败 HTTP ' + put.status + ' ' + txt.slice(0, 120));
+  }
+}
+async function delFile(token, path, message) {
+  const url = `https://api.github.com/repos/${REPO.owner}/${REPO.name}/contents/${path}`;
+  const H = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' };
+  const cur = await fetch(url + '?ref=' + REPO.branch + '&t=' + Date.now(), { headers: H, cache: 'no-store' });
+  if (cur.status === 404) return;
+  if (!cur.ok) throw new Error('读文件失败 HTTP ' + cur.status);
+  const info = await cur.json();
+  const r = await fetch(url, { method: 'DELETE', headers: Object.assign({}, H, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ message, sha: info.sha, branch: REPO.branch }) });
+  if (!r.ok) throw new Error('删除失败 HTTP ' + r.status);
+}
+
+/* ---------- 统计 ---------- */
+const countChars = s => (s.match(/[\u4e00-\u9fa5]/g) || []).length + (s.match(/[A-Za-z0-9]+/g) || []).join('').length;
+const imgList = s => (s.match(/!\[[^\]]*\]\(([^)\s]+)/g) || []).map(m => m.replace(/^!\[[^\]]*\]\(/, ''));
+const hasBase64 = s => /data:image\//i.test(s);
+
+function refreshMeta() {
+  const v = $('md').value;
+  $('nChars').textContent = countChars(v);
+  $('nImgs').textContent = imgList(v).length;
+  $('nLines').textContent = v ? v.split('\n').length : 0;
+  $('volWarn').textContent = hasBase64(v) ? '含内嵌 base64 图，体积大' : '';
+}
+$('md').addEventListener('input', refreshMeta);
+
+function deriveTitle(md) {
+  const m = md.match(/^\s{0,3}#{1,6}\s+(.+?)\s*$/m);
+  if (m) return m[1].replace(/[*_`]/g, '').trim().slice(0, 60);
+  const first = md.split('\n').map(l => l.trim()).find(l => l && !/^!\[/.test(l) && !/^[|>-]/.test(l));
+  return (first || '未命名素材').replace(/[*_`#]/g, '').trim().slice(0, 60);
+}
+function slug(s) {
+  return String(s).replace(/[\\/:*?"<>|\s]+/g, '').replace(/[#@!$%^&()+=[\]{};',.]/g, '').slice(0, 14) || 'material';
+}
+function nowStamp() {
+  const d = new Date();
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+}
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/* ---------- 保存 ---------- */
+$('save').onclick = async () => {
+  const md = $('md').value.trim();
+  if (!md) { $('md').focus(); toast('正文是空的，先粘内容'); return; }
+  const title = ($('title').value.trim() || deriveTitle(md)).slice(0, 60);
+  const person = $('person').value.trim();
+  const id = `${nowStamp()}-${slug(title)}`;
+  const path = `${REPO.dir}/${id}.md`;
+  const b = $('save');
+  b.disabled = true; b.textContent = '保存中…';
+  try {
+    const token = await ensureToken();
+    await putText(token, path, md + '\n', `stars: 新增素材 ${title}`);
+    INDEX.items = Array.isArray(INDEX.items) ? INDEX.items : [];
+    INDEX.items.unshift({
+      id, title, person, file: path,
+      chars: countChars(md), images: imgList(md).length,
+      created: todayStr()
+    });
+    INDEX.rev = (INDEX.rev || 0) + 1;
+    INDEX.updated = todayStr();
+    await putText(token, REPO.indexPath, JSON.stringify(INDEX, null, 2) + '\n', `stars: 索引 rev ${INDEX.rev}`);
+    render(); renderHead();
+    $('md').value = ''; $('title').value = ''; $('person').value = ''; refreshMeta();
+    toast(`<b>已入库</b> · ${esc(title)}<br>${esc(path)}`, 4200);
+  } catch (e) {
+    toast('<b>没存上</b><br>' + esc(e.message) + '<br>先上面解锁保险库，再点一次', 6500);
+  } finally {
+    b.disabled = false; b.textContent = '保存到仓库';
+  }
+};
+$('copyDraft').onclick = async () => {
+  try { await navigator.clipboard.writeText($('md').value); toast('正文已复制'); }
+  catch { toast('复制失败，手动全选'); }
+};
+$('clear').onclick = () => {
+  if ($('md').value && !confirm('清空当前粘贴内容？（已保存的不受影响）')) return;
+  $('md').value = ''; $('title').value = ''; $('person').value = ''; refreshMeta();
+};
+
+/* ---------- 列表 ---------- */
+function renderHead() {
+  $('rev').textContent = INDEX.rev || 0;
+  $('upd').textContent = INDEX.updated || '—';
+  $('cnt').textContent = (INDEX.items || []).length + ' 条';
+}
+function render() {
+  const items = (INDEX.items || []).filter(it => {
+    if (!Q) return true;
+    const hay = `${it.title || ''} ${it.person || ''} ${it.id || ''}`.toLowerCase();
+    return hay.includes(Q);
+  });
+  const box = $('list');
+  if (!items.length) {
+    box.innerHTML = `<div class="empty">${(INDEX.items || []).length ? '没有匹配的素材' : '还没有素材，上面粘一篇试试'}</div>`;
+    return;
+  }
+  box.innerHTML = items.map(it => `
+    <div class="card" data-id="${esc(it.id)}">
+      <div class="head">
+        <div class="nm" data-cp="${esc(it.id)}" title="点标题复制全文">${esc(it.title || it.id)}${it.person ? `<i>${esc(it.person)}</i>` : ''}</div>
+      </div>
+      <div class="meta2">
+        <span class="badge p">${esc(it.chars || 0)} 字</span>
+        <span class="badge">${esc(it.images || 0)} 图</span>
+        <span class="badge">${esc(it.created || '')}</span>
+        <span class="badge">${esc(it.id)}</span>
+      </div>
+      <div class="acts">
+        <button class="btn ghost" data-open="${esc(it.id)}">预览</button>
+        <button class="btn ghost" data-copy="${esc(it.id)}">复制全文</button>
+        <button class="btn danger" data-del="${esc(it.id)}">删除</button>
+      </div>
+    </div>`).join('');
+
+  box.querySelectorAll('[data-open]').forEach(x => x.onclick = () => openReader(x.dataset.open));
+  box.querySelectorAll('[data-copy]').forEach(x => x.onclick = () => copyItem(x.dataset.copy));
+  box.querySelectorAll('[data-cp]').forEach(x => x.onclick = () => copyItem(x.dataset.cp));
+  box.querySelectorAll('[data-del]').forEach(x => x.onclick = () => removeItem(x.dataset.del));
+}
+
+async function fetchMD(it) {
+  const r = await fetch('../' + it.file + '?t=' + Date.now(), { cache: 'no-store' });
+  if (!r.ok) throw new Error('读不到正文 HTTP ' + r.status);
+  return r.text();
+}
+async function copyItem(id) {
+  const it = (INDEX.items || []).find(x => x.id === id); if (!it) return;
+  try { const md = await fetchMD(it); await navigator.clipboard.writeText(md); toast('全文已复制'); }
+  catch (e) { toast(esc(e.message)); }
+}
+
+/* ---------- 预览 ---------- */
+function mdToHTML(src) {
+  const lines = src.replace(/\r\n/g, '\n').split('\n');
+  let out = '', inList = false;
+  const inline = s => esc(s)
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (m, alt, url) =>
+      `<img src="${url}" alt="${alt}" loading="lazy" referrerpolicy="no-referrer">`)
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/(^|[^*])\*([^*]+)\*/g, '$1<i>$2</i>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
+  for (const raw of lines) {
+    const l = raw.trim();
+    if (!l) { if (inList) { out += '</ul>'; inList = false; } continue; }
+    let m;
+    if (m = l.match(/^(#{1,6})\s+(.*)$/)) {
+      if (inList) { out += '</ul>'; inList = false; }
+      const n = Math.min(m[1].length, 3);
+      out += `<h${n}>${inline(m[2])}</h${n}>`;
+    } else if (/^(-{3,}|\*{3,})$/.test(l)) {
+      if (inList) { out += '</ul>'; inList = false; }
+      out += '<hr>';
+    } else if (m = l.match(/^>\s?(.*)$/)) {
+      if (inList) { out += '</ul>'; inList = false; }
+      out += `<blockquote>${inline(m[1])}</blockquote>`;
+    } else if (m = l.match(/^[-*+]\s+(.*)$/)) {
+      if (!inList) { out += '<ul>'; inList = true; }
+      out += `<li>${inline(m[1])}</li>`;
+    } else if (m = l.match(/^\d+[.)]\s+(.*)$/)) {
+      if (!inList) { out += '<ul>'; inList = true; }
+      out += `<li>${inline(m[1])}</li>`;
+    } else {
+      if (inList) { out += '</ul>'; inList = false; }
+      out += `<p>${inline(l)}</p>`;
+    }
+  }
+  if (inList) out += '</ul>';
+  return out;
+}
+let rdMD = '';
+async function openReader(id) {
+  const it = (INDEX.items || []).find(x => x.id === id); if (!it) return;
+  $('rdTitle').textContent = it.person ? `${it.title} · ${it.person}` : it.title;
+  $('rdBody').innerHTML = '<p>读取中…</p>';
+  $('ovl').classList.add('show');
+  try { rdMD = await fetchMD(it); $('rdBody').innerHTML = mdToHTML(rdMD); }
+  catch (e) { $('rdBody').innerHTML = `<p>读不到正文：${esc(e.message)}</p>`; }
+}
+$('rdClose').onclick = () => { $('ovl').classList.remove('show'); $('rdBody').innerHTML = ''; };
+$('ovl').onclick = e => { if (e.target.id === 'ovl') $('rdClose').click(); };
+$('rdCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText(rdMD); toast('全文已复制'); } catch { toast('复制失败'); }
+};
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('ovl').classList.contains('show')) $('rdClose').click(); });
+
+/* ---------- 删除 ---------- */
+async function removeItem(id) {
+  const it = (INDEX.items || []).find(x => x.id === id); if (!it) return;
+  if (!confirm(`删除「${it.title}」？仓库里的正文文件也会一起删掉。`)) return;
+  try {
+    const token = await ensureToken();
+    await delFile(token, it.file, `stars: 删除素材 ${it.title}`);
+    INDEX.items = INDEX.items.filter(x => x.id !== id);
+    INDEX.rev = (INDEX.rev || 0) + 1;
+    INDEX.updated = todayStr();
+    await putText(token, REPO.indexPath, JSON.stringify(INDEX, null, 2) + '\n', `stars: 索引 rev ${INDEX.rev}（删 ${it.title}）`);
+    render(); renderHead();
+    toast('已删除');
+  } catch (e) { toast('<b>没删掉</b><br>' + esc(e.message), 6000); }
+}
+
+/* ---------- 启动 ---------- */
+$('q').addEventListener('input', e => { Q = e.target.value.trim().toLowerCase(); render(); });
+
+(async function boot() {
+  refreshGate();
+  if (V) { try { await V.tryAutoUnlock(); } catch (e) {} refreshGate(); }
+  try {
+    const r = await fetch('./stars.json?t=' + Date.now(), { cache: 'no-store' });
+    if (r.ok) INDEX = await r.json();
+    if (!Array.isArray(INDEX.items)) INDEX.items = [];
+  } catch (e) { INDEX = { rev: 0, updated: '', items: [] }; }
+  renderHead(); render();
+})();
+</script>
+</body>
+</html>
